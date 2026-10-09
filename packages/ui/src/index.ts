@@ -89,7 +89,20 @@ export {
   type RibbonCollapseLabels,
   type RibbonDensity,
 } from './ribbon-collapse'
+export { useRibbonFold, RibbonFoldTrigger, RibbonFoldPanel, type RibbonFold } from './ribbon-fold'
 export { AiTypingIndicator } from './AiTypingIndicator'
+export {
+  hostAi,
+  setHostAi,
+  setHostAgent,
+  whenHostAgent,
+  useHostAgent,
+  type HostAi,
+  type HostAgent,
+  type HostTool,
+  type HostToolResult,
+  type HostSkill,
+} from './host-ai'
 export { IconSend, IconStop, type IconProps } from './icons'
 export { Markdown, type MarkdownNav } from './Markdown'
 export { FILE_NAV_SCHEME, createFileNav, fileNavHref, parseFileNavHref } from './file-nav'
