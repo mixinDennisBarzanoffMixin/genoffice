@@ -74,6 +74,7 @@ describe('normalizeVisibleRange', () => {
 describe('loadWorkbookSkeleton', () => {
   it('shows a full starter grid for a blank A1-only workbook', () => {
     const created: Array<{
+      defaultStyle: { ff: string; fs: number }
       sheets: Record<string, { rowCount: number; columnCount: number }>
     }> = []
     const runtime = {
@@ -89,6 +90,7 @@ describe('loadWorkbookSkeleton', () => {
     }
     const file = {
       sha256: 'blank',
+      styles: [{ fontFamily: 'Calibri', fontSize: 11 }],
       name: 'Book1.xlsx',
       visuals: [],
       sheets: [
@@ -114,6 +116,7 @@ describe('loadWorkbookSkeleton', () => {
       rowCount: 1000,
       columnCount: 26,
     })
+    expect(created[0]?.defaultStyle).toMatchObject({ ff: 'Calibri', fs: 11 })
   })
 
   it('preserves a file extent larger than the starter grid', () => {
@@ -133,6 +136,7 @@ describe('loadWorkbookSkeleton', () => {
     }
     const file = {
       sha256: 'large',
+      styles: [{ fontFamily: 'Georgia', fontSize: 14 }],
       name: 'Large.xlsx',
       visuals: [],
       sheets: [
@@ -176,6 +180,7 @@ describe('loadWorkbookSkeleton', () => {
       }
       const file = {
         sha256: 'frozen',
+        styles: [{ fontFamily: 'Calibri', fontSize: 11 }],
         name: 'Frozen.xlsx',
         visuals: [],
         sheets: [

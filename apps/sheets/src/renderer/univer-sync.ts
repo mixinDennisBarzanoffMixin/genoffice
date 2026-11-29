@@ -435,9 +435,11 @@ export function loadWorkbookSkeleton(runtime: UniverRuntime | null, file: Workbo
   clearUnitUndoHistory(runtime, `file-${file.sha256}`)
   setWorkbookMdw(measureNormalFontMdw(file))
   setSystemShortDate(file.shortDateFormat ?? DEFAULT_SHORT_DATE)
+  if (!file.styles[0]) throw new Error('Workbook has no default style')
   const created = runtime.univerAPI.createWorkbook({
     id: `file-${file.sha256}`,
     name: file.name,
+    defaultStyle: toUniverStyle(file.styles[0]),
     sheetOrder: file.sheets.map((sheet) => sheet.id),
     sheets: Object.fromEntries(
       file.sheets.map((sheet) => {
