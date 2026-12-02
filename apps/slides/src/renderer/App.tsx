@@ -332,7 +332,8 @@ function collectRtls(node: RenderNode, out: Set<boolean>) {
   else if (node.type === 'group') for (const child of node.children) collectRtls(child, out)
 }
 
-export function App() {
+/** `readonly`: a host viewer who may read but not change the deck: Reading view, locked on. */
+export function App({ readonly = false }: { readonly?: boolean } = {}) {
   const { lang } = useI18n()
   const [slides, setSlides] = useState<RenderSlide[]>([])
   // Layouts may reference Office-private fonts (resolved in main); register them as FontFaces
@@ -507,7 +508,7 @@ export function App() {
   const stageWrapRef = useRef<HTMLDivElement | null>(null)
   const [stageViewportSize, setStageViewportSize] = useState({ w: 0, h: 0 })
   // ── View tab: view mode + display toggles ─────────────────────────────
-  const [viewMode, setViewMode] = useState<SlidesViewMode>('normal')
+  const [viewMode, setViewMode] = useState<SlidesViewMode>(readonly ? 'reading' : 'normal')
   // Follow slide changes made outside the list (arrow keys, canvas paging); viewMode/showThumbs
   // re-run it because the list remounts at scroll 0 when the normal view returns
   useEffect(() => {
@@ -1037,10 +1038,11 @@ export function App() {
 
   // Global shortcuts (keyboard-actions.ts): the handler reads the latest state via ctxRef, so attach once
   useEffect(() => {
+    if (readonly) return
     const onKey = (e: KeyboardEvent) => handleGlobalKeydown(ctxRef.current, e)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [readonly])
 
   // Zoom preview shared by trackpad pinch and the status-bar slider: a setZoom per event
   // re-renders the whole App (thumbnails included) dozens of times per gesture and froze
@@ -1219,9 +1221,12 @@ export function App() {
 
   const toggleAi = useCallback(() => {
     const host = hostAi()
-    if (host) return host('', {
-      kind: 'slide', slide: current + 1, selection: [...selectedIds],
-    })
+    if (host)
+      return host('', {
+        kind: 'slide',
+        slide: current + 1,
+        selection: [...selectedIds],
+      })
     setShowAi((v) => {
       localStorage.setItem('ai-slides-show-ai', v ? '0' : '1')
       return !v
@@ -1238,9 +1243,12 @@ export function App() {
       scope?: AiScopeQuoteData,
     ) => {
       const host = hostAi()
-      if (host) return host(text, {
-        kind: 'slide', slide: current + 1, selection: [...selectedIds],
-      })
+      if (host)
+        return host(text, {
+          kind: 'slide',
+          slide: current + 1,
+          selection: [...selectedIds],
+        })
       setShowAi(() => {
         localStorage.setItem('ai-slides-show-ai', '1')
         return true
@@ -2011,7 +2019,7 @@ export function App() {
   useEffect(() => {
     if (viewMode !== 'reading') return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !readonly) {
         e.preventDefault()
         setViewMode('normal')
       } else if (
@@ -2978,332 +2986,340 @@ export function App() {
   return (
     <div className="app">
       <ToastHost />
-      <Ribbon
-        hasDoc={!!slide}
-        deckEmpty={deckEmpty}
-        canUndo={histState.canUndo}
-        canRedo={histState.canRedo}
-        dirty={dirty}
-        editing={!!editing || !!editingCell}
-        autoSave={autoSave}
-        onAutoSaveChange={setAutoSave}
-        onSave={() => void save()}
-        onOpen={() => void openDialog()}
-        onExportPdf={exportPdf}
-        onExportImages={() => void exportImages()}
-        onPrint={() => setPrintDlgOpen(true)}
-        onUndo={() => void undo()}
-        onRedo={() => void redo()}
-        onSaveAs={() => void saveAs()}
-        onFormat={onFormat}
-        zoom={zoom}
-        onZoom={previewZoom}
-        showThumbs={showThumbs}
-        onToggleThumbs={() => setShowThumbs((v) => !v)}
-        aiOpen={showAi}
-        onToggleAi={toggleAi}
-        onAiPreset={(text, opts) => pushAiPreset(text, true, undefined, undefined, opts?.slideShot)}
-        onInsert={(kind) => void insertElement(kind)}
-        onPickShape={pickShape}
-        onInsertImage={() => void insertImage()}
-        onFormatBackground={openBgFormat}
-        onApplyTheme={(preset) => void applyThemePreset(preset)}
-        onAddSlide={() => void addSlide()}
-        onAddSection={() => void addSectionAt(current)}
-        onAddSlideWithLayout={(lp) => void addSlideWithLayout(lp)}
-        layouts={layoutsResult?.layouts ?? null}
-        layoutSize={layoutsResult?.size ?? null}
-        formatOpen={showFormat}
-        onToggleFormat={() =>
-          setShowFormat((v) => {
-            if (!v) {
-              setShowAnimPane(false)
-              setShowBgFormat(false)
+      {!readonly && (
+        <Ribbon
+          hasDoc={!!slide}
+          deckEmpty={deckEmpty}
+          canUndo={histState.canUndo}
+          canRedo={histState.canRedo}
+          dirty={dirty}
+          editing={!!editing || !!editingCell}
+          autoSave={autoSave}
+          onAutoSaveChange={setAutoSave}
+          onSave={() => void save()}
+          onOpen={() => void openDialog()}
+          onExportPdf={exportPdf}
+          onExportImages={() => void exportImages()}
+          onPrint={() => setPrintDlgOpen(true)}
+          onUndo={() => void undo()}
+          onRedo={() => void redo()}
+          onSaveAs={() => void saveAs()}
+          onFormat={onFormat}
+          zoom={zoom}
+          onZoom={previewZoom}
+          showThumbs={showThumbs}
+          onToggleThumbs={() => setShowThumbs((v) => !v)}
+          aiOpen={showAi}
+          onToggleAi={toggleAi}
+          onAiPreset={(text, opts) =>
+            pushAiPreset(text, true, undefined, undefined, opts?.slideShot)
+          }
+          onInsert={(kind) => void insertElement(kind)}
+          onPickShape={pickShape}
+          onInsertImage={() => void insertImage()}
+          onFormatBackground={openBgFormat}
+          onApplyTheme={(preset) => void applyThemePreset(preset)}
+          onAddSlide={() => void addSlide()}
+          onAddSection={() => void addSectionAt(current)}
+          onAddSlideWithLayout={(lp) => void addSlideWithLayout(lp)}
+          layouts={layoutsResult?.layouts ?? null}
+          layoutSize={layoutsResult?.size ?? null}
+          formatOpen={showFormat}
+          onToggleFormat={() =>
+            setShowFormat((v) => {
+              if (!v) {
+                setShowAnimPane(false)
+                setShowBgFormat(false)
+              }
+              return !v
+            })
+          }
+          hasSelection={selectedIds.length > 0}
+          hasTextSelection={hasTextSelection}
+          canPaste={hasClipboard}
+          onCopy={() => void copySelected()}
+          onCut={() => void cutSelected()}
+          onPaste={() => void pasteClipboard()}
+          hasBrushFormat={brushFormat !== null}
+          brushMode={brushMode}
+          onFormatBrushClick={onFormatBrushClick}
+          onFormatBrushDoubleClick={onFormatBrushDoubleClick}
+          onTextColor={onTextColor}
+          onAlign={onAlign}
+          onStrike={onStrike}
+          onTextToggle={onTextToggle}
+          onElementTextColor={onElementTextColor}
+          onFindReplace={() => setFindOpen(true)}
+          animByParagraph={animByParagraph}
+          onToggleAnimByParagraph={() => setAnimByParagraph((v) => !v)}
+          onSetLayout={(layoutPath) =>
+            void window.slidesApi
+              .setSlideLayout({ slideIndex: current, layoutPath })
+              .then((r) => r && applySlide(current, r))
+          }
+          onResetLayout={() =>
+            void window.slidesApi
+              .setSlideLayout({ slideIndex: current })
+              .then((r) => r && applySlide(current, r))
+          }
+          onSlideSize={(cx, cy) =>
+            void window.slidesApi.setSlideSize({ cx, cy }).then((all) => {
+              if (all) {
+                setSlides(all)
+                // Every slide re-materializes with fresh element ids
+                setSelectedIds([])
+                setEditing(null)
+                setDirty(true)
+              }
+            })
+          }
+          slideSizeKey={
+            slide
+              ? Math.abs(slide.widthPx / slide.heightPx - 16 / 9) < 0.02
+                ? '16:9'
+                : Math.abs(slide.widthPx / slide.heightPx - 4 / 3) < 0.02
+                  ? '4:3'
+                  : null
+              : null
+          }
+          onParagraphFormat={onParagraphFormat}
+          onDirection={onDirection}
+          curBulletChar={curBulletChar}
+          curAlign={curAlign}
+          curRtl={curRtl}
+          curFontFamily={fontStatus?.family ?? null}
+          curFontSizePt={fontStatus?.sizePt ?? null}
+          curFontSizeMixed={fontStatus?.sizeMixed ?? false}
+          onFontFamily={onFontFamily}
+          onFontSize={onFontSize}
+          onInsertTable={(rows, cols) => void insertTable(rows, cols)}
+          transition={transition}
+          onTransition={(kind, all) => {
+            void applyTransition(kind, all)
+            if (!all) previewTransitionOnCanvas(kind)
+          }}
+          selectedAnimEffect={selectedAnimEffect}
+          timingAnim={timingIdx >= 0 ? animations[timingIdx]! : null}
+          onApplyAnimation={applyAnimation}
+          onAnimHoverPreview={hoverPreviewAnimation}
+          onAnimHoverEnd={() => setHoverAnim(null)}
+          onAddAnimation={addAnimation}
+          onApplyMotionPath={applyMotionPath}
+          onAnimTiming={patchAnimTiming}
+          animPaneOpen={showAnimPane}
+          onToggleAnimPane={toggleAnimPane}
+          animCount={animations.length}
+          onAnimPreview={() => setAnimPreview((n) => n + 1)}
+          onSlideShow={startSlideShow}
+          onPresenterView={startPresenterView}
+          onCustomShow={() => setCustomShowDlgOpen(true)}
+          onRehearse={startRehearseShow}
+          currentHidden={!!slide?.hidden}
+          onToggleHidden={() => void toggleHidden(current)}
+          inkTool={inkTool}
+          onInkTool={onInkTool}
+          inkPen={inkPen}
+          onInkPen={setInkPen}
+          inkHighlighter={inkHighlighter}
+          onInkHighlighter={setInkHighlighter}
+          inkCount={inkCount}
+          onInkClearAll={() => void clearInk()}
+          viewMode={viewMode}
+          onViewMode={onViewMode}
+          onSlideMaster={() => void enterMasterView()}
+          onZoomFit={zoomToFit}
+          showRuler={showRuler}
+          onToggleRuler={() => setShowRuler((v) => !v)}
+          showGrid={showGrid}
+          onToggleGrid={() => setShowGrid((v) => !v)}
+          showGuides={showGuides}
+          onToggleGuides={() => setShowGuides((v) => !v)}
+          showNotes={showNotes}
+          onToggleNotes={() => setShowNotes((v) => !v)}
+          commentsOpen={showComments}
+          onToggleComments={() => (showComments ? setShowComments(false) : openComments(false))}
+          onNewComment={() => openComments(true)}
+          commentCount={comments.length}
+          onInsertIcon={(def, color) => void insertIcon(def, color)}
+          onInsertChart={(kind) => void insertChart(kind)}
+          onInsertSmartArt={(def) => void insertSmartArt(def)}
+          onInsertWordArt={(preset) => void insertWordArt(preset)}
+          onInsertField={(type) => void insertField(type)}
+          onOpenLink={() => void openLinkDialog()}
+          onInsertZoom={(index) => void insertZoom(index)}
+          slideCount={slides.length}
+          currentSlide={current}
+          onOpenHeaderFooter={() => void openHeaderFooter()}
+          onOpenEquation={() => setEqDialogOpen(true)}
+          onInsertMedia={(kind) => void insertMediaFile(kind)}
+          onInsertModel3d={() => void insertModel3dFile()}
+          recording={recording}
+          onToggleScreenRecord={() => void toggleScreenRecord()}
+          contextElementType={contextElementType}
+          contextElementId={selectedNode?.sourceId}
+          contextSlideIndex={current}
+          contextChartStyle={contextChartStyle}
+          chartColorSchemes={chartColorSchemes}
+          contextPictureCanCutout={contextPictureCanCutout}
+          contextPictureStroke={contextPictureStroke}
+          onPictureStroke={(stroke) => {
+            // applies to every selected shape/picture; a selected group pierces one level
+            // down so its shape/picture members get the outline (PowerPoint semantics)
+            for (const id of selectedIds) {
+              const n = findNodeCtx(id)?.node
+              if (!n) continue
+              if (n.type === 'picture' || n.type === 'shape') {
+                void onStroke(id, stroke)
+              } else if (n.type === 'group') {
+                for (const c of (n as GroupRenderNode).children) {
+                  if (c.type === 'picture' || c.type === 'shape')
+                    void window.slidesApi
+                      .editStroke({
+                        slideIndex: current,
+                        sourceId: c.sourceId,
+                        stroke,
+                        groupId: n.sourceId,
+                      })
+                      .then((r) => r && applySlide(current, r))
+                }
+              }
             }
-            return !v
-          })
-        }
-        hasSelection={selectedIds.length > 0}
-        hasTextSelection={hasTextSelection}
-        canPaste={hasClipboard}
-        onCopy={() => void copySelected()}
-        onCut={() => void cutSelected()}
-        onPaste={() => void pasteClipboard()}
-        hasBrushFormat={brushFormat !== null}
-        brushMode={brushMode}
-        onFormatBrushClick={onFormatBrushClick}
-        onFormatBrushDoubleClick={onFormatBrushDoubleClick}
-        onTextColor={onTextColor}
-        onAlign={onAlign}
-        onStrike={onStrike}
-        onTextToggle={onTextToggle}
-        onElementTextColor={onElementTextColor}
-        onFindReplace={() => setFindOpen(true)}
-        animByParagraph={animByParagraph}
-        onToggleAnimByParagraph={() => setAnimByParagraph((v) => !v)}
-        onSetLayout={(layoutPath) =>
-          void window.slidesApi
-            .setSlideLayout({ slideIndex: current, layoutPath })
-            .then((r) => r && applySlide(current, r))
-        }
-        onResetLayout={() =>
-          void window.slidesApi
-            .setSlideLayout({ slideIndex: current })
-            .then((r) => r && applySlide(current, r))
-        }
-        onSlideSize={(cx, cy) =>
-          void window.slidesApi.setSlideSize({ cx, cy }).then((all) => {
-            if (all) {
-              setSlides(all)
-              // Every slide re-materializes with fresh element ids
-              setSelectedIds([])
-              setEditing(null)
-              setDirty(true)
-            }
-          })
-        }
-        slideSizeKey={
-          slide
-            ? Math.abs(slide.widthPx / slide.heightPx - 16 / 9) < 0.02
-              ? '16:9'
-              : Math.abs(slide.widthPx / slide.heightPx - 4 / 3) < 0.02
-                ? '4:3'
-                : null
-            : null
-        }
-        onParagraphFormat={onParagraphFormat}
-        onDirection={onDirection}
-        curBulletChar={curBulletChar}
-        curAlign={curAlign}
-        curRtl={curRtl}
-        curFontFamily={fontStatus?.family ?? null}
-        curFontSizePt={fontStatus?.sizePt ?? null}
-        curFontSizeMixed={fontStatus?.sizeMixed ?? false}
-        onFontFamily={onFontFamily}
-        onFontSize={onFontSize}
-        onInsertTable={(rows, cols) => void insertTable(rows, cols)}
-        transition={transition}
-        onTransition={(kind, all) => {
-          void applyTransition(kind, all)
-          if (!all) previewTransitionOnCanvas(kind)
-        }}
-        selectedAnimEffect={selectedAnimEffect}
-        timingAnim={timingIdx >= 0 ? animations[timingIdx]! : null}
-        onApplyAnimation={applyAnimation}
-        onAnimHoverPreview={hoverPreviewAnimation}
-        onAnimHoverEnd={() => setHoverAnim(null)}
-        onAddAnimation={addAnimation}
-        onApplyMotionPath={applyMotionPath}
-        onAnimTiming={patchAnimTiming}
-        animPaneOpen={showAnimPane}
-        onToggleAnimPane={toggleAnimPane}
-        animCount={animations.length}
-        onAnimPreview={() => setAnimPreview((n) => n + 1)}
-        onSlideShow={startSlideShow}
-        onPresenterView={startPresenterView}
-        onCustomShow={() => setCustomShowDlgOpen(true)}
-        onRehearse={startRehearseShow}
-        currentHidden={!!slide?.hidden}
-        onToggleHidden={() => void toggleHidden(current)}
-        inkTool={inkTool}
-        onInkTool={onInkTool}
-        inkPen={inkPen}
-        onInkPen={setInkPen}
-        inkHighlighter={inkHighlighter}
-        onInkHighlighter={setInkHighlighter}
-        inkCount={inkCount}
-        onInkClearAll={() => void clearInk()}
-        viewMode={viewMode}
-        onViewMode={onViewMode}
-        onSlideMaster={() => void enterMasterView()}
-        onZoomFit={zoomToFit}
-        showRuler={showRuler}
-        onToggleRuler={() => setShowRuler((v) => !v)}
-        showGrid={showGrid}
-        onToggleGrid={() => setShowGrid((v) => !v)}
-        showGuides={showGuides}
-        onToggleGuides={() => setShowGuides((v) => !v)}
-        showNotes={showNotes}
-        onToggleNotes={() => setShowNotes((v) => !v)}
-        commentsOpen={showComments}
-        onToggleComments={() => (showComments ? setShowComments(false) : openComments(false))}
-        onNewComment={() => openComments(true)}
-        commentCount={comments.length}
-        onInsertIcon={(def, color) => void insertIcon(def, color)}
-        onInsertChart={(kind) => void insertChart(kind)}
-        onInsertSmartArt={(def) => void insertSmartArt(def)}
-        onInsertWordArt={(preset) => void insertWordArt(preset)}
-        onInsertField={(type) => void insertField(type)}
-        onOpenLink={() => void openLinkDialog()}
-        onInsertZoom={(index) => void insertZoom(index)}
-        slideCount={slides.length}
-        currentSlide={current}
-        onOpenHeaderFooter={() => void openHeaderFooter()}
-        onOpenEquation={() => setEqDialogOpen(true)}
-        onInsertMedia={(kind) => void insertMediaFile(kind)}
-        onInsertModel3d={() => void insertModel3dFile()}
-        recording={recording}
-        onToggleScreenRecord={() => void toggleScreenRecord()}
-        contextElementType={contextElementType}
-        contextElementId={selectedNode?.sourceId}
-        contextSlideIndex={current}
-        contextChartStyle={contextChartStyle}
-        chartColorSchemes={chartColorSchemes}
-        contextPictureCanCutout={contextPictureCanCutout}
-        contextPictureStroke={contextPictureStroke}
-        onPictureStroke={(stroke) => {
-          // applies to every selected shape/picture; a selected group pierces one level
-          // down so its shape/picture members get the outline (PowerPoint semantics)
-          for (const id of selectedIds) {
-            const n = findNodeCtx(id)?.node
-            if (!n) continue
-            if (n.type === 'picture' || n.type === 'shape') {
-              void onStroke(id, stroke)
-            } else if (n.type === 'group') {
-              for (const c of (n as GroupRenderNode).children) {
-                if (c.type === 'picture' || c.type === 'shape')
+          }}
+          onChangeShape={
+            selectedNode?.type === 'shape' && !selectedNode.line
+              ? (prst) => {
                   void window.slidesApi
-                    .editStroke({
+                    .changeShape({
                       slideIndex: current,
-                      sourceId: c.sourceId,
-                      stroke,
-                      groupId: n.sourceId,
+                      sourceId: selectedNode.sourceId,
+                      prst,
+                      groupId: groupIdOf(selectedNode.sourceId),
                     })
                     .then((r) => r && applySlide(current, r))
-              }
-            }
+                }
+              : undefined
           }
-        }}
-        onChangeShape={
-          selectedNode?.type === 'shape' && !selectedNode.line
-            ? (prst) => {
-                void window.slidesApi
-                  .changeShape({
+          onShapeStyle={(s) => {
+            // fill + outline together, applied to every selected shape (sequentially: both
+            // edits rewrite the same slide XML in the main process); a selected group
+            // pierces one level down to its shape members (PowerPoint semantics)
+            void (async () => {
+              const applyTo = async (shape: ShapeRenderNode, groupId?: string) => {
+                const st = shape.stroke
+                const stroke = {
+                  color: s.stroke,
+                  widthPt: st?.widthPt ?? 1,
+                  dash: s.dash ?? 'solid',
+                }
+                if (groupId) {
+                  const r1 = await window.slidesApi.editFill({
                     slideIndex: current,
-                    sourceId: selectedNode.sourceId,
-                    prst,
-                    groupId: groupIdOf(selectedNode.sourceId),
+                    sourceId: shape.sourceId,
+                    fill: s.fill,
+                    groupId,
                   })
-                  .then((r) => r && applySlide(current, r))
-              }
-            : undefined
-        }
-        onShapeStyle={(s) => {
-          // fill + outline together, applied to every selected shape (sequentially: both
-          // edits rewrite the same slide XML in the main process); a selected group
-          // pierces one level down to its shape members (PowerPoint semantics)
-          void (async () => {
-            const applyTo = async (shape: ShapeRenderNode, groupId?: string) => {
-              const st = shape.stroke
-              const stroke = { color: s.stroke, widthPt: st?.widthPt ?? 1, dash: s.dash ?? 'solid' }
-              if (groupId) {
-                const r1 = await window.slidesApi.editFill({
-                  slideIndex: current,
-                  sourceId: shape.sourceId,
-                  fill: s.fill,
-                  groupId,
-                })
-                if (r1) applySlide(current, r1)
-                const r2 = await window.slidesApi.editStroke({
-                  slideIndex: current,
-                  sourceId: shape.sourceId,
-                  stroke,
-                  groupId,
-                })
-                if (r2) applySlide(current, r2)
-              } else {
-                await onFill(shape.sourceId, s.fill)
-                await onStroke(shape.sourceId, stroke)
-              }
-            }
-            for (const id of selectedIds) {
-              const n = findNodeCtx(id)?.node
-              if (n?.type === 'shape') {
-                await applyTo(n as ShapeRenderNode)
-              } else if (n?.type === 'group') {
-                for (const c of (n as GroupRenderNode).children) {
-                  if (c.type === 'shape') await applyTo(c as ShapeRenderNode, n.sourceId)
-                }
-              }
-            }
-          })()
-        }}
-        onShapeFill={(fill) => {
-          void (async () => {
-            for (const id of selectedIds) {
-              const n = findNodeCtx(id)?.node
-              if (n?.type === 'shape') {
-                await onFill(id, fill)
-              } else if (n?.type === 'group') {
-                for (const c of (n as GroupRenderNode).children) {
-                  if (c.type !== 'shape') continue
-                  const r = await window.slidesApi.editFill({
+                  if (r1) applySlide(current, r1)
+                  const r2 = await window.slidesApi.editStroke({
                     slideIndex: current,
-                    sourceId: c.sourceId,
-                    fill,
-                    groupId: n.sourceId,
+                    sourceId: shape.sourceId,
+                    stroke,
+                    groupId,
                   })
-                  if (r) applySlide(current, r)
+                  if (r2) applySlide(current, r2)
+                } else {
+                  await onFill(shape.sourceId, s.fill)
+                  await onStroke(shape.sourceId, stroke)
                 }
               }
-            }
-          })()
-        }}
-        onShapeFillImage={(mode, source) => {
-          void (async () => {
-            const targets: Array<{ sourceId: string; groupId?: string }> = []
-            for (const id of selectedIds) {
-              const n = findNodeCtx(id)?.node
-              if (n?.type === 'shape') {
-                targets.push({ sourceId: id })
-              } else if (n?.type === 'group') {
-                for (const c of (n as GroupRenderNode).children) {
-                  if (c.type === 'shape')
-                    targets.push({ sourceId: c.sourceId, groupId: n.sourceId })
+              for (const id of selectedIds) {
+                const n = findNodeCtx(id)?.node
+                if (n?.type === 'shape') {
+                  await applyTo(n as ShapeRenderNode)
+                } else if (n?.type === 'group') {
+                  for (const c of (n as GroupRenderNode).children) {
+                    if (c.type === 'shape') await applyTo(c as ShapeRenderNode, n.sourceId)
+                  }
                 }
               }
-            }
-            if (targets.length === 0) return
-            const r = await window.slidesApi.editImageFill({
-              slideIndex: current,
-              targets,
-              mode,
-              ...(source ? { source } : {}),
-            })
-            if (r) applySlide(current, r)
-          })()
-        }}
-        contextShapeFill={
-          selectedNode?.type === 'shape'
-            ? (selectedNode as ShapeRenderNode).fill.kind === 'solid'
-              ? toPickerHex(
-                  (selectedNode as ShapeRenderNode & { fill: { color: string } }).fill.color,
-                )
-              : (selectedNode as ShapeRenderNode).fill.kind === 'none'
-                ? 'none'
-                : null
-            : null
-        }
-        onPictureCrop={startCrop}
-        cropActive={cropTarget != null}
-        onPictureCutout={startCutout}
-        onPictureReplace={() => void replacePicture()}
-        onPictureRotate={(delta) => void rotateSelected(delta)}
-        onPictureOpacity={(opacity) => {
-          if (!selectedNode || selectedNode.type !== 'picture') return
-          void window.slidesApi
-            .editPictureOpacity({ slideIndex: current, sourceId: selectedNode.sourceId, opacity })
-            .then((r) => r && applySlide(current, r))
-        }}
-        onEditTableStyle={(op) => void onEditTableStyle(op)}
-        tableStyleFlags={tableStyleFlags}
-        tableActiveCell={tableActiveCell}
-        onEditChart={(op) => void onEditChart(op)}
-        onOpenChartDataDialog={() => void openChartDataDialog()}
-        onArrange={(op) => void alignSelected(op)}
-        onFlip={(axis) => void flipSelected(axis)}
-        canDistribute={selectedIds.length >= 3}
-      />
+            })()
+          }}
+          onShapeFill={(fill) => {
+            void (async () => {
+              for (const id of selectedIds) {
+                const n = findNodeCtx(id)?.node
+                if (n?.type === 'shape') {
+                  await onFill(id, fill)
+                } else if (n?.type === 'group') {
+                  for (const c of (n as GroupRenderNode).children) {
+                    if (c.type !== 'shape') continue
+                    const r = await window.slidesApi.editFill({
+                      slideIndex: current,
+                      sourceId: c.sourceId,
+                      fill,
+                      groupId: n.sourceId,
+                    })
+                    if (r) applySlide(current, r)
+                  }
+                }
+              }
+            })()
+          }}
+          onShapeFillImage={(mode, source) => {
+            void (async () => {
+              const targets: Array<{ sourceId: string; groupId?: string }> = []
+              for (const id of selectedIds) {
+                const n = findNodeCtx(id)?.node
+                if (n?.type === 'shape') {
+                  targets.push({ sourceId: id })
+                } else if (n?.type === 'group') {
+                  for (const c of (n as GroupRenderNode).children) {
+                    if (c.type === 'shape')
+                      targets.push({ sourceId: c.sourceId, groupId: n.sourceId })
+                  }
+                }
+              }
+              if (targets.length === 0) return
+              const r = await window.slidesApi.editImageFill({
+                slideIndex: current,
+                targets,
+                mode,
+                ...(source ? { source } : {}),
+              })
+              if (r) applySlide(current, r)
+            })()
+          }}
+          contextShapeFill={
+            selectedNode?.type === 'shape'
+              ? (selectedNode as ShapeRenderNode).fill.kind === 'solid'
+                ? toPickerHex(
+                    (selectedNode as ShapeRenderNode & { fill: { color: string } }).fill.color,
+                  )
+                : (selectedNode as ShapeRenderNode).fill.kind === 'none'
+                  ? 'none'
+                  : null
+              : null
+          }
+          onPictureCrop={startCrop}
+          cropActive={cropTarget != null}
+          onPictureCutout={startCutout}
+          onPictureReplace={() => void replacePicture()}
+          onPictureRotate={(delta) => void rotateSelected(delta)}
+          onPictureOpacity={(opacity) => {
+            if (!selectedNode || selectedNode.type !== 'picture') return
+            void window.slidesApi
+              .editPictureOpacity({ slideIndex: current, sourceId: selectedNode.sourceId, opacity })
+              .then((r) => r && applySlide(current, r))
+          }}
+          onEditTableStyle={(op) => void onEditTableStyle(op)}
+          tableStyleFlags={tableStyleFlags}
+          tableActiveCell={tableActiveCell}
+          onEditChart={(op) => void onEditChart(op)}
+          onOpenChartDataDialog={() => void openChartDataDialog()}
+          onArrange={(op) => void alignSelected(op)}
+          onFlip={(axis) => void flipSelected(axis)}
+          canDistribute={selectedIds.length >= 3}
+        />
+      )}
 
       <div className="app-main">
         {/* embedded: the host's assistant replaces the AI panel and its collapsed rail */}
@@ -3419,9 +3435,11 @@ export function App() {
                       >
                         {t('appReadingNext')}
                       </button>
-                      <button className="reading-exit" onClick={() => onViewMode('normal')}>
-                        {t('appReadingExit')}
-                      </button>
+                      {!readonly && (
+                        <button className="reading-exit" onClick={() => onViewMode('normal')}>
+                          {t('appReadingExit')}
+                        </button>
+                      )}
                     </div>
                   </div>
                 )

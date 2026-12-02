@@ -594,7 +594,8 @@ const DEFAULT_SETTINGS: AiSettings = {
 }
 
 /** heading level after a define_style patch: null outlineLevel drops heading status, a number sets it, absent keeps the current */
-export function App() {
+/** `readonly`: a host viewer who may read but not change the document: Read Mode, locked on. */
+export function App({ readonly = false }: { readonly?: boolean } = {}) {
   // subscribe to language switches for re-render; strings all go through module-level t, so memoized callbacks never capture stale closures
   const { lang } = useI18n()
   const [doc, setDoc] = useState<DocState | null>(null)
@@ -814,7 +815,7 @@ export function App() {
   const [showNav, setShowNav] = useState(() => localStorage.getItem('aidocs.showNav') === '1')
   const closeNav = useCallback(() => setShowNav(false), [])
   const [viewMode, setViewMode] = useState<ViewMode>('print')
-  const [readMode, setReadMode] = useState(false)
+  const [readMode, setReadMode] = useState(readonly)
   const [showGrid, setShowGrid] = useState(false)
   const [splitView, setSplitView] = useState(false)
   const [showPagePreview, setShowPagePreview] = useState(false)
@@ -1557,7 +1558,7 @@ export function App() {
   useEffect(() => {
     if (!editor) return
     editor.setEditable(!readMode && !isProtected && !docLoading)
-    if (!readMode) return
+    if (!readMode || readonly) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setReadMode(false)
     }
@@ -1964,8 +1965,9 @@ export function App() {
   }
 
   const save = useCallback(
-    (saveAs: boolean, auto = false) => saveImpl(fileCtxRef.current, saveAs, auto),
-    [],
+    (saveAs: boolean, auto = false) =>
+      readonly ? Promise.resolve(false) : saveImpl(fileCtxRef.current, saveAs, auto),
+    [readonly],
   )
 
   // inserting a section break needs one save for the new section to take effect; the
@@ -4431,10 +4433,12 @@ export function App() {
   // behind the one-time whole-document-rewrite acknowledgement
   const runAiProofread = useCallback(() => {
     const host = hostAi()
-    if (host) return host(t('ribbonEditorPrompt'), {
-      kind: 'word', page: pageInfo.current,
-      selection: { from: editor.state.selection.from, to: editor.state.selection.to },
-    })
+    if (host)
+      return host(t('ribbonEditorPrompt'), {
+        kind: 'word',
+        page: pageInfo.current,
+        selection: { from: editor.state.selection.from, to: editor.state.selection.to },
+      })
     if (
       localStorage.getItem(AI_REWRITE_ACK_KEY) !== '1' &&
       !window.confirm(t('ribbonAiRewriteConfirm'))
@@ -5090,10 +5094,12 @@ export function App() {
   }
   const askSendNow = (text: string): void => {
     const host = hostAi()
-    if (host) return host(text, {
-      kind: 'word', page: pageInfo.current,
-      selection: { from: editor.state.selection.from, to: editor.state.selection.to },
-    })
+    if (host)
+      return host(text, {
+        kind: 'word',
+        page: pageInfo.current,
+        selection: { from: editor.state.selection.from, to: editor.state.selection.to },
+      })
     setShowAi(true)
     setAiPreset({ text, nonce: Date.now(), autoRun: true })
   }
@@ -6124,7 +6130,7 @@ export function App() {
                 </div>
               )}
             </div>
-            {readMode && (
+            {readMode && !readonly && (
               <button className="read-exit" onClick={() => setReadMode(false)}>
                 {t('appExitReadMode')}
               </button>
