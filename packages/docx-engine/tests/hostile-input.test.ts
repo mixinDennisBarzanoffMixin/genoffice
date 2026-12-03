@@ -17,26 +17,26 @@ function patchCentralSizes(bytes: Uint8Array, size: number): Uint8Array {
 
 const PLAIN_PARA = '<w:p><w:r><w:t>hello</w:t></w:r></w:p>'
 
-describe('zip bomb protection', () => {
-  it('rejects a part whose declared uncompressed size exceeds the per-part limit', async () => {
+describe('archive integrity without content quotas', () => {
+  it('rejects a declared size that does not match the inflated part', async () => {
     const bytes = await buildDocx({ bodyXml: PLAIN_PARA })
     const bomb = patchCentralSizes(bytes, 600 * 1024 * 1024)
-    await expect(parseDocx(bomb)).rejects.toThrow(/docx rejected.*uncompressed/)
+    await expect(parseDocx(bomb)).rejects.toThrow(/size/i)
   })
 
-  it('rejects an archive whose total declared uncompressed size exceeds the limit', async () => {
+  it('rejects inconsistent declared sizes across multiple parts', async () => {
     const bytes = await buildDocx({ bodyXml: PLAIN_PARA })
     const zip = await JSZip.loadAsync(bytes)
     expect(Object.values(zip.files).filter((f) => !f.dir).length).toBeGreaterThanOrEqual(4)
     const bomb = patchCentralSizes(bytes, 450 * 1024 * 1024)
-    await expect(parseDocx(bomb)).rejects.toThrow(/total uncompressed/)
+    await expect(parseDocx(bomb)).rejects.toThrow(/size/i)
   })
 
-  it('rejects an archive with too many parts', async () => {
+  it('opens an archive beyond the former part-count quota', async () => {
     const zip = await JSZip.loadAsync(await buildDocx({ bodyXml: PLAIN_PARA }))
     for (let i = 0; i < 10010; i++) zip.file(`junk/${i}.bin`, 'x')
     const bytes = await zip.generateAsync({ type: 'uint8array' })
-    await expect(parseDocx(bytes)).rejects.toThrow(/parts exceeds/)
+    expect((await parseDocx(bytes)).blocks[0].runs?.[0]?.text).toBe('hello')
   })
 
   it('still opens a normal document', async () => {

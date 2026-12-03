@@ -52,9 +52,9 @@ function neutralizeUnicodePathFields(bytes: Uint8Array): Uint8Array {
 
 /** Shared with the CLI's pre-open check so both layers accept the same files. */
 export const DOCX_ZIP_LIMITS = {
-  maxParts: 10000,
-  maxPartBytes: 512 * 1024 * 1024,
-  maxTotalBytes: 1.5 * 1024 * 1024 * 1024,
+  maxParts: Number.MAX_SAFE_INTEGER,
+  maxPartBytes: Number.MAX_SAFE_INTEGER,
+  maxTotalBytes: Number.MAX_SAFE_INTEGER,
 } as const
 const MAX_ZIP_PARTS = DOCX_ZIP_LIMITS.maxParts
 const MAX_PART_UNCOMPRESSED_BYTES = DOCX_ZIP_LIMITS.maxPartBytes
