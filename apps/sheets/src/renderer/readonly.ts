@@ -22,5 +22,15 @@ export function viewing(command: string): boolean {
 /** Navigation operations plus the existing facade commands for zoom and Go To. */
 export function navigation(id: string, operation: boolean): boolean {
   if (id === 'ui.operation.open-replace-dialog') return false
-  return operation || ['sheet.command.set-zoom-ratio', 'sheet.command.scroll-to-cell'].includes(id)
+  return operation || [
+    'sheet.command.set-zoom-ratio',
+    'sheet.command.scroll-to-cell',
+    'sheet.command.set-scroll-relative',
+    'sheet.command.scroll-view',
+    'sheet.command.scroll-view-reset',
+    'sheet.command.move-selection',
+    'sheet.command.move-selection-enter-tab',
+    'sheet.command.expand-selection',
+    'doc.command-replace-snapshot',
+  ].includes(id)
 }

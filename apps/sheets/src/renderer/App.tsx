@@ -1569,8 +1569,11 @@ export function App({ readonly = false }: { readonly?: boolean } = {}): React.JS
       const commands = runtime.univer.__getInjector().get(ICommandService)
       commands.beforeCommandExecuted((command) => {
         if (!immutable.current || journalSuppression.active) return
-        if (!navigation(command.id, command.type === CommandType.OPERATION))
+        if (!navigation(command.id, command.type === CommandType.OPERATION)) {
+          if (command.type === CommandType.COMMAND)
+            window.dispatchEvent(new Event('genoffice:readonly-denied'))
           throw new Error('Connected workbook is read-only')
+        }
       })
     }
     // a throwing construction must not poison the injector's depth counter
@@ -4006,7 +4009,8 @@ export function App({ readonly = false }: { readonly?: boolean } = {}): React.JS
         )
         if (readonly) {
           void loading.then(() => {
-            workbook.setEditable(false)
+            // Source streaming uses setValues too. The command guard permits
+            // that suppressed work while denying user writes after loading.
             immutable.current = true
             window.dispatchEvent(new Event('genoffice:readonly-ready'))
           }).catch((error: unknown) => window.dispatchEvent(new CustomEvent('genoffice:readonly-failed', { detail: error })))
