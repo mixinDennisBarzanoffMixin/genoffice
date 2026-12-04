@@ -630,7 +630,7 @@ export const ar = {
   appReadOnlyMetadataFailed:
     'تعذرت قراءة حماية الورقة مبكرًا. العرض للقراءة فقط حتى تكتمل فهرسة الورقة.',
   appIndexing: 'جارٍ فهرسة {name}: {rows} صفًا جاهزًا.',
-  appStreamingRows: 'جارٍ تحميل {name} بالبث: {rows} صفًا متاحًا.',
+
   appLoadRangeFailed: 'يتعذر تحميل النطاق المرئي.',
   appFullyLoaded:
     'حُمّل المصنف بالكامل — تُعاد الصيغ للحساب مباشرة والصفوف والأعمدة قابلة للتحرير.',

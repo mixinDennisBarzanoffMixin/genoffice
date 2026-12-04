@@ -1357,7 +1357,7 @@ function bodyReading(editor: Editor, parsed: ParsedDocFull): ThemeReading {
   }
 }
 
-export function App() {
+export function App({ readonly = false }: { readonly?: boolean } = {}) {
   // subscribe to language switches for re-render; strings all go through module-level t, so memoized callbacks never capture stale closures
   const { lang } = useI18n()
   const [doc, setDoc] = useState<DocState | null>(null)
@@ -1669,7 +1669,7 @@ export function App() {
   // Review → Reviewing Pane: the outermost right-edge panel (Word's vertical pane)
   const [showReviewPane, setShowReviewPane] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>('print')
-  const [readMode, setReadMode] = useState(false)
+  const [readMode, setReadMode] = useState(readonly)
   // the writing view's own face (the bar's font picker; a view preference,
   // the document's fonts stay untouched). '' = the view's default stack.
   const [storyFace, setStoryFace] = useState(loadStoryFace)
@@ -1677,11 +1677,13 @@ export function App() {
   // Draft gives way to Print Layout while a header or footer is edited, and comes back after
   const draftAwaitsHfRef = useRef(false)
   const switchView = (mode: ViewMode) => {
+    if (readonly) return
     draftAwaitsHfRef.current = false
     setViewMode(mode)
     setReadMode(false)
   }
   const setReadModeExclusive = (v: boolean) => {
+    if (readonly) return
     if (v) setViewMode('print')
     setReadMode(v)
   }
@@ -2000,11 +2002,19 @@ export function App() {
   const [autoSave, setAutoSave] = useAutoSavePref('aidocs.autoSave', window.desktop)
   // tab closed but this renderer kept alive (shell freeze workaround): go inert
   const [tornDown, setTornDown] = useState(false)
-  const [aiPreset, setAiPreset] = useState<{
+  const [aiPreset, preset] = useState<{
     text: string
     nonce: number
     autoRun?: boolean
   } | null>(null)
+  function setAiPreset(value: NonNullable<typeof aiPreset>) {
+    const host = hostAi()
+    if (host) return host(value.text, {
+      kind: 'word', page: pageInfo.current,
+      selection: { from: editor.state.selection.from, to: editor.state.selection.to },
+    })
+    preset(value)
+  }
   // selection-scoped AI edit queue (anchors live as editor decorations)
   const [editQueue, setEditQueue] = useState<DocsEditQueueItem[]>([])
   const editQueueRef = useRef(editQueue)
@@ -3023,7 +3033,7 @@ export function App() {
     if (!editor) return
     setEditorEditable(editor, !readMode && (!bodyLocked || permRegionsActive))
     setPermRegionsEnabled(editor, !readMode && permRegionsActive)
-    if (!readMode) return
+    if (!readMode || readonly) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setReadMode(false)
     }
@@ -3704,8 +3714,9 @@ export function App() {
   }
 
   const save = useCallback(
-    (saveAs: boolean, auto = false) => saveImpl(fileCtxRef.current, saveAs, auto),
-    [],
+    (saveAs: boolean, auto = false) =>
+      readonly ? Promise.resolve(false) : saveImpl(fileCtxRef.current, saveAs, auto),
+    [readonly],
   )
 
   // ---- Mailings: the data source and the merge ----
@@ -3866,6 +3877,8 @@ export function App() {
    * or synced is not ours to do quietly.
    */
   const nameWithAi = useCallback(async () => {
+    const host = hostAi()
+    if (host) return host('Suggest a name for this document.', { kind: 'word', page: pageInfo.current, selection: { from: editor.state.selection.from, to: editor.state.selection.to } })
     const proposed = await suggestedSaveAsName(fileCtxRef.current)
     if (!proposed) return
     await saveImpl(fileCtxRef.current, true, false, proposed)
@@ -8381,6 +8394,13 @@ export function App() {
   // Review > Editor, the Tools menu and Word's F7 all run the same AI proofread
   // behind the one-time whole-document-rewrite acknowledgement
   const runAiProofread = useCallback(() => {
+    const host = hostAi()
+    if (host)
+      return host(t('ribbonEditorPrompt'), {
+        kind: 'word',
+        page: pageInfo.current,
+        selection: { from: editor.state.selection.from, to: editor.state.selection.to },
+      })
     if (
       localStorage.getItem(AI_REWRITE_ACK_KEY) !== '1' &&
       !window.confirm(t('ribbonAiRewriteConfirm'))
@@ -8389,7 +8409,7 @@ export function App() {
     localStorage.setItem(AI_REWRITE_ACK_KEY, '1')
     setShowAi(true)
     setAiPreset({ text: t('ribbonEditorPrompt'), nonce: Date.now(), autoRun: true })
-  }, [])
+  }, [editor, pageInfo.current])
 
   // "has unsaved changes" check shared by the close guard and autosave; refreshed on every
   // render (all edit paths forceRender), so the guard's query reads the latest value
@@ -8875,7 +8895,14 @@ export function App() {
     stepZoom: (dir) => setZoom((z) => stepDocsZoom(z, dir)),
     setZoom: (pct) => setZoom(clampDocsZoom(pct)),
     zoomFit,
-    toggleAi: () => setShowAi((v) => !v),
+    toggleAi: () => {
+      const host = hostAi()
+      if (host) return host('', {
+        kind: 'word', page: pageInfo.current,
+        selection: { from: editor.state.selection.from, to: editor.state.selection.to },
+      })
+      setShowAi((v) => !v)
+    },
     toggleDark: () => updateDarkPage(!darkPageRef.current),
     toggleMarks: () => setShowMarks((v) => !v),
     toggleStylesPane: () => setShowStylesPane((v) => !v),
@@ -10425,6 +10452,13 @@ export function App() {
     editor.view.focus()
   }
   const askSendNow = (text: string): void => {
+    const host = hostAi()
+    if (host)
+      return host(text, {
+        kind: 'word',
+        page: pageInfo.current,
+        selection: { from: editor.state.selection.from, to: editor.state.selection.to },
+      })
     setShowAi(true)
     setAiPreset({ text, nonce: Date.now(), autoRun: true })
   }
@@ -12290,7 +12324,7 @@ export function App() {
       />
 
       <div className="app-main">
-        {doc && (
+        {doc && !hostAi() && (
           <div
             className={`ai-dock${showAi ? '' : ' collapsed'}${
               !aiSidebarEnabled && !showAi ? ' ai-dock-off' : ''
@@ -12710,7 +12744,7 @@ export function App() {
                 </div>
               )}
             </div>
-            {readMode && (
+            {readMode && !readonly && (
               <button className="read-exit" onClick={() => setReadMode(false)}>
                 {t('appExitReadMode')}
               </button>

@@ -609,7 +609,7 @@ export const he = {
   appReadOnlyMetadataFailed:
     'לא ניתן היה לבדוק מראש את הגנת הגיליון. העריכה תתאפשר בתום יצירת האינדקס.',
   appIndexing: 'יוצר אינדקס עבור {name}: {rows} שורות מוכנות.',
-  appStreamingRows: 'מזרים את {name}: {rows} שורות זמינות.',
+
   appLoadRangeFailed: 'לא ניתן לטעון את הטווח הגלוי.',
   appFullyLoaded:
     'חוברת העבודה נטענה במלואה — נוסחאות מחושבות מחדש באופן חי, שורות/עמודות ניתנות לעריכה.',

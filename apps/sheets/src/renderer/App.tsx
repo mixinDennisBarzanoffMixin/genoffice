@@ -92,6 +92,8 @@ import {
 
 import {
   CellValueType,
+  ICommandService,
+  CommandType,
   getNumfmtParseValueFilter,
   BooleanNumber,
   InterceptorEffectEnum,
@@ -668,9 +670,12 @@ function dateTextKind(value: string): 'date-like' | 'text' {
 
 export function App({
   queuedWorkbookAtBoot = false,
+  readonly = false,
 }: {
   queuedWorkbookAtBoot?: boolean
-}): React.JSX.Element {
+  readonly?: boolean
+} = {}): React.JSX.Element {
+  const immutable = useRef(false)
   const adapterRef = useRef(new InMemoryWorkbookAdapter(initialSnapshot))
   const univerRef = useRef<UniverRuntime | null>(null)
   const lazyWorkbookRef = useRef<LazyWorkbookState | null>(null)
@@ -821,7 +826,7 @@ export function App({
   // pending edits of the open workbook. The journal is read at tick time so
   // the interval stays stable; demo mode has no backing file and is skipped.
   useEffect(() => {
-    if (!autoSave) return
+    if (readonly || !autoSave) return
     const tick = () => {
       const state = lazyWorkbookRef.current
       // Never while the in-cell editor is open (saving reloads the workbook
@@ -2284,6 +2289,7 @@ export function App({
   useHostAgent(createWorkbookSkill(sheetsSkillDeps()), HOST_EXCLUDED)
 
   useEffect(() => {
+    if (readonly) return
     const loadSettings = () => void window.desktopApi.getAiSettings().then(setAiSettingsState)
     loadSettings()
     return window.desktopApi.onAiSettingsChanged?.(loadSettings)
@@ -2305,6 +2311,7 @@ export function App({
       )
     }
     const runtime = createUniver({
+      readonly,
       // green selection/highlight instead of Univer's default blue
       theme: greenTheme,
       darkMode: isDarkTheme(),
@@ -2368,6 +2375,15 @@ export function App({
     installVeryHiddenSheetGuard(runtime, lazyWorkbookRef)
     loadSnapshotIntoUniver(runtime, initialSnapshot, 'new-workbook', 'Untitled')
     univerRef.current = runtime
+    if (readonly) {
+      runtime.univer.__getInjector().get(ICommandService).beforeCommandExecuted((command) => {
+        if (!immutable.current || journalSuppression.active) return
+        if (navigation(command.id, command.type === CommandType.OPERATION)) return
+        if (command.type === CommandType.COMMAND)
+          window.dispatchEvent(new Event('genoffice:readonly-denied'))
+        throw new Error('Connected workbook is read-only')
+      })
+    }
     // The hidden spare can have a canvas/editor before Univer finishes booting.
     // Expose its lifecycle readiness only to explicitly enabled e2e drivers.
     if ((window as unknown as Record<string, unknown>).__genofficeDebugHooks === true) {
@@ -2639,7 +2655,7 @@ export function App({
     const cfDisplayKeyDisposable = installCfDisplayKeyCompare(runtime)
     // Empty-value formula results (IFERROR/IF/CHOOSE over blank refs)
     // display as 0 like Excel.
-    const nullResultDisposable = installFormulaNullResultFix(runtime)
+    const nullResultDisposable = readonly ? undefined : installFormulaNullResultFix(runtime)
     // Copy/cut load their selection into the lazy window first so streamed
     // workbooks don't serialize blanks for never-viewed rows.
     const copyMaterializeDisposable = installCopyMaterialize(runtime, lazyWorkbookRef, setMessage)
@@ -2896,7 +2912,7 @@ export function App({
     const journalDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.CommandExecuted,
       (event) => {
-        if (journalSuppression.active) return
+        if (readonly || journalSuppression.active) return
         // The formula engine re-applies cached results with these execution
         // options; they are derived state, never user edits. They can still
         // land inside a chart series' c:f range, so dirty those cells for the
@@ -4047,7 +4063,7 @@ export function App({
       runtime.univerAPI.Event.CellClicked,
       ({ worksheet, row, column }) => {
         const state = lazyWorkbookRef.current
-        if (!state) return
+        if (!state || readonly) return
         // A journaled link edit (set, changed, or removed) wins over the
         // file's streamed target.
         const journaled = hyperlinkEditAt(state.editJournal, worksheet.getSheetId(), row, column)
@@ -4130,7 +4146,7 @@ export function App({
       formatPainterDisposable.dispose()
       cfFormulaFoldDisposable.dispose()
       cfDisplayKeyDisposable.dispose()
-      nullResultDisposable.dispose()
+      nullResultDisposable?.dispose()
       copyMaterializeDisposable.dispose()
       statusBarFileStatsDisposable.dispose()
       statusBarStatsFilterRef.current?.dispose()
@@ -4197,6 +4213,16 @@ export function App({
     overrideAttachments?: readonly AttachmentMeta[],
     retryIndex?: number,
   ): void {
+    const host = hostAi()
+    if (host) {
+      const book = univerRef.current?.univerAPI.getActiveWorkbook()
+      const sheet = book?.getActiveSheet()
+      const range = book?.getActiveRange()?.getRange()
+      if (!sheet || !range) throw new Error('Workbook selection is unavailable')
+      return host(overrideInstruction === undefined ? prompt : overrideInstruction, {
+        kind: 'cell', sheet: sheet.getSheetName(), range: boundsToA1(range),
+      })
+    }
     const instruction = (overrideInstruction ?? prompt).trim()
     if (!instruction || aiBusy) return
     runToolsRef.current = []
@@ -4972,6 +4998,7 @@ export function App({
   }
 
   function handleRibbonCommand(command: string): void {
+    if (readonly && !viewing(command)) return
     if (command.startsWith('query-refresh:')) {
       void refreshQueryConnection(command.slice('query-refresh:'.length))
       return
@@ -5296,6 +5323,7 @@ export function App({
     const progressive = selected.sheets.some((sheet) => sheet.progressive)
     let initialViewportReady = false
     function scheduleProgressiveFullLoad(): void {
+      if (readonly) return
       if (!initialViewportReady || !progressiveFullLoadMode(state.file.sheets)) return
       const load = (): void => {
         const runtime = univerRef.current
@@ -5311,7 +5339,7 @@ export function App({
     setWorkbookFile(selected)
     // Calculation mode is workbook state: the next file starts automatic,
     // in the engine and in the menu alike.
-    resetCalculationMode(univerRef.current)
+    if (!readonly) resetCalculationMode(univerRef.current)
     setCalcManual(false)
     // Values verified against the previous workbook mean nothing for this one.
     clearVerifiedFormulaValues()
@@ -5407,7 +5435,7 @@ export function App({
       showFormulaSheets: new Set(
         selected.sheets.filter((sheet) => sheet.showFormulas).map((sheet) => sheet.id),
       ),
-      formulaMode: !progressive && opensInFormulaMode(cellCounts),
+      formulaMode: !readonly && !progressive && opensInFormulaMode(cellCounts),
       editJournal: createEditJournal(),
       flags: { preloadComplete: false, preloadRunning: false },
       closure: {
@@ -5524,7 +5552,7 @@ export function App({
       .catch(() => undefined)
     // Dev-only diagnosis hooks: e2e drivers dump journal state and dispatch
     // Univer commands (drag interactions are hard to synthesize over CDP).
-    if (import.meta.env.DEV) {
+    if (!readonly && import.meta.env.DEV) {
       ;(window as unknown as Record<string, unknown>).__journal = state.editJournal
       ;(window as unknown as Record<string, unknown>).__lazyState = state
       ;(window as unknown as Record<string, unknown>).__univerRuntime = univerRef.current
@@ -5539,7 +5567,7 @@ export function App({
     // Built-app e2e hook, off by default: the preload exposes
     // __genofficeDebugHooks only when GENOFFICE_DEBUG_HOOKS=1 (scroll/freeze
     // drivers read Univer's render state through the Facade).
-    if ((window as unknown as Record<string, unknown>).__genofficeDebugHooks === true) {
+    if (!readonly && (window as unknown as Record<string, unknown>).__genofficeDebugHooks === true) {
       ;(window as unknown as Record<string, unknown>).__genofficeDebug = {
         univerAPI: univerRef.current?.univerAPI,
         findReplaceService: univerRef.current?.univer.__getInjector().get(IFindReplaceService),
@@ -5711,7 +5739,7 @@ export function App({
           restore && restoredSheet
             ? { row: restore.viewRow, column: restore.viewColumn }
             : undefined,
-          progressive,
+          progressive || readonly,
         )
         const afterViewport = () => {
           opts?.onInitialRangeLoaded?.()
@@ -5725,7 +5753,14 @@ export function App({
           setMessage(error instanceof Error ? error.message : t('appLoadRangeFailed'))
           afterViewport()
         })
-        if (state.formulaMode) {
+        if (readonly) {
+          void initialRange.then(() => {
+            immutable.current = true
+            window.dispatchEvent(new Event('genoffice:readonly-ready'))
+          }).catch((err: unknown) =>
+            window.dispatchEvent(new CustomEvent('genoffice:readonly-failed', { detail: err })),
+          )
+        } else if (state.formulaMode) {
           void startFullLoad(runtime, lazyWorkbookRef, setMessage)
         } else {
           if (!progressive) {
@@ -5856,6 +5891,7 @@ export function App({
     explicitTarget?: { path: string; overwrite: boolean },
     defaultName?: string,
   ): Promise<SaveOutcome> {
+    if (readonly) throw new Error('Connected workbook save is unavailable')
     // Manual and AI saves take the same gate as the timers: a recovery copy
     // written beside a real save would outlive it as a phantom Restore prompt.
     const gate = saveGateRef.current
@@ -5913,6 +5949,12 @@ export function App({
    * no-op rather than a failure.
    */
   async function nameWithAi(): Promise<void> {
+    const host = hostAi()
+    if (host) {
+      const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+      if (!sheet) throw new Error('Workbook is unavailable')
+      return host('Suggest a name for this workbook.', { kind: 'cell', sheet: sheet.getSheetName(), range: '' })
+    }
     const stem = await modelSaveAsName(readContext())
     if (!stem) return
     await handleSave('save-as', false, undefined, stem)
@@ -6130,11 +6172,12 @@ export function App({
     queueChartDataSyncImpl(visualSyncContext(), sheetId, bounds)
   }
 
-  chartEditRef.current = (editKey, edit) => applyChartEditImpl(visualSyncContext(), editKey, edit)
+  chartEditRef.current = (editKey, edit) => { if (!readonly) applyChartEditImpl(visualSyncContext(), editKey, edit) }
   chartVectorRef.current = (editKey, rangeText) =>
     readChartVectorImpl(visualSyncContext(), editKey, rangeText)
-  shapeEditRef.current = (visualId, changes) =>
-    applyShapeEditImpl(visualSyncContext(), visualId, changes)
+  shapeEditRef.current = (visualId, changes) => {
+    if (!readonly) applyShapeEditImpl(visualSyncContext(), visualId, changes)
+  }
 
   // Ribbon echo of the selected chart; a live lookup so deletion, file
   // switches, and pending type edits reflect without extra bookkeeping.
@@ -6382,6 +6425,7 @@ export function App({
         />
       )}
       <ExcelShell
+          readonly={readonly}
         openingWorkbook={openingWorkbook}
         prompt={prompt}
         preview={preview}

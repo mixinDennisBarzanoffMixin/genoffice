@@ -50,6 +50,15 @@ pub struct RecalcRead {
     pub range: CellRange,
 }
 
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum RecalcValue {
+    Number(f64),
+    String(String),
+    Boolean(bool),
+    Error(String),
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecalcCell {
@@ -69,6 +78,8 @@ pub struct RecalcCell {
     /// formula whose text result merely spells one (`="#N/A"`).
     pub is_error: bool,
     pub is_formula: bool,
+    pub value: Option<RecalcValue>,
+    pub reason: Option<&'static str>,
 }
 
 /// Why a requested stale-cache audit came back without an answer.
@@ -392,19 +403,17 @@ fn run(
                     .ok()
                     .flatten();
                 let is_formula = formula.is_some();
-                if formatted.is_empty() && !is_formula {
-                    continue;
-                }
-                // Known engine gap where the file's cached value beats the
-                // error: RATE's Newton solver dies near -100% where Excel
-                // converges (#185).
-                if formatted == "#NUM!" {
-                    if let Some(text) = &formula {
-                        if text.to_uppercase().contains("RATE(") {
-                            continue;
-                        }
-                    }
-                }
+                let gap = formula.as_ref().is_some_and(|text| {
+                    let upper = text.to_uppercase();
+                    formatted.starts_with('#') && ((upper.contains("CELL(") && upper.contains("\"FILENAME\""))
+                        || (formatted == "#NUM!" && upper.contains("RATE(")))
+                });
+                let value = if gap || !is_formula { None } else {
+                    raw_value(&entry.model, sheet, row_1, column_1, &formatted)
+                };
+                let reason = if gap { Some("engine_gap") } else if !is_formula {
+                    Some("external_pinned")
+                } else if value.is_none() { Some("unavailable") } else { None };
                 let number = raw_number(&entry.model, sheet, row_1, column_1);
                 let boolean = raw_boolean(&entry.model, sheet, row_1, column_1);
                 let is_error = matches!(
@@ -420,6 +429,8 @@ fn run(
                     boolean,
                     is_error,
                     is_formula,
+                    value,
+                    reason,
                 });
             }
         }
@@ -757,10 +768,26 @@ fn sheet_index(model: &Model, name: &str) -> Result<u32, SidecarError> {
         .ok_or_else(|| SidecarError::InvalidRequest(format!("Unknown sheet: {name}")))
 }
 
+fn raw_value(model: &Model, sheet: u32, row: i32, column: i32, text: &str) -> Option<RecalcValue> {
+    use ironcalc::base::cell::CellValue;
+    let kind = model.get_cell_type(sheet, row, column).ok()?;
+    if matches!(kind, CellType::ErrorValue) {
+        return ["#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A"]
+            .contains(&text)
+            .then(|| RecalcValue::Error(text.to_string()));
+    }
+    match model.get_cell_value_by_index(sheet, row, column).ok()? {
+        CellValue::Number(value) if value.is_finite() && matches!(kind, CellType::Number) => Some(RecalcValue::Number(value)),
+        CellValue::String(value) if matches!(kind, CellType::Text) => Some(RecalcValue::String(value)),
+        CellValue::Boolean(value) if matches!(kind, CellType::LogicalValue) => Some(RecalcValue::Boolean(value)),
+        _ => None,
+    }
+}
+
 fn raw_number(model: &Model, sheet: u32, row: i32, column: i32) -> Option<f64> {
     use ironcalc::base::cell::CellValue;
     match model.get_cell_value_by_index(sheet, row, column) {
-        Ok(CellValue::Number(value)) => Some(value),
+        Ok(CellValue::Number(value)) if value.is_finite() => Some(value),
         _ => None,
     }
 }
@@ -856,6 +883,8 @@ fn stale_cell(model: &Model, sheet: usize, row: i32, column: i32, is_formula: bo
             Ok(CellType::ErrorValue)
         ),
         is_formula,
+        value: raw_value(model, sheet_index, row, column, &model.get_formatted_cell_value(sheet_index, row, column).unwrap_or_default()),
+        reason: None,
     }
 }
 
@@ -1071,6 +1100,7 @@ fn workbook_uses_1904_dates(path: &Path) -> Result<bool, SidecarError> {
 
 #[cfg(test)]
 mod tests {
+    use ironcalc::import::load_from_xlsx;
     use super::*;
     use ironcalc::export::save_to_xlsx;
 
@@ -1123,6 +1153,172 @@ mod tests {
             .unwrap()
             .formatted
             .clone()
+    }
+
+    fn variant(changes: &[(&str, &str)]) -> Vec<u8> {
+        use std::io::{Cursor, Write};
+        let bytes = include_bytes!("../../../tests/fixtures/representative.xlsx");
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut output = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for index in 0..archive.len() {
+            let entry = archive.by_index(index).unwrap();
+            if let Some((_, body)) = changes.iter().find(|(name, _)| *name == entry.name().unwrap()) {
+                output.start_file(entry.name().unwrap(), zip::write::SimpleFileOptions::default()).unwrap();
+                output.write_all(body.as_bytes()).unwrap();
+            } else {
+                output.raw_copy_file(entry).unwrap();
+            }
+        }
+        for (name, body) in changes {
+            if archive.by_name(name).is_err() {
+                output.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                output.write_all(body.as_bytes()).unwrap();
+            }
+        }
+        output.finish().unwrap().into_inner()
+    }
+
+    fn original(name: &str) -> String {
+        use std::io::{Cursor, Read};
+        let mut archive = zip::ZipArchive::new(Cursor::new(include_bytes!("../../../tests/fixtures/representative.xlsx"))).unwrap();
+        let mut body = String::new();
+        archive.by_name(name).unwrap().read_to_string(&mut body).unwrap();
+        body
+    }
+
+    fn without(xml: &str, name: &str) -> String {
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        let node = doc.descendants().find(|node| node.has_tag_name(name)).unwrap();
+        let mut body = xml.to_string();
+        body.replace_range(node.range(), "");
+        body
+    }
+
+    fn prefixed(xml: &str) -> String {
+        let mut body = xml.replace("xmlns=", "xmlns:x=");
+        let positions: Vec<_> = body.match_indices('<').filter_map(|(at, _)| {
+            let at = at + 1;
+            let at = if body.as_bytes().get(at) == Some(&b'/') { at + 1 } else { at };
+            body.as_bytes().get(at).is_some_and(u8::is_ascii_alphabetic).then_some(at)
+        }).collect();
+        for at in positions.into_iter().rev() { body.insert_str(at, "x:"); }
+        body
+    }
+
+    #[test]
+    fn importer_filters_non_elements_without_phantom_style_indices() {
+        let styles = r#"<?xml version="1.0"?><?probe value?><!-- leading -->
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="1"> <!-- format --> <numFmt numFmtId="164" formatCode="0.00"/> </numFmts>
+<fonts count="2"> <!-- first --> <font><name val="Plain"/><vertAlign val="superscript"/></font> <?probe value?> <font><name val="Target"/></font> </fonts>
+<fills count="2"> <fill><patternFill patternType="none"/></fill> <!-- second --> <fill><patternFill patternType="solid"/></fill> </fills>
+<borders count="1"> <!-- border --> <border/> </borders>
+<cellStyleXfs count="2"> <xf/> <!-- second --> <xf fontId="1"/> </cellStyleXfs>
+<cellXfs count="2"> <xf fontId="1" fillId="1" numFmtId="164" xfId="1"/> <!-- absent --> <xf/> </cellXfs>
+</styleSheet>"#;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("styles.xlsx");
+        std::fs::write(&path, variant(&[("xl/styles.xml", styles)])).unwrap();
+        let mut model = load_from_xlsx(path.to_str().unwrap(), "en", "UTC", "en").unwrap();
+        assert_eq!(model.workbook.styles.fonts.len(), 2);
+        assert_eq!(model.workbook.styles.fonts[1].name, "Target");
+        assert_eq!(model.workbook.styles.fills.len(), 2);
+        assert_eq!(model.workbook.styles.borders.len(), 1);
+        assert_eq!(model.workbook.styles.num_fmts.len(), 1);
+        assert_eq!(model.workbook.styles.num_fmts[0].num_fmt_id, 164);
+        assert_eq!(model.workbook.styles.cell_xfs.len(), 2);
+        assert_eq!(model.workbook.styles.cell_xfs[0].xf_id, 1);
+        assert_eq!(model.workbook.styles.cell_xfs[1].xf_id, 0);
+        assert!(model.workbook.styles.cell_styles.is_empty());
+        assert_eq!(model.get_formatted_cell_value(0, 1, 1).unwrap(), "1.00");
+        for value in ["10%", "1/2/2026"] {
+            model.set_user_input(0, 1, 1, value.into()).unwrap();
+            model.evaluate();
+            assert_ne!(model.get_formatted_cell_value(0, 1, 1).unwrap(), "#ERROR!");
+        }
+    }
+
+    #[test]
+    fn importer_preserves_shared_and_inline_text_whitespace_and_prefixed_namespaces() {
+        let sheet = r#"<?xml version="1.0"?><!-- leading --><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+<row r="1"> <!-- cell --> <c r="A1" t="s"><v>0</v></c> <c r="B1" t="inlineStr"><is><t xml:space="preserve">  inline text  </t></is></c></row>
+</sheetData></worksheet>"#;
+        let strings = r#"<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t xml:space="preserve">  shared text  </t></si></sst>"#;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("text.xlsx");
+        for prefix in [false, true] {
+            let styles = original("xl/styles.xml");
+            let (styles, sheet) = if prefix { (prefixed(&styles), prefixed(sheet)) } else { (styles, sheet.to_string()) };
+            std::fs::write(&path, variant(&[("xl/styles.xml", &styles), ("xl/worksheets/sheet1.xml", &sheet), ("xl/sharedStrings.xml", strings)])).unwrap();
+            let model = load_from_xlsx(path.to_str().unwrap(), "en", "UTC", "en").unwrap();
+            assert_eq!(model.get_formatted_cell_value(0, 1, 1).unwrap(), "  shared text  ");
+            assert_eq!(model.get_formatted_cell_value(0, 1, 2).unwrap(), "  inline text  ");
+        }
+    }
+
+    #[test]
+    fn importer_missing_required_collections_and_invalid_xf_ids_are_typed_errors() {
+        use ironcalc::error::XlsxError;
+        let styles = original("xl/styles.xml");
+        let sheet = original("xl/worksheets/sheet1.xml");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing.xlsx");
+        for name in ["fonts", "fills", "borders", "cellStyleXfs", "cellXfs", "sheetData"] {
+            let (entry, body) = if name == "sheetData" { ("xl/worksheets/sheet1.xml", without(&sheet, name)) } else { ("xl/styles.xml", without(&styles, name)) };
+            std::fs::write(&path, variant(&[(entry, &body)])).unwrap();
+            assert!(matches!(load_from_xlsx(path.to_str().unwrap(), "en", "UTC", "en"), Err(XlsxError::Xml(_))));
+        }
+        for replacement in ["<cellStyleXfs count=\"0\"/>", "<cellStyleXfs count=\"1\"><xf/></cellStyleXfs>"] {
+            let doc = roxmltree::Document::parse(&styles).unwrap();
+            let range = doc.descendants().find(|node| node.has_tag_name("cellStyleXfs")).unwrap().range();
+            let mut body = styles.clone();body.replace_range(range, replacement);
+            if replacement.contains("count=\"1\"") { body = body.replace("<cellXfs count=\"1\"><xf/>", "<cellXfs count=\"1\"><xf xfId=\"2\"/>"); }
+            std::fs::write(&path, variant(&[("xl/styles.xml", &body)])).unwrap();
+            assert!(matches!(load_from_xlsx(path.to_str().unwrap(), "en", "UTC", "en"), Err(XlsxError::Xml(_))));
+        }
+    }
+
+    #[test]
+    fn imports_original_pretty_printed_representative_without_rewriting_it() {
+        let bytes = include_bytes!("../../../tests/fixtures/representative.xlsx");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("representative.xlsx");
+        std::fs::write(&path, bytes).unwrap();
+        let mut cache = RecalcCache::new();
+        let result = recalc_cells(&mut cache, &path, &[RecalcEdit {
+            sheet: "Data".into(), row: 0, column: 0, input: "8".into(),
+        }], &[RecalcRead {
+            sheet: "Data".into(), range: CellRange { start_row: 1, end_row: 1, start_column: 3, end_column: 3 },
+        }]).unwrap();
+        assert_eq!(result.cells.len(), 1);
+        assert_eq!(result.cells[0].value, Some(RecalcValue::Number(10.0)));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn raw_tags_preserve_text_boolean_empty_and_errors_without_dropping_coordinates() {
+        let mut pending = Model::new_empty("pending", "en", "UTC", "en").unwrap();
+        pending.set_user_input(0, 1, 1, "=1+1".into()).unwrap();
+        assert_eq!(raw_value(&pending, 0, 1, 1, "#ERROR!"), None);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("typed.xlsx");
+        write_fixture(&path, &[("A1", "=10"), ("A2", "=\"001\""), ("A3", "=\"\""),
+            ("A4", "=TRUE()"), ("A5", "=FALSE()"), ("A6", "=1/0"), ("A7", "=\"#N/A\""), ("A8", "=CELL(\"filename\")")]);
+        let mut cache = RecalcCache::new();
+        let result = recalc_cells(&mut cache, &path, &[], &[RecalcRead {
+            sheet: "Sheet1".into(), range: CellRange { start_row: 0, end_row: 8, start_column: 0, end_column: 0 }
+        }]).unwrap();
+        assert_eq!(result.cells.len(), 9);
+        let values: Vec<_> = result.cells.iter().map(|cell| &cell.value).collect();
+        assert_eq!(values[0], &Some(RecalcValue::Number(10.0)));
+        assert_eq!(values[1], &Some(RecalcValue::String("001".into())));
+        assert_eq!(values[2], &Some(RecalcValue::String("".into())));
+        assert_eq!(values[3], &Some(RecalcValue::Boolean(true)));
+        assert_eq!(values[4], &Some(RecalcValue::Boolean(false)));
+        assert_eq!(values[5], &Some(RecalcValue::Error("#DIV/0!".into())));
+        assert_eq!(values[6], &Some(RecalcValue::String("#N/A".into())));
+        assert_eq!(values[7], &None);
+        assert_eq!(values[8], &None);
     }
 
     #[test]

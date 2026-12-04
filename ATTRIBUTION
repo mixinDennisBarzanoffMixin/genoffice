@@ -8,8 +8,9 @@ GenOffice is licensed under the Apache License, Version 2.0. See the
 LICENSE file for the full license text and NOTICE for the attribution
 notices Apache-2.0 section 4(d) requires to be carried forward.
 
-This checkout is a fork tracking the `veritly` branch of
-https://github.com/mixinDennisBarzanoffMixin/genoffice. It differs from
-upstream in one respect: the `ee/` directory, which upstream distributes
-under the separate GenOffice Enterprise License, has been removed so that
-everything vendored here is Apache-2.0.
+This checkout tracks `veritly-v0.14-20261204` at
+https://github.com/mixinDennisBarzanoffMixin/genoffice, based on upstream
+0917fd540c77a4f1dada5820fa9a6136db5ecbf2 (v0.14.96).
+Veritly removes the separately licensed `ee/` directory, supplies its own
+branding and assistant, and adds embedding, immutable viewing and save-cache
+integration. Apache-2.0 and third-party permissive notices remain intact.

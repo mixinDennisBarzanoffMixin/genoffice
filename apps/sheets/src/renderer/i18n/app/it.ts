@@ -699,7 +699,7 @@ export const it = {
   appReadOnlyMetadataFailed:
     'Impossibile verificare in anticipo la protezione del foglio. Sarà possibile modificarlo al termine dell’indicizzazione.',
   appIndexing: 'Indicizzazione di {name}: {rows} righe pronte.',
-  appStreamingRows: 'Caricamento in streaming di {name}: {rows} righe disponibili.',
+
   appLoadRangeFailed: "Impossibile caricare l'intervallo visibile.",
   appFullyLoaded:
     'Cartella di lavoro completamente caricata — le formule si ricalcolano in tempo reale, righe/colonne modificabili.',

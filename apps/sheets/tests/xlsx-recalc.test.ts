@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 import { afterAll, describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
-import { z } from 'zod'
+import { recalculated } from '../src/main/save-formulas'
 
 import { XlsxSidecarClient } from '../src/main/xlsx-sidecar-client'
 

@@ -1,3 +1,4 @@
+import { formulaCacheSchema } from '../shared/cache-status'
 import type { AiPanelPrefs } from '@genoffice/ui'
 import { MEASUREMENT_UNIT_CHANNELS } from '@genoffice/ui/measurement'
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
@@ -770,7 +771,7 @@ const desktopApi: DesktopApi = {
   async aiGskStatus(withEmail) {
     const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.aiGskStatus, withEmail)
     if (!isRecord(result) || typeof result.loggedIn !== 'boolean') {
-      throw new Error('Invalid Genspark account status response.')
+      throw new Error('Invalid Copilot account status response.')
     }
     return result as unknown as GenSparkAccountStatus
   },
@@ -1722,7 +1723,8 @@ function parseFormulaCellsResult(input: unknown): WorkbookFormulaCellsResult {
     !Array.isArray(input.sharedGroups) ||
     input.sharedGroups.length > 100_000 ||
     typeof input.indexingComplete !== 'boolean' ||
-    typeof input.truncated !== 'boolean'
+    typeof input.truncated !== 'boolean' ||
+    typeof input.unsupported !== 'boolean'
   ) {
     throw new Error('Invalid formula-cells response.')
   }
@@ -1731,6 +1733,7 @@ function parseFormulaCellsResult(input: unknown): WorkbookFormulaCellsResult {
     sharedGroups: input.sharedGroups.map(parseSharedFormulaGroup),
     indexingComplete: input.indexingComplete,
     truncated: input.truncated,
+    unsupported: input.unsupported,
   }
 }
 
@@ -3698,6 +3701,7 @@ function parseSaveResult(input: unknown): WorkbookSaveResult {
     canceled: false,
     file: parseWorkbookFile(input.file),
     touchedEntries: input.touchedEntries as string[],
+    formulaCache: formulaCacheSchema.parse(input.formulaCache),
   }
 }
 

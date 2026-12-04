@@ -23,7 +23,7 @@ import {
   BorderThickOuterIcon,
   BorderTopIcon,
   CaretIcon,
-  GensparkMark,
+  CopilotMark,
   RIBBON_GLYPH_ICONS,
   RedoIcon,
   SaveAsIcon,
@@ -242,6 +242,7 @@ function ToolSymbol({ symbol }: { readonly symbol: string }): React.JSX.Element 
 }
 
 interface ExcelShellProps {
+  readonly readonly?: boolean
   readonly openingWorkbook: boolean
   readonly prompt: string
   readonly preview: ChangePlan | null
@@ -487,6 +488,7 @@ const PIVOT_MODEL_ERRORS: Record<PivotModelError, StringKey> = {
 }
 
 export function ExcelShell({
+  readonly = false,
   prompt,
   preview,
   selectionFormat,
@@ -905,13 +907,26 @@ export function ExcelShell({
 
   return (
     <main
-      className={`app-shell ${isCopilotOpen ? '' : 'copilot-collapsed'}${
+      className={`app-shell${readonly ? ' readonly' : ''} ${isCopilotOpen ? '' : 'copilot-collapsed'}${
         !isCopilotOpen && !aiSidebarEnabled ? ' copilot-off' : ''
       }`}
       inert={openingWorkbook}
       aria-busy={openingWorkbook}
     >
-      <header className={`excel-header ${collapse.rootClass}`} ref={collapse.rootRef}>
+      {readonly && <div className="readonly-toolbar" role="toolbar" aria-label={t('appTabView')}>
+        <strong>{t('appTabView')}</strong>
+        <button type="button" onClick={() => onCommand('find')}>{t('appFind')}</button>
+        <button type="button" onClick={() => setShowGoTo(true)}>{t('appGoTo')}</button>
+        <label>
+          {t('appZoomLabel')}
+          <select aria-label={t('appZoomLabel')} value={zoomPercent} onChange={(event) => onCommand(`zoom:${event.target.value}`)}>
+            {[...new Set([50, 75, 100, 125, 150, 200, 400, zoomPercent])].sort((a, b) => a - b).map((percent) =>
+              <option key={percent} value={percent}>{percent}%</option>)}
+          </select>
+        </label>
+        <button type="button" onClick={() => onCommand('zoom-to-selection')}>{t('appZoomToSelection')}</button>
+      </div>}
+      {!readonly && <header className={`excel-header ${collapse.rootClass}`} ref={collapse.rootRef}>
         <nav
           className={`ribbon-tabs ${IN_TAB ? '' : IS_MAC ? 'ribbon-tabs-mac' : 'ribbon-tabs-win'}`}
           aria-label={t('appScopeWorkbook')}
@@ -994,9 +1009,6 @@ export function ExcelShell({
             </button>
           ))}
           <span className="ribbon-tabs-spacer" />
-          <span className="workbook-status" role="status" aria-live="polite">
-            {statusMessage}
-          </span>
         </nav>
 
         <Ribbon
@@ -1032,17 +1044,21 @@ export function ExcelShell({
           onIsSelectionInPivot={onIsSelectionInPivot}
           onCommand={dispatchCommand}
           onAiRun={(nextPrompt) => {
+            if (hostAi()) return onSend(nextPrompt)
             setIsCopilotOpen(true)
             onSend(nextPrompt)
           }}
           aiOpen={isCopilotOpen}
-          onAiToggle={() => setIsCopilotOpen((open) => !open)}
+          onAiToggle={() => {
+            if (hostAi()) return onSend('')
+            setIsCopilotOpen((open) => !open)
+          }}
         />
-      </header>
+      </header>}
 
       {/* AI panel docks on the left, full height under the ribbon (unified with docs) */}
-      <div className="sheet-body">
-        <AiChatPanel
+      <div className="sheet-body" style={hostAi() ? { gridTemplateColumns: 'minmax(0, 1fr)', transition: 'none' } : undefined}>
+        {!readonly && !hostAi() && <AiChatPanel
           isOpen={isCopilotOpen}
           hideRail={!aiSidebarEnabled}
           hasContent={sheetHasContent}
@@ -1077,7 +1093,7 @@ export function ExcelShell({
           onCitation={onAiCitation}
           onExpand={() => setIsCopilotOpen(true)}
           onCollapse={() => setIsCopilotOpen(false)}
-        />
+        />}
         <div className="sheet-main">
           <section className="workbook-area">
             <div id="univer-container" className="spreadsheet" />
@@ -1098,7 +1114,7 @@ export function ExcelShell({
               </div>
             )}
           </section>
-          {aiSelectionAskAnchor && aiScopeRange && !aiBusy && (
+          {!readonly && aiSelectionAskAnchor && aiScopeRange && !aiBusy && (
             <AiSelectionAsk
               anchor={aiSelectionAskAnchor}
               range={aiScopeRange}
@@ -3553,10 +3569,10 @@ function Ribbon({
           onClick={onAiToggle}
         >
           <span className="tool-icon-row">
-            <GensparkMark size={26} />
+            <CopilotMark size={26} />
           </span>
           <span>
-            <strong>Genspark AI</strong>
+            <strong>AI Copilot</strong>
           </span>
         </button>
         <button

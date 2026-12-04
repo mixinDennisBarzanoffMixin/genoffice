@@ -663,7 +663,7 @@ export const ms = {
   appReadOnlyMetadataFailed:
     'Perlindungan helaian tidak dapat disemak lebih awal. Penyuntingan tersedia selepas pengindeksan selesai.',
   appIndexing: 'Mengindeks {name}: {rows} baris sedia.',
-  appStreamingRows: 'Menstrim {name}: {rows} baris tersedia.',
+
   appLoadRangeFailed: 'Tidak dapat memuatkan julat yang kelihatan.',
   appFullyLoaded:
     'Buku kerja dimuatkan sepenuhnya — formula dikira semula secara langsung, baris/lajur boleh diedit.',

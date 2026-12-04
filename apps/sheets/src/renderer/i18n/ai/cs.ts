@@ -50,13 +50,13 @@ export const cs = {
   aiFileTooltip:
     'SHA-256 {sha}\nPři uložení se přepíší jen upravené položky; všechno ostatní zůstane zachováno.',
   aiFileMeta: 'Listy: {sheets} · položky: {entries}',
-  aiGensparkAccount: 'Účet Genspark',
+  aiCopilotAccount: 'Účet AI Copilot',
   aiAccountChecking: 'Ověřuje se…',
   aiLoggedIn: 'Přihlášeno',
   aiLoggedInAs: 'Přihlášeno: {email}',
-  aiNotLoggedIn: 'Nepřihlášeno (funkce AI vyžadují účet Genspark)',
+  aiNotLoggedIn: 'Nepřihlášeno (funkce AI vyžadují účet AI Copilot)',
   aiWaitingBrowserLogin: 'Čeká se na přihlášení v prohlížeči…',
-  aiLoginGenspark: 'Přihlásit se ke Genspark',
+  aiLoginCopilot: 'Přihlásit se ke AI Copilot',
   aiModel: 'Model',
   aiCancel: 'Zrušit',
   aiSave: 'Uložit',
@@ -68,8 +68,7 @@ export const cs = {
   aiOverloadedError: 'Služba AI je právě zaneprázdněná — zkuste to prosím za chvíli znovu',
   aiNetworkError:
     'Problém se sítí: službu AI se nepodařilo kontaktovat. Zkontrolujte připojení a zkuste to znovu',
-  aiCreditsExhausted:
-    'Vaše kredity Genspark jsou vyčerpány. Dobijte je na genspark.ai/pricing a zkuste to znovu',
+
   aiToolWorkbookContext: 'Načtení informací o sešitu',
   aiToolReadRange: 'Načtení oblasti',
   aiToolReadRangeOf: 'Načtení oblasti {range}',

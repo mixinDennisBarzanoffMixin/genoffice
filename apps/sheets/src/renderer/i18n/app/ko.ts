@@ -670,7 +670,7 @@ export const ko = {
   appReadOnlyMetadataFailed:
     '시트 보호를 미리 확인하지 못했습니다. 색인 생성이 완료될 때까지 편집할 수 없습니다.',
   appIndexing: '{name}의 인덱스를 만드는 중: {rows}행 준비됨.',
-  appStreamingRows: '{name}을(를) 스트리밍하는 중: {rows}행 사용 가능.',
+
   appLoadRangeFailed: '표시 범위를 로드할 수 없습니다.',
   appFullyLoaded:
     '통합 문서를 모두 로드했습니다 — 수식이 실시간으로 다시 계산되고 행/열을 편집할 수 있습니다.',

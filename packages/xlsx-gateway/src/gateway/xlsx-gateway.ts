@@ -1257,6 +1257,7 @@ export async function planCellEditsToXlsx(
   // Formula caches can be refreshed on a sheet the user did not edit (a
   // cross-sheet dependent), so those worksheets must be loaded too.
   const sheetNames = new Set([
+    ...formulaValues.map((sheet) => sheet.sheetName),
     ...edits.map((edit) => edit.sheetName),
     // a cached-value-only save (no cell edits) still patches its sheets
     ...formulaValues.map((sheet) => sheet.sheetName),
@@ -2865,7 +2866,7 @@ function patchFormulaCachedValue(
   } else if (typeof value === 'object' && value !== null) {
     typeAttr = ' t="e"'
     valueXml = `<v>${escapeCellText(value.error)}</v>`
-  } else if (value !== null && value !== undefined && value !== '') {
+  } else if (typeof value === 'string') {
     typeAttr = ' t="str"'
     valueXml = `<v>${escapeCellText(String(value))}</v>`
   }

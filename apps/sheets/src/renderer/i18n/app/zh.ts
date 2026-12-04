@@ -590,7 +590,7 @@ export const zh = {
   appReadOnlyIndexing: '正在检查工作表保护，暂时只能查看。',
   appReadOnlyMetadataFailed: '无法提前检查工作表保护。工作表完成索引后即可编辑。',
   appIndexing: '正在索引 {name}：{rows} 行就绪。',
-  appStreamingRows: '正在流式加载 {name}：{rows} 行可用。',
+
   appLoadRangeFailed: '无法加载可见区域。',
   appFullyLoaded: '工作簿已完整加载——公式实时重算，行列可编辑。',
   appRangeMustBeVector: '{range} 必须是单行或单列的单元格。',

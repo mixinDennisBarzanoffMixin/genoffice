@@ -699,7 +699,7 @@ export const nl = {
   appReadOnlyMetadataFailed:
     'De bladbeveiliging kon niet vooraf worden gecontroleerd. Bewerken kan zodra het blad is geïndexeerd.',
   appIndexing: '{name} wordt geïndexeerd: {rows} rijen gereed.',
-  appStreamingRows: '{name} wordt streamend geladen: {rows} rijen beschikbaar.',
+
   appLoadRangeFailed: 'Kan het zichtbare bereik niet laden.',
   appFullyLoaded:
     'Werkmap volledig geladen — formules worden live opnieuw berekend, rijen/kolommen bewerkbaar.',

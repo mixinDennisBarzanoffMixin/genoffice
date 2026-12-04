@@ -15,7 +15,7 @@ import { useFontCatalog } from '../font-manager'
 import { parseLengthEmu } from '@genoffice/ui/measurement'
 import { unitSuffixes, useMeasurementUnit } from '../measurement-unit'
 import {
-  GensparkMark,
+  CopilotMark,
   IconAiBeautify,
   IconArrange,
   IconPicture,
@@ -301,9 +301,9 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
           }}
         >
           <span className="rb-big-icon">
-            <GensparkMark size={26} />
+            <CopilotMark size={26} />
           </span>
-          <span>Genspark AI</span>
+          <span>AI Copilot</span>
         </button>
         <button
           className="rb-big ai-entry"

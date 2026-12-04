@@ -17,7 +17,11 @@ export {
   type DeclaredPart,
   type ZipLimits,
 } from '@genoffice/zip-gate'
-export { DEFAULT_ZIP_LIMITS as DOCX_ZIP_LIMITS } from '@genoffice/zip-gate'
+export const DOCX_ZIP_LIMITS = {
+  maxParts: Number.MAX_SAFE_INTEGER,
+  maxPartBytes: Number.MAX_SAFE_INTEGER,
+  maxTotalBytes: Number.MAX_SAFE_INTEGER,
+}
 
 const EOCD_SIG = 0x06054b50
 const CENTRAL_SIG = 0x02014b50
@@ -83,7 +87,7 @@ export function assertZipWithinLimits(zip: JSZip): void {
       name: file.name,
       usize:
         (file as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0,
-    })),
+    })), DOCX_ZIP_LIMITS,
   )
 }
 
@@ -132,7 +136,7 @@ export async function loadDocxZip(bytes: Uint8Array): Promise<JSZip> {
   const prepared = neutralizeUnicodePathFields(bytes)
   // Metered inflation first: past this point no part is larger than a limit,
   // so the inflates normalizeOoxmlParts and every caller perform are bounded.
-  await assertZipInflatesWithinLimits(prepared)
+  await assertZipInflatesWithinLimits(prepared, DOCX_ZIP_LIMITS)
   const zip = await JSZip.loadAsync(prepared)
   assertZipWithinLimits(zip)
   await normalizeOoxmlParts(zip)

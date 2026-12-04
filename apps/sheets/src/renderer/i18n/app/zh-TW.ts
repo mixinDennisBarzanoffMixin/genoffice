@@ -579,7 +579,7 @@ export const zhTW = {
   appReadOnlyIndexing: '正在檢查工作表保護，暫時只能檢視。',
   appReadOnlyMetadataFailed: '無法提前檢查工作表保護。工作表完成索引後即可編輯。',
   appIndexing: '正在索引 {name}：{rows} 列就緒。',
-  appStreamingRows: '正在串流載入 {name}：{rows} 列可用。',
+
   appLoadRangeFailed: '無法載入可見範圍。',
   appFullyLoaded: '活頁簿已完整載入——公式即時重新計算，列欄可編輯。',
   appRangeMustBeVector: '{range} 必須是單列或單欄的儲存格。',

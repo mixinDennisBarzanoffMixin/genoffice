@@ -704,7 +704,7 @@ export const es = {
   appReadOnlyMetadataFailed:
     'No se pudo comprobar la protección de la hoja de forma anticipada. Podrás editarla cuando termine la indexación.',
   appIndexing: 'Indexando {name}: {rows} filas listas.',
-  appStreamingRows: 'Cargando {name} por streaming: {rows} filas disponibles.',
+
   appLoadRangeFailed: 'No se puede cargar el rango visible.',
   appFullyLoaded:
     'Libro completamente cargado — las fórmulas se recalculan en vivo y las filas/columnas son editables.',

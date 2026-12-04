@@ -49,13 +49,13 @@ export const th = {
   aiFileTooltip:
     'SHA-256 {sha}\nการบันทึกจะเขียนทับเฉพาะรายการที่แก้ไขเท่านั้น ส่วนที่เหลือคงไว้ตามเดิม',
   aiFileMeta: 'แผ่นงาน {sheets} แผ่น · รายการ {entries} รายการ',
-  aiGensparkAccount: 'บัญชี Genspark',
+  aiCopilotAccount: 'บัญชี AI Copilot',
   aiAccountChecking: 'กำลังตรวจสอบ…',
   aiLoggedIn: 'ลงชื่อเข้าใช้แล้ว',
   aiLoggedInAs: 'ลงชื่อเข้าใช้แล้ว: {email}',
-  aiNotLoggedIn: 'ยังไม่ได้ลงชื่อเข้าใช้ (ฟีเจอร์ AI ต้องใช้บัญชี Genspark)',
+  aiNotLoggedIn: 'ยังไม่ได้ลงชื่อเข้าใช้ (ฟีเจอร์ AI ต้องใช้บัญชี AI Copilot)',
   aiWaitingBrowserLogin: 'กำลังรอการลงชื่อเข้าใช้ในเบราว์เซอร์…',
-  aiLoginGenspark: 'ลงชื่อเข้าใช้ Genspark',
+  aiLoginCopilot: 'ลงชื่อเข้าใช้ AI Copilot',
   aiModel: 'โมเดล',
   aiCancel: 'ยกเลิก',
   aiSave: 'บันทึก',
@@ -67,8 +67,7 @@ export const th = {
   aiOverloadedError: 'บริการ AI มีผู้ใช้งานจำนวนมากในขณะนี้ โปรดลองอีกครั้งในอีกสักครู่',
   aiNetworkError:
     'เครือข่ายมีปัญหา ไม่สามารถเชื่อมต่อบริการ AI ได้ โปรดตรวจสอบการเชื่อมต่อแล้วลองใหม่',
-  aiCreditsExhausted:
-    'เครดิต Genspark ของคุณหมดแล้ว โปรดเติมเครดิตที่ genspark.ai/pricing แล้วลองใหม่',
+
   aiToolWorkbookContext: 'อ่านข้อมูลเวิร์กบุ๊ก',
   aiToolReadRange: 'อ่านช่วง',
   aiToolReadRangeOf: 'อ่านช่วง {range}',

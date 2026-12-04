@@ -1192,6 +1192,7 @@ impl WorkbookSession {
             },
             indexing_complete: index.complete,
             truncated: index.formula_truncated,
+            unsupported: !index.shared_formula_groups.is_empty() || index.formula_cells.iter().any(|cell| cell.array_ref.is_some()),
         })
     }
 

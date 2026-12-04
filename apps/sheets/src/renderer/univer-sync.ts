@@ -492,9 +492,11 @@ export function loadWorkbookSkeleton(runtime: UniverRuntime | null, file: Workbo
   clearUnitUndoHistory(runtime, `file-${file.sha256}`)
   setWorkbookMdw(measureNormalFontMdw(file))
   setSystemShortDate(file.shortDateFormat ?? DEFAULT_SHORT_DATE)
+  if (!file.styles[0]) throw new Error('Workbook has no default style')
   const created = runtime.univerAPI.createWorkbook({
     id: `file-${file.sha256}`,
     name: file.name,
+    defaultStyle: toUniverStyle(file.styles[0]),
     sheetOrder: file.sheets.map((sheet) => sheet.id),
     sheets: Object.fromEntries(
       file.sheets.map((sheet) => {
@@ -1775,7 +1777,7 @@ export async function activateFormulaClosure(
   setMessage: (message: string) => void,
 ): Promise<void> {
   const state = lazyWorkbookRef.current
-  if (!state || state.formulaMode) return
+  if (!state || state.file.readOnly || state.formulaMode) return
   const progressive = state.file.sheets.some((sheet) => sheet.progressive)
   const workbook = runtime.univerAPI.getActiveWorkbook()
   if (!workbook) return
@@ -2030,14 +2032,6 @@ export async function readCopySourceDirect(
       endRow: Math.min(bounds.endRow, startRow + chunkRows - 1),
       startColumn: bounds.startColumn,
       endColumn: bounds.endColumn,
-    }
-    if (rows > chunkRows) {
-      setMessage(
-        t('appStreamingRows', {
-          name: state.file.name,
-          rows: `${(startRow - bounds.startRow).toLocaleString()} / ${rows.toLocaleString()}`,
-        }),
-      )
     }
     // Background indexing may not have reached these rows yet — poll like
     // the precedent pinner; on the deadline the caller falls back.
@@ -2929,7 +2923,7 @@ export function queueFormulaRecalc(
   setMessage: (message: string) => void,
 ): void {
   const state = lazyWorkbookRef.current
-  if (!state || state.formulaMode) return
+  if (!state || state.file.readOnly || state.formulaMode) return
   const activeId = state.closure.bySheet
     ? runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getSheetId()
     : undefined
@@ -3583,6 +3577,8 @@ export function nextIndexWaitStall(
   return next >= INDEX_WAIT_STALL_LIMIT ? null : next
 }
 
+const pending = new WeakMap<LazyWorkbookState, Map<string, Promise<void>>>()
+
 async function loadRange(
   runtime: UniverRuntime,
   lazyWorkbookRef: { current: LazyWorkbookState | null },
@@ -3594,7 +3590,56 @@ async function loadRange(
   waitStalls = 0,
   lastIndexedRow: number | null = null,
   bulk = false,
+  deadline?: number,
 ): Promise<void> {
+  const state = lazyWorkbookRef.current
+  if (!state) return
+  const sheet = worksheet.getSheetId()
+  let tasks = pending.get(state)
+  if (!tasks) { tasks = new Map(); pending.set(state, tasks) }
+  const previous = tasks.get(sheet)
+  const wait = async (task: Promise<void>) => {
+    if (deadline === undefined) return task
+    const remaining = deadline - performance.now()
+    if (remaining <= 0) throw new Error('Initial workbook range timed out')
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([task, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Initial workbook range timed out')), remaining)
+      })])
+    } finally { if (timer !== undefined) clearTimeout(timer) }
+    if (lazyWorkbookRef.current !== state) throw new Error('Workbook load was replaced')
+  }
+  try {
+    if (previous) {
+      await wait(previous)
+      return loadRange(runtime, lazyWorkbookRef, worksheet, range, setMessage,
+        isRetry, waitForRequestedRange, waitStalls, lastIndexedRow, bulk, deadline)
+    }
+    const task = stream(runtime, lazyWorkbookRef, worksheet, range, setMessage,
+      isRetry, waitForRequestedRange, waitStalls, lastIndexedRow, bulk, deadline)
+    tasks.set(sheet, task)
+    try { await wait(task) }
+    finally { if (tasks.get(sheet) === task) tasks.delete(sheet) }
+  } catch (error) {
+    if (deadline !== undefined) throw error
+  }
+}
+
+async function stream(
+  runtime: UniverRuntime,
+  lazyWorkbookRef: { current: LazyWorkbookState | null },
+  worksheet: UniverWorksheet,
+  range: IRange,
+  setMessage: (message: string) => void,
+  isRetry = false,
+  waitForRequestedRange = false,
+  waitStalls = 0,
+  lastIndexedRow: number | null = null,
+  bulk = false,
+  deadline?: number,
+): Promise<void> {
+  if (deadline !== undefined && performance.now() >= deadline) throw new Error('Initial workbook range timed out')
   const state = lazyWorkbookRef.current
   if (!state) return
   const sheetId = worksheet.getSheetId()
@@ -3959,6 +4004,14 @@ async function loadRange(
           t('appIndexing', { name: sheet?.name ?? sheetId, rows: indexedRows.toLocaleString() }),
         )
       }
+      if (deadline !== undefined) {
+        if (performance.now() + 250 >= deadline) throw new Error('Initial workbook range timed out')
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        if (lazyWorkbookRef.current !== state) throw new Error('Workbook load was replaced')
+        state.loadingKeys.delete(sheetId)
+        await stream(runtime, lazyWorkbookRef, worksheet, range, setMessage, true, true, 0, null, bulk, deadline)
+        return
+      }
       const nextStalls =
         waitForRequestedRange && (availableEndRow === null || availableEndRow < range.endRow)
           ? nextIndexWaitStall(waitStalls, lastIndexedRow, result.indexedThroughRow)
@@ -3967,7 +4020,7 @@ async function loadRange(
         await new Promise((resolve) => setTimeout(resolve, 250))
         if (lazyWorkbookRef.current === state) {
           state.loadingKeys.delete(sheetId)
-          await loadRange(
+          await stream(
             runtime,
             lazyWorkbookRef,
             worksheet,
@@ -3994,6 +4047,7 @@ async function loadRange(
     if (lazyWorkbookRef.current === state && isActiveSheet(runtime, sheetId)) {
       setMessage(error instanceof Error ? error.message : t('appLoadRangeFailed'))
     }
+    throw error
   } finally {
     if (state.loadingKeys.get(sheetId) === requestKey) {
       state.loadingKeys.delete(sheetId)
@@ -4090,7 +4144,6 @@ export async function applyRangeInLoadedChunks(
   const chunkRows = state.flags.preloadComplete
     ? bounds.endRow - bounds.startRow + 1
     : Math.max(1, Math.floor(SIDECAR_RANGE_CELL_LIMIT / loadWidth))
-  const totalRows = bounds.endRow - bounds.startRow + 1
   // The final chunk's window stays resident after the loop (the viewport
   // refetch below early-returns when that window already contains the view),
   // so only non-final chunks may skip the wrap auto-fit measure.
@@ -4102,14 +4155,6 @@ export async function applyRangeInLoadedChunks(
         endRow: Math.min(bounds.endRow, startRow + chunkRows - 1),
         startColumn: bounds.startColumn,
         endColumn: bounds.endColumn,
-      }
-      if (totalRows > chunkRows && isActiveSheet(runtime, sheetId)) {
-        setMessage(
-          t('appStreamingRows', {
-            name: state.file.name,
-            rows: `${(startRow - bounds.startRow).toLocaleString()} / ${totalRows.toLocaleString()}`,
-          }),
-        )
       }
       if (!state.flags.preloadComplete && extent) {
         // Clamp the load to the data extent — rows/columns beyond it have
@@ -8648,7 +8693,7 @@ export function queueVisualInstall(
       runtime,
       file,
       sheetId,
-      chartEditRef
+      chartEditRef && !state.file.readOnly
         ? {
             edits: state.editJournal.chartEdits,
             onEdit: (chartPath, edit) => chartEditRef.current(chartPath, edit),
@@ -8657,7 +8702,7 @@ export function queueVisualInstall(
               : {}),
           }
         : undefined,
-      shapeEditRef
+      shapeEditRef && !state.file.readOnly
         ? { onEdit: (visualId, changes) => shapeEditRef.current(visualId, changes) }
         : undefined,
     )

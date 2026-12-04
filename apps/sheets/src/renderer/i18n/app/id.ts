@@ -661,7 +661,7 @@ export const id = {
   appReadOnlyMetadataFailed:
     'Perlindungan lembar tidak dapat diperiksa lebih awal. Pengeditan tersedia setelah pengindeksan selesai.',
   appIndexing: 'Mengindeks {name}: {rows} baris siap.',
-  appStreamingRows: 'Memuat {name} secara streaming: {rows} baris tersedia.',
+
   appLoadRangeFailed: 'Tidak dapat memuat rentang yang terlihat.',
   appFullyLoaded:
     'Buku kerja termuat penuh — rumus dihitung ulang secara langsung, baris/kolom dapat diedit.',

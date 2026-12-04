@@ -686,7 +686,7 @@ export const pl = {
   appReadOnlyMetadataFailed:
     'Nie udało się wcześniej sprawdzić ochrony arkusza. Edycja będzie możliwa po zakończeniu indeksowania.',
   appIndexing: 'Indeksowanie {name}: {rows} wierszy gotowych.',
-  appStreamingRows: 'Ładowanie strumieniowe {name}: dostępnych {rows} wierszy.',
+
   appLoadRangeFailed: 'Nie można załadować widocznego zakresu.',
   appFullyLoaded:
     'Skoroszyt w pełni załadowany — formuły przeliczają się na żywo, wiersze/kolumny można edytować.',

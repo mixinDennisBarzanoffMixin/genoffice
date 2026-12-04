@@ -49,13 +49,13 @@ export const pl = {
   aiFileTooltip:
     'SHA-256 {sha}\nZapis nadpisuje tylko edytowane wpisy; cała reszta pozostaje bez zmian.',
   aiFileMeta: 'Arkusze: {sheets} · wpisy: {entries}',
-  aiGensparkAccount: 'Konto Genspark',
+  aiCopilotAccount: 'Konto AI Copilot',
   aiAccountChecking: 'Sprawdzanie…',
   aiLoggedIn: 'Zalogowano',
   aiLoggedInAs: 'Zalogowano: {email}',
-  aiNotLoggedIn: 'Nie zalogowano (funkcje AI wymagają konta Genspark)',
+  aiNotLoggedIn: 'Nie zalogowano (funkcje AI wymagają konta AI Copilot)',
   aiWaitingBrowserLogin: 'Oczekiwanie na logowanie w przeglądarce…',
-  aiLoginGenspark: 'Zaloguj się do Genspark',
+  aiLoginCopilot: 'Zaloguj się do AI Copilot',
   aiModel: 'Model',
   aiCancel: 'Anuluj',
   aiSave: 'Zapisz',
@@ -67,8 +67,7 @@ export const pl = {
   aiOverloadedError: 'Usługa AI jest obecnie przeciążona — spróbuj ponownie za chwilę',
   aiNetworkError:
     'Problem z siecią: nie można połączyć się z usługą AI. Sprawdź połączenie i spróbuj ponownie',
-  aiCreditsExhausted:
-    'Twoje kredyty Genspark wyczerpały się. Doładuj konto na genspark.ai/pricing i spróbuj ponownie',
+
   aiToolWorkbookContext: 'Odczyt informacji o skoroszycie',
   aiToolReadRange: 'Odczyt zakresu',
   aiToolReadRangeOf: 'Odczyt zakresu {range}',

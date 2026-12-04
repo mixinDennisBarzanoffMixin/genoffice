@@ -702,7 +702,7 @@ export const pt = {
   appReadOnlyMetadataFailed:
     'Não foi possível verificar antecipadamente a proteção da planilha. A edição estará disponível após a indexação.',
   appIndexing: 'Indexando {name}: {rows} linhas prontas.',
-  appStreamingRows: 'Carregando {name} por streaming: {rows} linhas disponíveis.',
+
   appLoadRangeFailed: 'Não foi possível carregar o intervalo visível.',
   appFullyLoaded:
     'Pasta de trabalho totalmente carregada — fórmulas recalculam ao vivo, linhas/colunas editáveis.',

@@ -154,7 +154,7 @@ import {
 import { ZoteroTab } from './ribbon-zotero-tab'
 import type { CommentsMode } from './comments-mode'
 import {
-  GensparkMark,
+  CopilotMark,
   IconAlignCenter,
   IconAlignJustify,
   IconAlignLeft,
@@ -3080,9 +3080,9 @@ function RibbonInner({
                   onClick={aiEntry.run}
                 >
                   <span className="rb-big-icon">
-                    <GensparkMark size={26} />
+                    <CopilotMark size={26} />
                   </span>
-                  <span>Genspark AI</span>
+                  <span>AI Copilot</span>
                 </button>
                 <button
                   className="rb-big ai-entry"
@@ -3208,7 +3208,7 @@ function RibbonInner({
                   <span>{t('aiMindMapBtn')}</span>
                 </button>
               </div>
-              <div className="ribbon-group-label">Genspark AI</div>
+              <div className="ribbon-group-label">AI Copilot</div>
             </div>
 
             <div className="ribbon-sep" />

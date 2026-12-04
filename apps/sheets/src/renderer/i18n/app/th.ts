@@ -631,7 +631,7 @@ export const th = {
   appReadOnlyMetadataFailed:
     'ตรวจสอบการป้องกันชีตล่วงหน้าไม่ได้ จะแก้ไขได้เมื่อสร้างดัชนีชีตเสร็จแล้ว',
   appIndexing: 'กำลังทำดัชนี {name}: พร้อมแล้ว {rows} แถว',
-  appStreamingRows: 'กำลังโหลด {name} แบบสตรีม: ใช้ได้ {rows} แถว',
+
   appLoadRangeFailed: 'โหลดช่วงที่มองเห็นไม่ได้',
   appFullyLoaded: 'เวิร์กบุ๊กโหลดเต็มแล้ว — สูตรคำนวณใหม่แบบสด แก้ไขแถว/คอลัมน์ได้',
   appRangeMustBeVector: '{range} ต้องเป็นเซลล์แถวเดียวหรือคอลัมน์เดียว',

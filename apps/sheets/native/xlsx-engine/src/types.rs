@@ -789,6 +789,7 @@ pub struct RowOutlineResult {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FormulaCellsResult {
+    pub unsupported: bool,
     /// Masters and ordinary formula cells only; shared-formula followers are
     /// described by `shared_groups`.
     pub cells: Vec<CellRecord>,

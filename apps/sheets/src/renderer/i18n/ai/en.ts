@@ -50,13 +50,13 @@ export const en = {
   aiFileTooltip:
     'SHA-256 {sha}\nSaving rewrites only the edited entries; everything else is preserved.',
   aiFileMeta: '{sheets} sheets · {entries} entries',
-  aiGensparkAccount: 'Genspark account',
+  aiCopilotAccount: 'AI Copilot account',
   aiAccountChecking: 'Checking…',
   aiLoggedIn: 'Signed in',
   aiLoggedInAs: 'Signed in: {email}',
-  aiNotLoggedIn: 'Not signed in (AI features require a Genspark account)',
+  aiNotLoggedIn: 'Not signed in (AI features require a AI Copilot account)',
   aiWaitingBrowserLogin: 'Waiting for browser sign-in…',
-  aiLoginGenspark: 'Sign in to Genspark',
+  aiLoginCopilot: 'Sign in to AI Copilot',
   aiModel: 'Model',
   aiCancel: 'Cancel',
   aiSave: 'Save',
@@ -68,8 +68,7 @@ export const en = {
   aiOverloadedError: 'The AI service is busy right now — please try again in a moment',
   aiNetworkError:
     'Network problem: could not reach the AI service. Check your connection and try again',
-  aiCreditsExhausted:
-    'Your Genspark credits have run out. Visit genspark.ai/pricing to top up, then try again',
+
   aiToolWorkbookContext: 'Read workbook info',
   aiToolReadRange: 'Read range',
   aiToolReadRangeOf: 'Read range {range}',

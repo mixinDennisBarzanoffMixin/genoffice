@@ -89,7 +89,6 @@ export {
   type RibbonCollapseLabels,
   type RibbonDensity,
 } from './ribbon-collapse'
-export { useRibbonFold, RibbonFoldTrigger, RibbonFoldPanel, type RibbonFold } from './ribbon-fold'
 export { AiTypingIndicator } from './AiTypingIndicator'
 export {
   hostAi,

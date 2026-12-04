@@ -2,11 +2,9 @@
  * Embedded font extraction — <p:embeddedFontLst> declares document-embedded faces whose
  * fntdata parts are EOT containers. PowerPoint renders missing families with these faces,
  * so fidelity needs them registered for measuring and drawing. Only uncompressed payloads
- * are usable directly; MicroType-Express-compressed EOTs (flag 0x4) inflate through the
- * vendored MTX decoder (vendor/mtx).
+ * are supported; MicroType-Express-compressed EOTs (flag 0x4) are unsupported.
  */
 import { XMLParser } from 'fast-xml-parser'
-import { mtxToSfnt } from './vendor/mtx'
 import { PackageArchive, resolveTarget } from './zip'
 import { asXmlNode, xmlArray } from './xml-utils'
 import type { GroupElement, Slide, SlideElement, TableElement, TextElement, TextRun } from './types'
@@ -39,11 +37,7 @@ export function eotToSfnt(bytes: Uint8Array): Uint8Array | null {
   // The variable-length header precedes the payload, so the payload sits at the tail
   let sfnt: Uint8Array = bytes.slice(bytes.length - fontDataSize)
   if (flags & EOT_FLAG_XOR) sfnt = sfnt.map((b) => b ^ 0x50)
-  if (flags & EOT_FLAG_COMPRESSED) {
-    const inflated = mtxToSfnt(sfnt)
-    if (!inflated) return null
-    sfnt = inflated
-  }
+  if (flags & EOT_FLAG_COMPRESSED) return null
   // FontDataSize can be 1..3 and still pass the checks above; a DataView over a
   // shorter buffer throws RangeError, so refuse before reading the magic.
   if (sfnt.length < 4) return null

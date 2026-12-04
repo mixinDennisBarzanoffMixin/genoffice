@@ -50,13 +50,13 @@ export const pt = {
   aiFileTooltip:
     'SHA-256 {sha}\nAo salvar, apenas as entradas editadas são reescritas; todo o resto é preservado.',
   aiFileMeta: '{sheets} planilhas · {entries} entradas',
-  aiGensparkAccount: 'Conta Genspark',
+  aiCopilotAccount: 'Conta AI Copilot',
   aiAccountChecking: 'Verificando…',
   aiLoggedIn: 'Conectado',
   aiLoggedInAs: 'Conectado: {email}',
-  aiNotLoggedIn: 'Não conectado (os recursos de IA exigem uma conta Genspark)',
+  aiNotLoggedIn: 'Não conectado (os recursos de IA exigem uma conta AI Copilot)',
   aiWaitingBrowserLogin: 'Aguardando login no navegador…',
-  aiLoginGenspark: 'Entrar no Genspark',
+  aiLoginCopilot: 'Entrar no AI Copilot',
   aiModel: 'Modelo',
   aiCancel: 'Cancelar',
   aiSave: 'Salvar',
@@ -69,8 +69,7 @@ export const pt = {
     'O serviço de IA está sobrecarregado no momento — tente novamente em instantes',
   aiNetworkError:
     'Problema de rede: não foi possível conectar ao serviço de IA. Verifique sua conexão e tente novamente',
-  aiCreditsExhausted:
-    'Seus créditos Genspark acabaram. Recarregue em genspark.ai/pricing e tente novamente',
+
   aiToolWorkbookContext: 'Ler informações da pasta de trabalho',
   aiToolReadRange: 'Ler intervalo',
   aiToolReadRangeOf: 'Ler intervalo {range}',

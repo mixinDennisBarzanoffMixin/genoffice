@@ -726,7 +726,7 @@ export const fr = {
   appReadOnlyMetadataFailed:
     'Impossible de vérifier la protection de la feuille à l’avance. La feuille reste en lecture seule jusqu’à la fin de l’indexation.',
   appIndexing: 'Indexation de {name} : {rows} lignes prêtes.',
-  appStreamingRows: 'Chargement en flux de {name} : {rows} lignes disponibles.',
+
   appLoadRangeFailed: 'Impossible de charger la zone visible.',
   appFullyLoaded:
     'Classeur entièrement chargé — les formules se recalculent en direct, lignes/colonnes modifiables.',
