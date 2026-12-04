@@ -1,4 +1,6 @@
 import { focusWorksheet } from './sheet-focus'
+import { hostAi } from '@genoffice/ui'
+import { navigation, viewing } from './readonly'
 import {
   activateFormulaClosure,
   applyDefinedNames,

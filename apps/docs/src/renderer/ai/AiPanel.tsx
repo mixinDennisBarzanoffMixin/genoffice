@@ -1430,7 +1430,7 @@ export function AiPanel({
         aria-label={t('appExpandAiPanel')}
         onClick={onExpand}
       >
-        <GensparkMark size={22} />
+        <CopilotMark size={22} />
         <span className="ai-rail-text">{t('appExpandAiPanel')}</span>
       </button>
     )

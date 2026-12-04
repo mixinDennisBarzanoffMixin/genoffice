@@ -10,6 +10,7 @@ import {
   aiPanelInitiallyOpen,
   rememberAiPanelOpen,
   useAiSidebarEnabled,
+  hostAi,
   type AiTokenUsageView,
 } from '@genoffice/ui'
 
@@ -960,7 +961,7 @@ export function ExcelShell({
             disabled={!canSaveAs}
             onClick={onNameWithAi}
           >
-            <GensparkMark />
+            <CopilotMark />
           </button>
           <button
             type="button"

@@ -289,7 +289,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
             closePanels(['collapse'])
             setCollapseOpen((v) => (v === 'ai' ? null : 'ai'))
           },
-          icon: <GensparkMark size={26} />,
+          icon: <CopilotMark size={26} />,
         }}
       >
         <button
