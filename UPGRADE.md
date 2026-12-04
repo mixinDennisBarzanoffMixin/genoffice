@@ -6,10 +6,9 @@ The host build belongs to `packages/veritly-office/bridge` in Veritly.
 ## Licence audit
 
 - Removed `ee/LICENSE` and `ee/README.md` (GenOffice Enterprise License).
-- Removed `packages/pptx-engine/src/vendor/mtx/{LICENSE,README.md,index.ts,lzcomp.ts,ctf.ts}`
-  and its decoder test. That existing decoder was MPL-2.0, outside the
-  permissive-only gate. MTX-compressed embedded EOT fonts are unsupported;
-  uncompressed EOT and bare sfnt remain supported.
+- Retained `packages/pptx-engine/src/vendor/mtx` and its decoder test under
+  MPL-2.0, with its licence and notices and source available in this public
+  fork. This file-level copyleft exception is explicitly approved for MTX.
 - Reviewed every upstream package manifest: all 32 declare Apache-2.0,
   including the six newly added packages.
 - The new WordNet notice is permissive. The changed OFL notice adds Monaspace

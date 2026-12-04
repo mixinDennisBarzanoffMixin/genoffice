@@ -13,4 +13,9 @@ https://github.com/mixinDennisBarzanoffMixin/genoffice, based on upstream
 0917fd540c77a4f1dada5820fa9a6136db5ecbf2 (v0.14.96).
 Veritly removes the separately licensed `ee/` directory, supplies its own
 branding and assistant, and adds embedding, immutable viewing and save-cache
-integration. Apache-2.0 and third-party permissive notices remain intact.
+integration. Apache-2.0 and third-party notices remain intact.
+
+`packages/pptx-engine/src/vendor/mtx` is the MPL-2.0 MTX decoder derived
+from libeot. Its licence and notices remain in that folder, and its source
+is available in this public fork. MPL applies to those files, not to
+Veritly's separate host integration.
