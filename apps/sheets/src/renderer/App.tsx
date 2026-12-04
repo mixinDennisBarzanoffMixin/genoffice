@@ -1502,6 +1502,7 @@ export function App({
 
   // ── One-time migration: import legacy localStorage history into project-store ──
   useEffect(() => {
+    if (hostAi()) return
     const api = (window as Window & { projectApi?: typeof window.projectApi }).projectApi
     if (!api) return
     const raw = localStorage.getItem(CHAT_STORAGE_KEY)
@@ -1563,6 +1564,7 @@ export function App({
 
   // ── project-store: resolve chatId and load history when a workbook opens ──
   useEffect(() => {
+    if (hostAi()) return
     const api = (window as Window & { projectApi?: typeof window.projectApi }).projectApi
     if (!api) return
     const continues = chatContinuesRef.current
