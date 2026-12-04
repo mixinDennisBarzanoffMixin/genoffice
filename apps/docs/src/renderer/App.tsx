@@ -3303,7 +3303,7 @@ export function App({ readonly = false }: { readonly?: boolean } = {}) {
     setAiPanelKey,
     setDocCss,
     setDocLoading,
-    setReadMode,
+    setReadMode: (v) => setReadMode(readonly || v),
     setLargeDocSpellOff,
     setShowPagePreview: showPreview,
     section,
