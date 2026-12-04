@@ -280,7 +280,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
   return (
     <>
       <Group
-        label="Genspark AI"
+        label="AI Copilot"
         groupId="ai"
         collapse={{
           collapsed: collapsedGroups.includes('ai'),
