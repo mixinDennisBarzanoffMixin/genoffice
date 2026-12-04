@@ -405,8 +405,9 @@ fn run(
                 let is_formula = formula.is_some();
                 let gap = formula.as_ref().is_some_and(|text| {
                     let upper = text.to_uppercase();
-                    formatted.starts_with('#') && ((upper.contains("CELL(") && upper.contains("\"FILENAME\""))
-                        || (formatted == "#NUM!" && upper.contains("RATE(")))
+                    // The engine imports a session snapshot, not the host document path.
+                    (upper.contains("CELL(") && upper.contains("\"FILENAME\""))
+                        || (formatted == "#NUM!" && upper.contains("RATE("))
                 });
                 let value = if gap || !is_formula { None } else {
                     raw_value(&entry.model, sheet, row_1, column_1, &formatted)
