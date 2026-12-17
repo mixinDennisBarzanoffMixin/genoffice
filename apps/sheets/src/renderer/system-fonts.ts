@@ -62,3 +62,12 @@ export function fontFamilyGroups(
     system: systemFamiliesBesidesCandidates(candidates, systemFamilies),
   }
 }
+
+/// The face an unstyled cell has: the workbook's Normal style, which the xlsx
+/// writer and the renderer both default to Calibri. The ribbon echoes the same
+/// face before and after a save, so a new workbook never reads Aptos until reload.
+export const DEFAULT_FONT_FAMILY = 'Calibri'
+
+export function echoedFamily(format: { readonly fontFamily?: string | null } | null | undefined): string {
+  return format?.fontFamily || DEFAULT_FONT_FAMILY
+}

@@ -60,7 +60,7 @@ import {
 } from './number-format'
 import { setContextMenuCommandSink, registerPasteSpecialOpener } from './cell-context-menu'
 import { alignmentEcho, numberFormatLabel, type SelectionFormat } from './selection-format'
-import { fontFamilyGroups, useSystemFontFamilies } from './system-fonts'
+import { echoedFamily, fontFamilyGroups, useSystemFontFamilies } from './system-fonts'
 import {
   isFormulaBarKeyTarget,
   isGridKeyTarget,
@@ -3547,7 +3547,7 @@ function Ribbon({
   }
 
   const fontSizes = [9, 10, 11, 12, 14, 16, 18, 22, 26]
-  const echoFamily = selectionFormat?.fontFamily ?? 'Aptos'
+  const echoFamily = echoedFamily(selectionFormat)
   const echoSize = selectionFormat?.fontSize ?? 11
   const fontGroups = fontFamilyGroups(lang, systemFontFamilies, echoFamily)
   const familyOptions = [
