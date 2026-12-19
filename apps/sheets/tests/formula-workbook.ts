@@ -18,6 +18,7 @@ export function workbook(data: Partial<IWorkbookData>) {
   const api = FUniver.newAPI(univer)
   return {
     api,
+    runtime,
     recalc: (edit: () => void) =>
       new Promise<void>((resolve) => {
         const listener = api.getFormula().calculationEnd(() => {

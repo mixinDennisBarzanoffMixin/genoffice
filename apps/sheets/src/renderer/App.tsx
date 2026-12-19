@@ -680,6 +680,7 @@ export function App({
   const immutable = useRef(false)
   const adapterRef = useRef(new InMemoryWorkbookAdapter(initialSnapshot))
   const univerRef = useRef<UniverRuntime | null>(null)
+  const formulaRef = useRef<ReturnType<typeof installFormulaRuntime> | null>(null)
   const lazyWorkbookRef = useRef<LazyWorkbookState | null>(null)
   /**
    * The cells the reader withheld from the model, read once per open (see the
@@ -2660,6 +2661,7 @@ export function App({
     // Empty-value formula results (IFERROR/IF/CHOOSE over blank refs)
     // display as 0 like Excel.
     const formulaDisposable = installFormulaRuntime(runtime.univer, readonly ? 'readonly' : 'editable')
+    formulaRef.current = formulaDisposable
     // Copy/cut load their selection into the lazy window first so streamed
     // workbooks don't serialize blanks for never-viewed rows.
     const copyMaterializeDisposable = installCopyMaterialize(runtime, lazyWorkbookRef, setMessage)
@@ -4151,6 +4153,7 @@ export function App({
       cfFormulaFoldDisposable.dispose()
       cfDisplayKeyDisposable.dispose()
       formulaDisposable.dispose()
+      formulaRef.current = null
       copyMaterializeDisposable.dispose()
       statusBarFileStatsDisposable.dispose()
       statusBarStatsFilterRef.current?.dispose()
@@ -5613,9 +5616,14 @@ export function App({
     }
     previewLock.current = null
     setProgressivePreview(null)
+    const circles = opts?.continueChat && previousWorkbook
+      ? formulaRef.current?.snapshot(previousWorkbook.getId())
+      : undefined
     installingFileSkeleton.current = progressive
     try {
       loadWorkbookSkeleton(univerRef.current, selected)
+      const book = previousRuntime?.univerAPI.getActiveWorkbook()
+      if (book) formulaRef.current?.restore(book.getId(), circles)
     } finally {
       installingFileSkeleton.current = false
     }

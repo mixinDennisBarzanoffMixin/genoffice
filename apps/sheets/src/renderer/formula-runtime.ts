@@ -36,6 +36,8 @@ export function installFormulaRuntime(univer: Univer, mode: 'readonly' | 'editab
     write(mode === 'readonly' ? result : coerce(result))
   }
   return {
+    snapshot: cycles.snapshot,
+    restore: cycles.restore,
     dispose() {
       engine.setRuntimeData = write
       cycles.dispose()

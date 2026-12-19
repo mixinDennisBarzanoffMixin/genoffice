@@ -45,3 +45,46 @@ it('reports circular formulas and recalculates when the cycle is broken', async 
     run.dispose()
   }
 })
+
+it('keeps a cycle visible when AutoSave reopens without a formula cache', async () => {
+  const formula = '=SUM(B:B)'
+  const run = workbook({
+    id: 'book',
+    sheetOrder: ['data'],
+    sheets: {
+      data: { id: 'data', name: 'Data', rowCount: 20, columnCount: 10, cellData: {} },
+    },
+  })
+
+  try {
+    const book = run.api.getActiveWorkbook()
+    const before = book?.getActiveSheet()
+    if (!book || !before) throw new Error('Test workbook sheet is missing')
+    await run.recalc(() => before.getRange('B4').setFormula(formula))
+    const circles = run.runtime.snapshot(book.getId())
+
+    run.api.disposeUnit(book.getId())
+    const saved = run.api.createWorkbook({
+      id: 'saved',
+      sheetOrder: ['data'],
+      sheets: {
+        data: {
+          id: 'data', name: 'Data', rowCount: 20, columnCount: 10,
+          cellData: { 3: { 1: { f: formula, v: null }, 2: { f: '="#CYCLE!"', v: '#CYCLE!' } } },
+        },
+      },
+    })
+    run.runtime.restore(saved.getId(), circles)
+    const sheet = saved.getActiveSheet()
+    if (!sheet) throw new Error('Saved workbook sheet is missing')
+
+    expect(sheet.getSheet().getCellRaw(3, 1)?.v).toBeNull()
+    expect(sheet.getSheet().getCell(3, 1)?.v).toBe('#CIRC!')
+    expect(sheet.getSheet().getCell(3, 2)?.v).toBe('#CYCLE!')
+
+    await run.recalc(() => sheet.getRange('B4').setFormula('=6*7'))
+    expect(sheet.getSheet().getCell(3, 1)?.v).toBe(42)
+  } finally {
+    run.dispose()
+  }
+})
