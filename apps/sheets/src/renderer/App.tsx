@@ -495,8 +495,7 @@ import { NotePictureHoverCard, NotePicturesPane } from './NotePicturesPane'
 import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
 import { handleRemoveNotePicture } from './note-picture-actions'
-import { installFormulaCycles } from './formula-cycle'
-import { installFormulaNullResultFix } from './formula-null-result'
+import { installFormulaRuntime } from './formula-runtime'
 import { installNumberSeparators } from './number-separators-runtime'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installIfsEmptySetFix } from './ifs-empty-set'
@@ -2660,8 +2659,7 @@ export function App({
     const cfDisplayKeyDisposable = installCfDisplayKeyCompare(runtime)
     // Empty-value formula results (IFERROR/IF/CHOOSE over blank refs)
     // display as 0 like Excel.
-    const nullResultDisposable = readonly ? undefined : installFormulaNullResultFix(runtime)
-    const cycleDisposable = installFormulaCycles(runtime.univer)
+    const formulaDisposable = installFormulaRuntime(runtime.univer, readonly)
     // Copy/cut load their selection into the lazy window first so streamed
     // workbooks don't serialize blanks for never-viewed rows.
     const copyMaterializeDisposable = installCopyMaterialize(runtime, lazyWorkbookRef, setMessage)
@@ -4152,8 +4150,7 @@ export function App({
       formatPainterDisposable.dispose()
       cfFormulaFoldDisposable.dispose()
       cfDisplayKeyDisposable.dispose()
-      cycleDisposable.dispose()
-      nullResultDisposable?.dispose()
+      formulaDisposable.dispose()
       copyMaterializeDisposable.dispose()
       statusBarFileStatsDisposable.dispose()
       statusBarStatsFilterRef.current?.dispose()

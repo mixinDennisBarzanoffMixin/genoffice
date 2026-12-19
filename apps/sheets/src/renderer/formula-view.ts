@@ -8,6 +8,7 @@
  * toggled for its side effect — every sheet skeleton resets its cache and
  * repaints when it flips.
  */
+import { formulaPriority } from './formula-display-priority'
 import {
   CellValueType,
   DOCS_FORMULA_BAR_EDITOR_UNIT_ID_KEY,
@@ -73,7 +74,7 @@ export function installFormulaViewInterceptor(
   return interceptorService.intercept(INTERCEPTOR_POINT.CELL_CONTENT, {
     // Above NUMFMT (10): a formula cell in formula view shows its formula
     // text, not the formatted value, so the chain stops here.
-    priority: 9999,
+    priority: formulaPriority.showFormulas,
     handler: (cell, location, next) => {
       const state = lazyWorkbookRef.current
       if (!formulaViewSheets(state).has(location.subUnitId)) {
@@ -100,7 +101,7 @@ export function installFormulaTextInterceptor(
   const injector = runtime.univer.__getInjector()
   const interceptorService = injector.get(SheetInterceptorService)
   const cellContent = interceptorService.intercept(INTERCEPTOR_POINT.CELL_CONTENT, {
-    priority: 9998,
+    priority: formulaPriority.formulaText,
     handler: (cell, location, next) => {
       if (location.rawData?.f) return next(cell)
       const formula = indexedFormulaText(

@@ -7,6 +7,7 @@
  * the chain continues, so number formats still apply. A cell the user
  * overwrote this session shows the live engine truth instead.
  */
+import { formulaPriority } from './formula-display-priority'
 import { CellValueType } from '@univerjs/core'
 import { ERROR_TYPE_SET, ErrorType } from '@univerjs/engine-formula'
 import { INTERCEPTOR_POINT, SheetInterceptorService } from '@univerjs/sheets'
@@ -59,7 +60,7 @@ export function installCachedValueFallbackInterceptor(
   return interceptorService.intercept(INTERCEPTOR_POINT.CELL_CONTENT, {
     // Below the formula-view interceptors (formula view must keep showing
     // the formula text), above NUMFMT (10).
-    priority: 9997,
+    priority: formulaPriority.cachedValue,
     handler: (cell, location, next) => {
       const value = cell?.v
       if (typeof value !== 'string' || !ERROR_TYPE_SET.has(value as ErrorType)) {

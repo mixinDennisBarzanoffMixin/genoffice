@@ -1,13 +1,15 @@
-import type { Univer } from '@univerjs/core'
+import { ObjectMatrix, type Univer } from '@univerjs/core'
 import {
   ErrorType,
   ErrorValueObject,
   FormulaDataModel,
   IDependencyManagerService,
   IFormulaRuntimeService,
+  type FunctionVariantType,
 } from '@univerjs/engine-formula'
 import { INTERCEPTOR_POINT, SheetInterceptorService } from '@univerjs/sheets'
 
+import { formulaPriority } from './formula-display-priority'
 
 function cycles(edges: ReadonlyMap<number, ReadonlySet<number>>): Set<number> {
   const reverse = new Map<number, number[]>()
@@ -58,17 +60,13 @@ function dependencies(model: FormulaDataModel, graph: IDependencyManagerService)
     if (!sheets) continue
     for (const [sheetId, rows] of Object.entries(sheets)) {
       if (!rows) continue
-      for (const [row, cells] of Object.entries(rows)) {
-        for (const [column, formula] of Object.entries(cells)) {
-          if (!formula) continue
-          const y = Number(row)
-          const x = Number(column)
-          const id = graph.getFormulaDependency(unitId, sheetId, y, x)
-          if (id === undefined || id === null) continue
-          const range = { startRow: y, endRow: y, startColumn: x, endColumn: x }
-          edges.set(id, graph.searchDependency([{ unitId, sheetId, range }]))
-        }
-      }
+      new ObjectMatrix(rows).forValue((row, col, formula) => {
+        if (!formula) return
+        const id = graph.getFormulaDependency(unitId, sheetId, row, col)
+        if (typeof id !== 'number') return
+        const range = { startRow: row, endRow: row, startColumn: col, endColumn: col }
+        edges.set(id, graph.searchDependency([{ unitId, sheetId, range }]))
+      })
     }
   }
   return edges
@@ -78,13 +76,12 @@ function address(unit: string, sheet: string, row: number, column: number) {
   return JSON.stringify([unit, sheet, row, column])
 }
 
-export function installFormulaCycles(univer: Univer): { dispose(): void } {
+export function installFormulaCycles(univer: Univer) {
   const injector = univer.__getInjector()
   const engine = injector.get(IFormulaRuntimeService)
   const graph = injector.get(IDependencyManagerService)
   const model = injector.get(FormulaDataModel)
   const enable = engine.enableCycleDependency.bind(engine)
-  const write = engine.setRuntimeData.bind(engine)
   const shown = new Set<string>()
   let cyclic = new Set<number>()
 
@@ -94,12 +91,9 @@ export function installFormulaCycles(univer: Univer): { dispose(): void } {
     enable()
     cyclic = cycles(dependencies(model, graph))
   }
-  engine.setRuntimeData = (value) => {
+  function resolve(value: FunctionVariantType): FunctionVariantType {
     const cycle = engine.isCycleDependency()
-    if (!cycle && !shown.size) {
-      write(value)
-      return
-    }
+    if (!cycle && !shown.size) return value
     const unit = engine.currentUnitId
     const sheet = engine.currentSubUnitId
     const row = engine.currentRow
@@ -109,17 +103,15 @@ export function installFormulaCycles(univer: Univer): { dispose(): void } {
       const id = graph.getFormulaDependency(unit, sheet, row, col)
       if (typeof id === 'number' && cyclic.has(id)) {
         shown.add(key)
-        write(ErrorValueObject.create(ErrorType.CYCLE))
-        return
+        return ErrorValueObject.create(ErrorType.CYCLE)
       }
     }
     shown.delete(key)
-    write(value)
+    return value
   }
 
   const display = injector.get(SheetInterceptorService).intercept(INTERCEPTOR_POINT.CELL_CONTENT, {
-    // Show Formulas still takes precedence over cycle errors and cached values.
-    priority: 9997.5,
+    priority: formulaPriority.circularError,
     handler(cell, location, next) {
       if (cell?.v !== ErrorType.CYCLE || !location.rawData?.f) return next(cell)
       const key = address(location.unitId, location.subUnitId, location.row, location.col)
@@ -127,10 +119,10 @@ export function installFormulaCycles(univer: Univer): { dispose(): void } {
     },
   })
   return {
+    resolve,
     dispose() {
       display.dispose()
       engine.enableCycleDependency = enable
-      engine.setRuntimeData = write
     },
   }
 }
