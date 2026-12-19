@@ -54,7 +54,11 @@ function ctxWith(): { ctx: SaveContext; openLazyWorkbook: ReturnType<typeof vi.f
 describe('handleSave reopen keeps the AI conversation', () => {
   it('reopens the saved workbook as a continuation of the same chat', async () => {
     const file = { sessionId: '22222222-2222-4222-8222-222222222222', path: '/tmp/a.xlsx' }
-    saveWorkbookEdits.mockResolvedValue({ canceled: false, file })
+    saveWorkbookEdits.mockResolvedValue({
+      canceled: false,
+      file,
+      formulaCache: { kind: 'refreshed', reason: 'complete', count: 0 },
+    })
     const { ctx, openLazyWorkbook } = ctxWith()
     const outcome = await handleSave(ctx, 'save')
     expect(outcome.ok).toBe(true)
@@ -64,7 +68,11 @@ describe('handleSave reopen keeps the AI conversation', () => {
 
   it('does not report success when the committed editor rejects the reopen', async () => {
     const file = { sessionId: '33333333-3333-4333-8333-333333333333', path: '/tmp/a.xlsx' }
-    saveWorkbookEdits.mockResolvedValue({ canceled: false, file })
+    saveWorkbookEdits.mockResolvedValue({
+      canceled: false,
+      file,
+      formulaCache: { kind: 'refreshed', reason: 'complete', count: 0 },
+    })
     const { ctx, openLazyWorkbook } = ctxWith()
     openLazyWorkbook.mockResolvedValue(false)
 
