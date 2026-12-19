@@ -1,16 +1,39 @@
 import type { Univer } from '@univerjs/core'
-import { IFormulaRuntimeService } from '@univerjs/engine-formula'
+import {
+  BaseReferenceObject,
+  BaseValueObject,
+  IFormulaRuntimeService,
+  NumberValueObject,
+  type FunctionVariantType,
+} from '@univerjs/engine-formula'
 
 import { installFormulaCycles } from './formula-cycle'
-import { coerceNullResult } from './formula-null-result'
 
-export function installFormulaRuntime(univer: Univer, readonly: boolean) {
+// Coerce empty final values like Excel while preserving blanks during evaluation.
+function coerce(value: FunctionVariantType) {
+  if (value instanceof BaseValueObject && !value.isArray() && value.isNull()) {
+    return NumberValueObject.create(0)
+  }
+  if (value instanceof BaseReferenceObject) {
+    const range = value.getRangePosition()
+    if (
+      range.startRow === range.endRow &&
+      range.startColumn === range.endColumn &&
+      value.getFirstCell().isNull()
+    ) {
+      return NumberValueObject.create(0)
+    }
+  }
+  return value
+}
+
+export function installFormulaRuntime(univer: Univer, mode: 'readonly' | 'editable') {
   const engine = univer.__getInjector().get(IFormulaRuntimeService)
   const write = engine.setRuntimeData.bind(engine)
   const cycles = installFormulaCycles(univer)
   engine.setRuntimeData = (value) => {
     const result = cycles.resolve(value)
-    write(readonly ? result : coerceNullResult(result))
+    write(mode === 'readonly' ? result : coerce(result))
   }
   return {
     dispose() {

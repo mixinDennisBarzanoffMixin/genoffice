@@ -28,7 +28,7 @@ it('reports circular formulas and recalculates when the cycle is broken', async 
   const data = book?.getSheetByName('Data')
   const other = book?.getSheetByName('Other')
   if (!data || !other) throw new Error('Test workbook sheets are missing')
-  const patch = installFormulaRuntime(univer, false)
+  const patch = installFormulaRuntime(univer, 'editable')
   const recalc = (edit: () => void) =>
     new Promise<void>((resolve) => {
       const listener = api.getFormula().calculationEnd(() => {

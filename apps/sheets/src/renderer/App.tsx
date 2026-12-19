@@ -2659,7 +2659,7 @@ export function App({
     const cfDisplayKeyDisposable = installCfDisplayKeyCompare(runtime)
     // Empty-value formula results (IFERROR/IF/CHOOSE over blank refs)
     // display as 0 like Excel.
-    const formulaDisposable = installFormulaRuntime(runtime.univer, readonly)
+    const formulaDisposable = installFormulaRuntime(runtime.univer, readonly ? 'readonly' : 'editable')
     // Copy/cut load their selection into the lazy window first so streamed
     // workbooks don't serialize blanks for never-viewed rows.
     const copyMaterializeDisposable = installCopyMaterialize(runtime, lazyWorkbookRef, setMessage)
