@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 
+import { replaceFormulaWorkbook } from '../src/renderer/formula-runtime'
 import { workbook } from './formula-workbook'
 
 it('reports circular formulas and recalculates when the cycle is broken', async () => {
@@ -61,23 +62,31 @@ it('keeps a cycle visible when AutoSave reopens without a formula cache', async 
     const before = book?.getActiveSheet()
     if (!book || !before) throw new Error('Test workbook sheet is missing')
     await run.recalc(() => before.getRange('B4').setFormula(formula))
-    const circles = run.runtime.snapshot(book.getId())
-
-    run.api.disposeUnit(book.getId())
-    const saved = run.api.createWorkbook({
-      id: 'saved',
-      sheetOrder: ['data'],
-      sheets: {
-        data: {
-          id: 'data', name: 'Data', rowCount: 20, columnCount: 10,
-          cellData: { 3: { 1: { f: formula, v: null }, 2: { f: '="#CYCLE!"', v: '#CYCLE!' } } },
-        },
+    const reopen = (id: string) => replaceFormulaWorkbook(
+      run.api,
+      { formula: run.runtime, reason: 'saved' },
+      () => {
+        const previous = run.api.getActiveWorkbook()
+        if (!previous) throw new Error('Pending workbook is missing')
+        run.api.disposeUnit(previous.getId())
+        return run.api.createWorkbook({
+          id,
+          sheetOrder: ['data'],
+          sheets: {
+            data: {
+              id: 'data', name: 'Data', rowCount: 20, columnCount: 10,
+              cellData: { 3: { 1: { f: formula, v: null }, 2: { f: '="#CYCLE!"', v: '#CYCLE!' } } },
+            },
+          },
+        })
       },
-    })
-    run.runtime.restore(saved.getId(), circles)
-    const sheet = saved.getActiveSheet()
-    if (!sheet) throw new Error('Saved workbook sheet is missing')
+    )
 
+    const first = reopen('saved')
+    expect(first.getActiveSheet()?.getSheet().getCell(3, 1)?.v).toBe('#CIRC!')
+
+    const sheet = reopen('saved-again').getActiveSheet()
+    if (!sheet) throw new Error('Saved workbook sheet is missing')
     expect(sheet.getSheet().getCellRaw(3, 1)?.v).toBeNull()
     expect(sheet.getSheet().getCell(3, 1)?.v).toBe('#CIRC!')
     expect(sheet.getSheet().getCell(3, 2)?.v).toBe('#CYCLE!')

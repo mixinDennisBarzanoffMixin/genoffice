@@ -85,7 +85,7 @@ export function installFormulaCycles(univer: Univer) {
   const model = injector.get(FormulaDataModel)
   const enable = engine.enableCycleDependency.bind(engine)
   const shown = new Map<string, Cell>()
-  const retained = new Map<string, string>()
+  const retained = new Map<string, Cell>()
   let cyclic = new Set<number>()
 
   // Univer calculates one iteration when it finds a cycle. Use its dependency
@@ -122,14 +122,14 @@ export function installFormulaCycles(univer: Univer) {
       if (!formula) return next(cell)
       const key = address(location.unitId, location.subUnitId, location.row, location.col)
       const cycle = cell?.v === ErrorType.CYCLE && shown.has(key)
-      const pending = (cell?.v === undefined || cell.v === null) && retained.get(key) === formula
+      const pending = (cell?.v === undefined || cell.v === null) && retained.get(key)?.formula === formula
       return next(cycle || pending ? { ...cell, t: CellValueType.STRING, v: '#CIRC!' } : cell)
     },
   })
   return {
     resolve,
     snapshot(unit: string) {
-      return [...shown.values()].filter((cell) => cell.unit === unit)
+      return [...retained.values(), ...shown.values()].filter((cell) => cell.unit === unit)
     },
     restore(unit: string, cells: readonly Cell[] = []) {
       shown.clear()
@@ -137,7 +137,9 @@ export function installFormulaCycles(univer: Univer) {
       // Circular results have no XLSX cache. Keep the saved sheet's display
       // until the new runtime publishes results for the same formulas.
       for (const cell of cells) {
-        if (cell.formula !== undefined) retained.set(address(unit, cell.sheet, cell.row, cell.col), cell.formula)
+        if (cell.formula !== undefined) {
+          retained.set(address(unit, cell.sheet, cell.row, cell.col), { ...cell, unit })
+        }
       }
     },
     dispose() {

@@ -59,7 +59,7 @@ describe('handleSave reopen keeps the AI conversation', () => {
     const outcome = await handleSave(ctx, 'save')
     expect(outcome.ok).toBe(true)
     expect(openLazyWorkbook).toHaveBeenCalledTimes(1)
-    expect(openLazyWorkbook).toHaveBeenCalledWith(file, { continueChat: true })
+    expect(openLazyWorkbook).toHaveBeenCalledWith(file, { reason: 'saved' })
   })
 
   it('does not report success when the committed editor rejects the reopen', async () => {

@@ -1,4 +1,5 @@
 import type { Univer } from '@univerjs/core'
+import type { FUniver } from '@univerjs/core/facade'
 import {
   BaseReferenceObject,
   BaseValueObject,
@@ -43,4 +44,19 @@ export function installFormulaRuntime(univer: Univer, mode: 'readonly' | 'editab
       cycles.dispose()
     },
   }
+}
+
+export type WorkbookTransition = 'open' | 'saved'
+
+export function replaceFormulaWorkbook<T>(
+  api: Pick<FUniver, 'getActiveWorkbook'> | undefined,
+  opts: { formula: ReturnType<typeof installFormulaRuntime> | null; reason: WorkbookTransition },
+  load: () => T,
+): T {
+  const prior = opts.reason === 'saved' ? api?.getActiveWorkbook() : undefined
+  const circles = prior ? opts.formula?.snapshot(prior.getId()) : undefined
+  const loaded = load()
+  const book = api?.getActiveWorkbook()
+  if (book) opts.formula?.restore(book.getId(), circles)
+  return loaded
 }

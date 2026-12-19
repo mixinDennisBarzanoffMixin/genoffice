@@ -34,6 +34,7 @@ import {
   serializeActiveSheetCsv,
 } from './csv-export'
 import { settleFormulas } from './formula-settle'
+import type { WorkbookTransition } from './formula-runtime'
 import type { CellScalar, CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
 /// The slicerState member of a save request (zod: non-strict object shape).
@@ -58,6 +59,8 @@ import {
 } from './univer-sync'
 import type { LazyWorkbookState, PinnedClosureCell, UniverRuntime } from './univer-state'
 
+export type WorkbookOpen = { reason: WorkbookTransition; onInitialRangeLoaded?: () => void }
+
 /** The App refs/state the save flow needs; built fresh per call. */
 export interface SaveContext {
   univerRef: { readonly current: UniverRuntime | null }
@@ -67,7 +70,7 @@ export interface SaveContext {
       the AI conversation carries on rather than rehydrating from the store. */
   openLazyWorkbook: (
     opened: WorkbookFile,
-    opts?: { continueChat?: boolean; onInitialRangeLoaded?: () => void },
+    opts: WorkbookOpen,
   ) => void | Promise<boolean>
   /** pending-edit badge; the reopen resets it to 0 before late edits are carried over */
   setPendingEdits?: (count: number) => void
@@ -984,7 +987,7 @@ async function reopenCarryingLateEdits(
   cellsAtSave: JournalCellSnapshot,
   file: WorkbookFile,
 ): Promise<boolean> {
-  if ((await ctx.openLazyWorkbook(file, { continueChat: true })) === false) return false
+  if ((await ctx.openLazyWorkbook(file, { reason: 'saved' })) === false) return false
   const next = ctx.lazyWorkbookRef.current
   if (!next || next === state) return true
   if (carryLateJournalCells(state.editJournal, cellsAtSave, next.editJournal) > 0) {

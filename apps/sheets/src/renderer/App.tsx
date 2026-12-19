@@ -495,7 +495,7 @@ import { NotePictureHoverCard, NotePicturesPane } from './NotePicturesPane'
 import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
 import { handleRemoveNotePicture } from './note-picture-actions'
-import { installFormulaRuntime } from './formula-runtime'
+import { installFormulaRuntime, replaceFormulaWorkbook } from './formula-runtime'
 import { installNumberSeparators } from './number-separators-runtime'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installIfsEmptySetFix } from './ifs-empty-set'
@@ -523,7 +523,12 @@ import {
 } from './csv-export'
 import { effectivePageBreaks, installPageBreakPreview } from './page-break-preview'
 import { mapProtectedRanges } from './protected-ranges'
-import { handleSave as handleSaveImpl, type SaveContext, type SaveOutcome } from './save-actions'
+import {
+  handleSave as handleSaveImpl,
+  type SaveContext,
+  type SaveOutcome,
+  type WorkbookOpen,
+} from './save-actions'
 import {
   applyChartEdit as applyChartEditImpl,
   applyShapeEdit as applyShapeEditImpl,
@@ -5313,11 +5318,11 @@ export function App({
 
   async function openLazyWorkbook(
     opened: WorkbookFile,
-    opts?: { continueChat?: boolean; onInitialRangeLoaded?: () => void },
+    opts: WorkbookOpen,
   ): Promise<boolean> {
     if (!(await commitActiveEditor())) return false
     await untilCellFontsLoaded(registerCellFontAliases(workbookFontFamilies(opened)))
-    if (opts?.continueChat) chatContinuesRef.current = true
+    if (opts.reason === 'saved') chatContinuesRef.current = true
     const selected: WorkbookFile = {
       ...opened,
       visuals: opened.visuals.map((visual) =>
@@ -5616,28 +5621,27 @@ export function App({
     }
     previewLock.current = null
     setProgressivePreview(null)
-    const circles = opts?.continueChat && previousWorkbook
-      ? formulaRef.current?.snapshot(previousWorkbook.getId())
-      : undefined
     installingFileSkeleton.current = progressive
     try {
-      loadWorkbookSkeleton(univerRef.current, selected)
-      const book = previousRuntime?.univerAPI.getActiveWorkbook()
-      if (book) formulaRef.current?.restore(book.getId(), circles)
+      replaceFormulaWorkbook(
+        previousRuntime?.univerAPI,
+        { formula: formulaRef.current, reason: opts.reason },
+        () => loadWorkbookSkeleton(previousRuntime, selected),
+      )
     } finally {
       installingFileSkeleton.current = false
     }
     applyWorkbookNotes(univerRef.current, selected)
     threadStore.load(selected)
     // a save reopens the same workbook: the user goes on with the comment they were on
-    if (!opts?.continueChat) threadPane.close()
+    if (opts.reason !== 'saved') threadPane.close()
     applyDefinedNames(univerRef.current, selected, state)
     const runtime = univerRef.current
     if (runtime) {
       requestAnimationFrame(() => {
         const workbook = runtime.univerAPI.getActiveWorkbook()
         if (!workbook) {
-          opts?.onInitialRangeLoaded?.()
+          opts.onInitialRangeLoaded?.()
           return
         }
         // Register existing file tables under their displayName so Univer
@@ -5700,7 +5704,7 @@ export function App({
         })
         const worksheet = workbook.getActiveSheet()
         if (!worksheet) {
-          opts?.onInitialRangeLoaded?.()
+          opts.onInitialRangeLoaded?.()
           return
         }
         // apply the opening sheet's formula view (sheetView/@showFormulas)
@@ -5754,7 +5758,7 @@ export function App({
           progressive || readonly,
         )
         const afterViewport = () => {
-          opts?.onInitialRangeLoaded?.()
+          opts.onInitialRangeLoaded?.()
           if (progressive) {
             initialViewportReady = true
             scheduleProgressiveFullLoad()
@@ -5801,7 +5805,7 @@ export function App({
         }
       })
     } else {
-      opts?.onInitialRangeLoaded?.()
+      opts.onInitialRangeLoaded?.()
     }
     return true
   }
@@ -5884,7 +5888,7 @@ export function App({
           return
         }
       }
-      if (!(await openLazyWorkbook(selected, { onInitialRangeLoaded: finishOpening }))) {
+      if (!(await openLazyWorkbook(selected, { reason: 'open', onInitialRangeLoaded: finishOpening }))) {
         finishOpening()
         setMessage(t('appOpenFailed'))
         return
