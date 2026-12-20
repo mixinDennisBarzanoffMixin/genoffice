@@ -389,6 +389,8 @@ export interface SparklineGroupState {
 }
 
 const MAX_SPARKLINES_PER_SHEET = 200
+// Cells reach the grid after the chart mounts; keep asking for about 18 s before giving up.
+const HYDRATION_ATTEMPTS = 20
 
 /// In-cell minicharts: one pass-through float DOM per sparkline cell, values
 /// read live from the grid (journal edits land there before the save).
@@ -1969,7 +1971,7 @@ function ChartVisual({
     let cancelled = false
     void (async () => {
       // The lazy sheet may still be indexing right after open; retry briefly.
-      for (let attempt = 0; attempt < 8 && !cancelled; attempt += 1) {
+      for (let attempt = 0; attempt < HYDRATION_ATTEMPTS && !cancelled; attempt += 1) {
         const entries = new Map<
           number,
           {
@@ -1988,6 +1990,10 @@ function ChartVisual({
           }
           try {
             const values = valuesRef === undefined ? null : await readVector(editKey, valuesRef)
+            // The grid fills in after the chart mounts: a read that finds no cell at all has
+            // not seen the data yet, and taking it as the data would draw zeros.
+            if (values && values.vector.every((cell) => cell === null || cell === undefined || cell === ''))
+              throw new Error('Chart data is not loaded yet.')
             // A failed categories read only aborts (and retries) when it is
             // the sole target; alongside values it stays best-effort.
             const categories =
