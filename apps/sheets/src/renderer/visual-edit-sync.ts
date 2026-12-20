@@ -24,6 +24,7 @@ import {
 } from './chart-sync-pending'
 import { recordChartEdit, recordVisualEdit, removeVisualAdd, updateVisualAdd } from './edit-journal'
 import { t } from './i18n/locale'
+import { fullLoaded } from './full-load'
 import {
   captureVisualJournal,
   pushVisualUndo,
@@ -399,16 +400,21 @@ export function applyChartEdit(ctx: VisualSyncContext, editKey: string, edit: Ch
   ctx.refreshLazyVisuals(state)
 }
 
+/** How long a chart read waits for the workbook's full load before it asks the grid anyway. */
+const CHART_LOAD_WAIT_MS = 30_000
+
 /** The chartVectorRef implementation. */
-export function readChartVector(
+export async function readChartVector(
   ctx: VisualSyncContext,
   editKey: string,
   rangeText: string,
 ): Promise<ChartVectorRead> {
   const state = ctx.lazyWorkbookRef.current
   const runtime = ctx.univerRef.current
-  if (!runtime) return Promise.reject(new Error('Workbook not ready.'))
+  if (!runtime) throw new Error('Workbook not ready.')
   if (!state) return readDemoChartRangeVector(runtime, ctx.adapterRef.current, editKey, rangeText)
+  // The grid fills while the full load runs; wait for it rather than read empty cells.
+  await fullLoaded(state, CHART_LOAD_WAIT_MS)
   return readChartRangeVector(state, runtime, editKey, rangeText)
 }
 

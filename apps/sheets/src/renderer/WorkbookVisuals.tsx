@@ -389,8 +389,6 @@ export interface SparklineGroupState {
 }
 
 const MAX_SPARKLINES_PER_SHEET = 200
-// Cells reach the grid after the chart mounts; keep asking for about 18 s before giving up.
-const HYDRATION_ATTEMPTS = 20
 
 /// In-cell minicharts: one pass-through float DOM per sparkline cell, values
 /// read live from the grid (journal edits land there before the save).
@@ -1971,18 +1969,17 @@ function ChartVisual({
     let cancelled = false
     void (async () => {
       // The lazy sheet may still be indexing right after open; retry briefly.
-      const entries = new Map<
-        number,
-        {
-          values: readonly number[] | null
-          categories: readonly string[] | null
-          name: string | null
-        }
-      >()
-      for (let attempt = 0; attempt < HYDRATION_ATTEMPTS && !cancelled; attempt += 1) {
+      for (let attempt = 0; attempt < 8 && !cancelled; attempt += 1) {
+        const entries = new Map<
+          number,
+          {
+            values: readonly number[] | null
+            categories: readonly string[] | null
+            name: string | null
+          }
+        >()
         let retry = false
         for (const [index, series] of sourceChart.series.entries()) {
-          if (entries.has(index)) continue
           const valuesRef = series.values.length === 0 ? series.valuesRef : undefined
           const categoriesRef = series.categories.length === 0 ? series.categoriesRef : undefined
           const nameRef = series.nameRef
@@ -1991,14 +1988,6 @@ function ChartVisual({
           }
           try {
             const values = valuesRef === undefined ? null : await readVector(editKey, valuesRef)
-            // The grid fills in after the chart mounts: a read that finds no cell at all has
-            // not seen the data yet, and taking it as the data would draw zeros. Only this
-            // series waits; the ones already read stay, and a range that is really blank
-            // keeps its zeros once the attempts run out.
-            if (values && values.vector.every((cell) => cell === null || cell === undefined || cell === '')) {
-              retry = true
-              continue
-            }
             // A failed categories read only aborts (and retries) when it is
             // the sole target; alongside values it stays best-effort.
             const categories =
@@ -2040,7 +2029,6 @@ function ChartVisual({
         }
         await new Promise((resolve) => setTimeout(resolve, 900))
       }
-      if (!cancelled && entries.size > 0) setHydration(entries)
     })()
     return () => {
       cancelled = true

@@ -30,6 +30,19 @@ export function startFullLoad(
   return load
 }
 
+/// Resolves when the full load running for this workbook ends (done or failed), or
+/// after `ms`; at once when none runs. A chart opened while the load fills the
+/// grid waits on this instead of reading cells that are not there yet.
+export function fullLoaded(state: LazyWorkbookState, ms: number): Promise<void> {
+  const running = inFlight.get(state)
+  if (!running) return Promise.resolve()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms)
+  })
+  return Promise.race([running.catch(() => undefined), late]).finally(() => clearTimeout(timer))
+}
+
 export async function startProgressiveFullLoad(
   runtime: UniverRuntime,
   lazyWorkbookRef: { current: LazyWorkbookState | null },

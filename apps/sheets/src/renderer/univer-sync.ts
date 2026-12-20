@@ -2849,6 +2849,9 @@ export async function readChartRangeVector(
     throw new Error(t('appRangeTooManyCells', { range, max: 1000 }))
   const ref = absRangeRef(target.getSheetName(), range)
   if (state.formulaMode) {
+    // The full load is still filling the grid: an empty cell here is not loaded yet, not blank.
+    // (A failed load clears formulaMode, so this cannot hold forever.)
+    if (!state.flags.preloadComplete) throw new Error(t('appSheetStillIndexing'))
     // Raw values: the view model may hold interceptor display strings.
     const vector = (
       target.getRange(range).getRawValues() as (string | number | boolean | null | undefined)[][]
