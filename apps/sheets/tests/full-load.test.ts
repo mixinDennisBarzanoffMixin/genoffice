@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { startFullLoad, startProgressiveFullLoad } from '../src/renderer/full-load'
+import { fullLoaded, startFullLoad, startProgressiveFullLoad } from '../src/renderer/full-load'
 import type { LazyWorkbookState, UniverRuntime } from '../src/renderer/univer-state'
 import { preloadEntireWorkbook } from '../src/renderer/univer-sync'
 
@@ -157,5 +157,53 @@ describe('startProgressiveFullLoad', () => {
     await run
     expect(state.formulaMode).toBe(false)
     expect(setMessage).toHaveBeenLastCalledWith('disk')
+  })
+})
+
+describe('fullLoaded', () => {
+  beforeEach(() => {
+    vi.mocked(preloadEntireWorkbook).mockReset()
+    vi.useFakeTimers()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('resolves at once when no load runs', async () => {
+    await fullLoaded(lazyState(), 1000)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('waits for the running load and clears its timer', async () => {
+    const state = lazyState()
+    const preload = manualPreload(state)
+    void startFullLoad(runtime, { current: state }, () => undefined)
+    let done = false
+    const wait = fullLoaded(state, 1000).then(() => (done = true))
+    await Promise.resolve()
+    expect(done).toBe(false)
+    preload.finish()
+    await wait
+    expect(state.flags.preloadComplete).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('resolves, not rejects, when the load fails', async () => {
+    const state = lazyState()
+    const preload = manualPreload(state)
+    const load = startFullLoad(runtime, { current: state }, () => undefined)
+    const wait = fullLoaded(state, 1000)
+    preload.fail(new Error('disk'))
+    await expect(load).rejects.toThrow('disk')
+    await expect(wait).resolves.toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('gives up after the cap while the load still runs', async () => {
+    const state = lazyState()
+    manualPreload(state)
+    void startFullLoad(runtime, { current: state }, () => undefined)
+    const wait = fullLoaded(state, 1000)
+    await vi.advanceTimersByTimeAsync(1000)
+    await wait
+    expect(state.flags.preloadComplete).toBe(false)
   })
 })
