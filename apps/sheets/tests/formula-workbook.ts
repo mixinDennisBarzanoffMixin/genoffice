@@ -14,7 +14,7 @@ export function workbook(data: Partial<IWorkbookData>) {
   univer.registerPlugin(UniverSheetsPlugin)
   univer.registerPlugin(UniverSheetsFormulaPlugin)
   univer.createUnit(UniverInstanceType.UNIVER_SHEET, data)
-  const runtime = installFormulaRuntime(univer, 'editable')
+  const runtime = installFormulaRuntime(univer)
   const api = FUniver.newAPI(univer)
   return {
     api,

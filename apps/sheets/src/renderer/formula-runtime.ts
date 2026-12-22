@@ -28,13 +28,14 @@ function coerce(value: FunctionVariantType) {
   return value
 }
 
-export function installFormulaRuntime(univer: Univer, mode: 'readonly' | 'editable') {
+// Editable frames only: a read-only frame registers the engine without its runtime service.
+export function installFormulaRuntime(univer: Univer) {
   const engine = univer.__getInjector().get(IFormulaRuntimeService)
   const write = engine.setRuntimeData.bind(engine)
   const cycles = installFormulaCycles(univer)
   engine.setRuntimeData = (value) => {
     const result = cycles.resolve(value)
-    write(mode === 'readonly' ? result : coerce(result))
+    write(coerce(result))
   }
   return {
     snapshot: cycles.snapshot,
