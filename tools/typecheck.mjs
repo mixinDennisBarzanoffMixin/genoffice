@@ -1,7 +1,7 @@
-// One npm run over every workspace that has a typecheck script. The old root
-// script chained `npm run typecheck -w <pkg>` once per package; bun rewrites
-// `npm run` to `bun run`, which re-ran the root script with another `-w` each
-// time until spawn failed with E2BIG.
+// One npm run over every workspace with a typecheck script. Do not chain
+// `npm run typecheck -w <pkg>` in package.json: bun rewrites `npm run` to
+// `bun run`, which re-runs the root script with one more `-w` each time until
+// spawn fails with E2BIG.
 import { spawnSync } from 'node:child_process'
 
 const run = spawnSync('npm', ['run', 'typecheck', '--workspaces', '--if-present'], {
