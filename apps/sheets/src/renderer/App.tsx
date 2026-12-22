@@ -2665,7 +2665,7 @@ export function App({
     const cfDisplayKeyDisposable = installCfDisplayKeyCompare(runtime)
     // Empty-value formula results (IFERROR/IF/CHOOSE over blank refs)
     // display as 0 like Excel.
-    const formulaDisposable = installFormulaRuntime(runtime.univer, readonly ? 'readonly' : 'editable')
+    const formulaDisposable = readonly ? null : installFormulaRuntime(runtime.univer)
     formulaRef.current = formulaDisposable
     // Copy/cut load their selection into the lazy window first so streamed
     // workbooks don't serialize blanks for never-viewed rows.
@@ -4157,7 +4157,7 @@ export function App({
       formatPainterDisposable.dispose()
       cfFormulaFoldDisposable.dispose()
       cfDisplayKeyDisposable.dispose()
-      formulaDisposable.dispose()
+      formulaDisposable?.dispose()
       formulaRef.current = null
       copyMaterializeDisposable.dispose()
       statusBarFileStatsDisposable.dispose()
