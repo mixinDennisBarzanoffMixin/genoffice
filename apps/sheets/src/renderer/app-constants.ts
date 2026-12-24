@@ -92,6 +92,9 @@ export const AUTO_FULL_LOAD_MAX_GRID_CELLS = 2_000_000
 /// After the 1.5 s closure-activation kick, so first paint, the initial
 /// stream and closure setup all win the sidecar before the background load.
 export const AUTO_FULL_LOAD_DELAY_MS = 4_000
+/// The longest an open holds back the redaction marks, slicers and query list
+/// for first cells that never appear (failed open, hidden window).
+export const SHOWN_LIMIT_MS = 10_000
 /// Largest range a sort / move snapshot journals cell by cell; the gate
 /// refuses bigger ones up front instead of letting the save drop them.
 export const REORDER_JOURNAL_MAX_CELLS = 200_000

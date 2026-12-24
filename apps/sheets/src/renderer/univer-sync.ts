@@ -3715,10 +3715,14 @@ async function stream(
       sheetId,
       range,
       sheetMeta,
-      waitForRequestedRange ? undefined : 'viewport',
+      // A sheet with nothing loaded has no parser yet, so a viewport read would
+      // only start it and come back empty. A progressive sheet's starts at open.
+      waitForRequestedRange || (!loaded && !sheetMeta.progressive) ? undefined : 'viewport',
       foreground && isActiveSheet(runtime, sheetId),
     )
     if (!isCurrent()) return
+    if (!loaded && mapped && !state.editJournal.structuralOps.get(sheetId)?.length)
+      keepFirstRead(state, sheetId, range, { ...mapped.raw, ...mapped.screen })
     if (mapped) recordMetadataScanFailure(state, sheetId, mapped.raw)
     const richFamilies = mapped ? richRunFamilies(mapped.screen.cells) : null
     if (richFamilies?.size) {
@@ -6489,6 +6493,35 @@ export async function preloadEntireWorkbook(
   }
 }
 
+/** A sheet's first read that has all its rows and metadata, kept for a full load asking for the same range. */
+const firstReads = new WeakMap<LazyWorkbookState, Map<string, WorkbookRangeResult>>()
+
+const readKey = (sheetId: string, range: IRange) =>
+  `${sheetId}:${range.startRow}:${range.endRow}:${range.startColumn}:${range.endColumn}`
+
+function keepFirstRead(
+  state: LazyWorkbookState,
+  sheetId: string,
+  range: IRange,
+  result: WorkbookRangeResult,
+): void {
+  const whole =
+    result.indexingComplete ||
+    (result.metadataReady === true &&
+      result.indexedThroughRow !== null &&
+      result.indexedThroughRow >= range.endRow)
+  if (!whole) return
+  const reads = firstReads.get(state) ?? new Map<string, WorkbookRangeResult>()
+  firstReads.set(state, reads.set(readKey(sheetId, range), result))
+}
+
+function takeFirstRead(state: LazyWorkbookState, sheetId: string, range: IRange) {
+  const key = readKey(sheetId, range)
+  const result = firstReads.get(state)?.get(key)
+  firstReads.get(state)?.delete(key)
+  return result
+}
+
 function* preloadGridRanges(rowCount: number, columnCount: number): Iterable<IRange> {
   const rowsPerRead = Math.max(1, Math.floor(SIDECAR_RANGE_CELL_LIMIT / columnCount))
   for (let startRow = 0; startRow < rowCount; startRow += rowsPerRead) {
@@ -6545,11 +6578,13 @@ async function preloadEntireWorkbookInner(
       if (lazyWorkbookRef.current !== state) return
       let result
       try {
-        result = await window.desktopApi.readWorkbookRange({
-          sessionId: state.file.sessionId,
-          sheetId,
-          range,
-        })
+        result =
+          takeFirstRead(state, sheetId, range) ??
+          (await window.desktopApi.readWorkbookRange({
+            sessionId: state.file.sessionId,
+            sheetId,
+            range,
+          }))
         let guard = 0
         while (
           !result.indexingComplete &&
