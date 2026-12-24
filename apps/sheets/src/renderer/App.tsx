@@ -260,6 +260,7 @@ import type { StructuralJournalOp } from './edit-journal'
 import {
   AUTO_FILL_COMMAND,
   AUTO_FULL_LOAD_DELAY_MS,
+  SHOWN_LIMIT_MS,
   AXIS_ATTR_MUTATIONS,
   BLOCKED_COMMAND_PATTERN,
   CF_MUTATIONS,
@@ -316,7 +317,7 @@ import {
 } from './ai/workbook-readers'
 import { NO_REDACTIONS, sanitizeLabel, type RedactionIndex } from './ai/redact'
 import { modelSaveAsName } from './file-naming'
-import { redactionSessionFor } from './ai/redact-load'
+import { redactionSessionFor, WITHHELD_UNKNOWN } from './ai/redact-load'
 import { RedactDialog } from './components/RedactDialog'
 import { installRedactMenu, type SelectionRequest } from './redact-menu'
 import { buildMark, restoreCellFill } from './redact-tint'
@@ -1457,6 +1458,12 @@ export function App({
   /** The shell can repeat its queued-open nudge while the renderer starts.
    * Only one picker/open request may own the workbook session at a time. */
   const workbookOpeningRef = useRef(false)
+  /** Resolves once the open workbook's first cells are on screen. What the grid
+   *  does not need waits for it, so it cannot queue ahead of them. */
+  const shownRef = useRef<Promise<void>>(Promise.resolve())
+  /** Resolves once the file's redaction marks and slicers are in: a save or a
+   *  new mark before that would write over what the file holds. */
+  const settledRef = useRef<Promise<unknown>>(Promise.resolve())
   /** The user stopped the delimited import rather than the file selection:
    *  the open ends with nothing opened, but it is not a failed open. */
   const importCancelledRef = useRef(false)
@@ -2103,10 +2110,17 @@ export function App({
     })
   }
 
-  /** Turn a grid right-click into either a dialog or an immediate clear. */
+  /** A mark added before the file's own are in would be replaced by them. */
   function onRedactSelection(request: SelectionRequest) {
     const state = lazyWorkbookRef.current
     if (!state) return
+    void settledRef.current.then(() => {
+      if (lazyWorkbookRef.current === state) markSelection(request)
+    })
+  }
+
+  /** Turn a grid right-click into either a dialog or an immediate clear. */
+  function markSelection(request: SelectionRequest) {
     const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
     const sheetName = workbook?.getSheetBySheetId(request.sheetId)?.getSheetName()
     const intent = redactIntentFor(request, redactionIndexRef.current ?? NO_REDACTIONS, (id) =>
@@ -2386,13 +2400,16 @@ export function App({
     loadSnapshotIntoUniver(runtime, initialSnapshot, 'new-workbook', 'Untitled')
     univerRef.current = runtime
     if (readonly) {
-      runtime.univer.__getInjector().get(ICommandService).beforeCommandExecuted((command) => {
-        if (!immutable.current || journalSuppression.active) return
-        if (navigation(command.id, command.type === CommandType.OPERATION)) return
-        if (command.type === CommandType.COMMAND)
-          window.dispatchEvent(new Event('genoffice:readonly-denied'))
-        throw new Error('Connected workbook is read-only')
-      })
+      runtime.univer
+        .__getInjector()
+        .get(ICommandService)
+        .beforeCommandExecuted((command) => {
+          if (!immutable.current || journalSuppression.active) return
+          if (navigation(command.id, command.type === CommandType.OPERATION)) return
+          if (command.type === CommandType.COMMAND)
+            window.dispatchEvent(new Event('genoffice:readonly-denied'))
+          throw new Error('Connected workbook is read-only')
+        })
     }
     // The hidden spare can have a canvas/editor before Univer finishes booting.
     // Expose its lifecycle readiness only to explicitly enabled e2e drivers.
@@ -4232,7 +4249,9 @@ export function App({
       const range = book?.getActiveRange()?.getRange()
       if (!sheet || !range) throw new Error('Workbook selection is unavailable')
       return host(overrideInstruction === undefined ? prompt : overrideInstruction, {
-        kind: 'cell', sheet: sheet.getSheetName(), range: boundsToA1(range),
+        kind: 'cell',
+        sheet: sheet.getSheetName(),
+        range: boundsToA1(range),
       })
     }
     const instruction = (overrideInstruction ?? prompt).trim()
@@ -4934,9 +4953,10 @@ export function App({
       return
     }
     let cancelled = false
-    void window.desktopApi
-      .listWorkbookConnections({ sessionId })
-      .then((result) => {
+    void shownRef.current
+      .then(async () => {
+        if (cancelled) return
+        const result = await window.desktopApi.listWorkbookConnections({ sessionId })
         if (!cancelled) setQueryConnections(result.connections)
       })
       .catch(() => {
@@ -5316,10 +5336,7 @@ export function App({
     }, 1500)
   }
 
-  async function openLazyWorkbook(
-    opened: WorkbookFile,
-    opts: WorkbookOpen,
-  ): Promise<boolean> {
+  async function openLazyWorkbook(opened: WorkbookFile, opts: WorkbookOpen): Promise<boolean> {
     if (!(await commitActiveEditor())) return false
     await untilCellFontsLoaded(registerCellFontAliases(workbookFontFamilies(opened)))
     if (opts.reason === 'saved') chatContinuesRef.current = true
@@ -5499,37 +5516,50 @@ export function App({
     // starts from nothing until its own read lands, and a part that exists but
     // cannot be read withholds everything rather than nothing — see
     // ai/redact-load.ts.
-    redactionIndexRef.current = null
+    // Until that read lands the marks are unknown, so everything is withheld.
+    redactionIndexRef.current = WITHHELD_UNKNOWN
     redactionStatesRef.current = []
     loadedRedactionStatesRef.current = null
-    void window.desktopApi
-      .readWorkbookRedactions({ sessionId: selected.sessionId })
-      .then((result) => {
-        // A superseded session's answer must not install its marks.
-        if (lazyWorkbookRef.current !== state) return
-        const session = redactionSessionFor(result, getActiveSheetInfo().sheets, t)
-        redactionIndexRef.current = session.index
-        redactionStatesRef.current = result.status === 'ok' ? result.states : []
-        watchStructuralEditsForMarks()
-        // What the file holds is the baseline a later edit is measured against;
-        // an unreadable part has no baseline, and saves leave it in place.
-        loadedRedactionStatesRef.current =
-          result.status === 'unreadable' ? null : redactionStatesRef.current
-        const redactionMessage = session.error ?? session.notice
-        if (redactionMessage !== null) setMessage(redactionMessage)
-      })
-      .catch((error: unknown) => {
-        if (lazyWorkbookRef.current !== state) return
-        // The read itself failed, so the marks are unknown — the same state a
-        // damaged part produces, and the same answer: withhold, and say so.
-        const reason = error instanceof Error ? error.message : String(error)
-        redactionIndexRef.current = redactionSessionFor(
-          { status: 'unreadable', error: reason },
-          [],
-          t,
-        ).index
-        setMessage(reason)
-      })
+    let show: () => void = () => {}
+    const shown = new Promise<void>((resolve) => {
+      show = resolve
+    })
+    shownRef.current = shown
+    // An open that fails or a hidden window never paints; read the file's parts then too.
+    setTimeout(show, SHOWN_LIMIT_MS)
+    const marks = shown.then(async () => {
+      if (lazyWorkbookRef.current !== state) return
+      await window.desktopApi
+        .readWorkbookRedactions({ sessionId: selected.sessionId })
+        .then((result) => {
+          // A superseded session's answer must not install its marks.
+          if (lazyWorkbookRef.current !== state) return
+          const session = redactionSessionFor(result, getActiveSheetInfo().sheets, t)
+          redactionIndexRef.current = session.index
+          redactionStatesRef.current = result.status === 'ok' ? result.states : []
+          // rows or columns may have moved while the marks were loading
+          if (result.status === 'ok') rebuildRedactionIndex()
+          watchStructuralEditsForMarks()
+          // What the file holds is the baseline a later edit is measured against;
+          // an unreadable part has no baseline, and saves leave it in place.
+          loadedRedactionStatesRef.current =
+            result.status === 'unreadable' ? null : redactionStatesRef.current
+          const redactionMessage = session.error ?? session.notice
+          if (redactionMessage !== null) setMessage(redactionMessage)
+        })
+        .catch((error: unknown) => {
+          if (lazyWorkbookRef.current !== state) return
+          // The read itself failed, so the marks are unknown — the same state a
+          // damaged part produces, and the same answer: withhold, and say so.
+          const reason = error instanceof Error ? error.message : String(error)
+          redactionIndexRef.current = redactionSessionFor(
+            { status: 'unreadable', error: reason },
+            [],
+            t,
+          ).index
+          setMessage(reason)
+        })
+    })
     // Pivot definitions load eagerly so refresh (a synchronous apply step)
     // never waits on IPC. Best effort: a failed parse just disables refresh.
     // Once they are in, the file's own slicer/timeline controls restore
@@ -5554,14 +5584,16 @@ export function App({
         )
       }
     }
-    void Promise.all(pivotDefinitionLoads)
+    const panels = Promise.all([shown, ...pivotDefinitionLoads])
       .then(() => window.desktopApi.readSlicerState({ sessionId: selected.sessionId }))
       .then((entries) => {
         if (lazyWorkbookRef.current !== state || entries.length === 0) return
         const restored = restoreSlicerPanels(state, entries)
-        setSlicers(restored)
+        // keep a panel the user added while the file's own were loading
+        setSlicers((current) => [...restored, ...current])
       })
       .catch(() => undefined)
+    settledRef.current = Promise.all([marks, panels])
     // Dev-only diagnosis hooks: e2e drivers dump journal state and dispatch
     // Univer commands (drag interactions are hard to synthesize over CDP).
     if (!readonly && import.meta.env.DEV) {
@@ -5579,7 +5611,10 @@ export function App({
     // Built-app e2e hook, off by default: the preload exposes
     // __genofficeDebugHooks only when GENOFFICE_DEBUG_HOOKS=1 (scroll/freeze
     // drivers read Univer's render state through the Facade).
-    if (!readonly && (window as unknown as Record<string, unknown>).__genofficeDebugHooks === true) {
+    if (
+      !readonly &&
+      (window as unknown as Record<string, unknown>).__genofficeDebugHooks === true
+    ) {
       ;(window as unknown as Record<string, unknown>).__genofficeDebug = {
         univerAPI: univerRef.current?.univerAPI,
         findReplaceService: univerRef.current?.univer.__getInjector().get(IFindReplaceService),
@@ -5642,6 +5677,7 @@ export function App({
         const workbook = runtime.univerAPI.getActiveWorkbook()
         if (!workbook) {
           opts.onInitialRangeLoaded?.()
+          show()
           return
         }
         // Register existing file tables under their displayName so Univer
@@ -5705,6 +5741,7 @@ export function App({
         const worksheet = workbook.getActiveSheet()
         if (!worksheet) {
           opts.onInitialRangeLoaded?.()
+          show()
           return
         }
         // apply the opening sheet's formula view (sheetView/@showFormulas)
@@ -5759,6 +5796,10 @@ export function App({
         )
         const afterViewport = () => {
           opts.onInitialRangeLoaded?.()
+          show()
+          // after the first read, so a viewport covering the sheet is not read twice
+          if (!readonly && state.formulaMode && lazyWorkbookRef.current === state)
+            void startFullLoad(runtime, lazyWorkbookRef, setMessage)
           if (progressive) {
             initialViewportReady = true
             scheduleProgressiveFullLoad()
@@ -5770,15 +5811,15 @@ export function App({
           afterViewport()
         })
         if (readonly) {
-          void initialRange.then(() => {
-            immutable.current = true
-            window.dispatchEvent(new Event('genoffice:readonly-ready'))
-          }).catch((err: unknown) =>
-            window.dispatchEvent(new CustomEvent('genoffice:readonly-failed', { detail: err })),
-          )
-        } else if (state.formulaMode) {
-          void startFullLoad(runtime, lazyWorkbookRef, setMessage)
-        } else {
+          void initialRange
+            .then(() => {
+              immutable.current = true
+              window.dispatchEvent(new Event('genoffice:readonly-ready'))
+            })
+            .catch((err: unknown) =>
+              window.dispatchEvent(new CustomEvent('genoffice:readonly-failed', { detail: err })),
+            )
+        } else if (!state.formulaMode) {
           if (!progressive) {
             setTimeout(() => {
               if (lazyWorkbookRef.current === state) {
@@ -5806,6 +5847,7 @@ export function App({
       })
     } else {
       opts.onInitialRangeLoaded?.()
+      show()
     }
     return true
   }
@@ -5888,7 +5930,9 @@ export function App({
           return
         }
       }
-      if (!(await openLazyWorkbook(selected, { reason: 'open', onInitialRangeLoaded: finishOpening }))) {
+      if (
+        !(await openLazyWorkbook(selected, { reason: 'open', onInitialRangeLoaded: finishOpening }))
+      ) {
         finishOpening()
         setMessage(t('appOpenFailed'))
         return
@@ -5914,6 +5958,7 @@ export function App({
     if (mode === 'recovery' && gate.busy) return { ok: false }
     return gate.run(async () => {
       if (!(await commitActiveEditor())) return { ok: false }
+      await settledRef.current
       return handleSaveImpl(saveContext(), mode, quiet, explicitTarget, defaultName)
     })
   }
@@ -5929,6 +5974,7 @@ export function App({
         // Commit all current sheet edits before changing the package password.
         // The sidecar snapshot stays plaintext for this session, while the
         // main process updates the encrypted file atomically on disk.
+        await settledRef.current
         const saved = await handleSaveImpl(saveContext(), 'save', true)
         const current = lazyWorkbookRef.current
         if (!current) return t('appWorkbookNotReady')
@@ -5969,7 +6015,11 @@ export function App({
     if (host) {
       const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
       if (!sheet) throw new Error('Workbook is unavailable')
-      return host('Suggest a name for this workbook.', { kind: 'cell', sheet: sheet.getSheetName(), range: '' })
+      return host('Suggest a name for this workbook.', {
+        kind: 'cell',
+        sheet: sheet.getSheetName(),
+        range: '',
+      })
     }
     const stem = await modelSaveAsName(readContext())
     if (!stem) return
@@ -6188,7 +6238,9 @@ export function App({
     queueChartDataSyncImpl(visualSyncContext(), sheetId, bounds)
   }
 
-  chartEditRef.current = (editKey, edit) => { if (!readonly) applyChartEditImpl(visualSyncContext(), editKey, edit) }
+  chartEditRef.current = (editKey, edit) => {
+    if (!readonly) applyChartEditImpl(visualSyncContext(), editKey, edit)
+  }
   chartVectorRef.current = (editKey, rangeText) =>
     readChartVectorImpl(visualSyncContext(), editKey, rangeText)
   shapeEditRef.current = (visualId, changes) => {
@@ -6441,7 +6493,7 @@ export function App({
         />
       )}
       <ExcelShell
-          readonly={readonly}
+        readonly={readonly}
         openingWorkbook={openingWorkbook}
         prompt={prompt}
         preview={preview}
