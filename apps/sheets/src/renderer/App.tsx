@@ -2400,13 +2400,16 @@ export function App({
     loadSnapshotIntoUniver(runtime, initialSnapshot, 'new-workbook', 'Untitled')
     univerRef.current = runtime
     if (readonly) {
-      runtime.univer.__getInjector().get(ICommandService).beforeCommandExecuted((command) => {
-        if (!immutable.current || journalSuppression.active) return
-        if (navigation(command.id, command.type === CommandType.OPERATION)) return
-        if (command.type === CommandType.COMMAND)
-          window.dispatchEvent(new Event('genoffice:readonly-denied'))
-        throw new Error('Connected workbook is read-only')
-      })
+      runtime.univer
+        .__getInjector()
+        .get(ICommandService)
+        .beforeCommandExecuted((command) => {
+          if (!immutable.current || journalSuppression.active) return
+          if (navigation(command.id, command.type === CommandType.OPERATION)) return
+          if (command.type === CommandType.COMMAND)
+            window.dispatchEvent(new Event('genoffice:readonly-denied'))
+          throw new Error('Connected workbook is read-only')
+        })
     }
     // The hidden spare can have a canvas/editor before Univer finishes booting.
     // Expose its lifecycle readiness only to explicitly enabled e2e drivers.
@@ -4246,7 +4249,9 @@ export function App({
       const range = book?.getActiveRange()?.getRange()
       if (!sheet || !range) throw new Error('Workbook selection is unavailable')
       return host(overrideInstruction === undefined ? prompt : overrideInstruction, {
-        kind: 'cell', sheet: sheet.getSheetName(), range: boundsToA1(range),
+        kind: 'cell',
+        sheet: sheet.getSheetName(),
+        range: boundsToA1(range),
       })
     }
     const instruction = (overrideInstruction ?? prompt).trim()
@@ -5331,10 +5336,7 @@ export function App({
     }, 1500)
   }
 
-  async function openLazyWorkbook(
-    opened: WorkbookFile,
-    opts: WorkbookOpen,
-  ): Promise<boolean> {
+  async function openLazyWorkbook(opened: WorkbookFile, opts: WorkbookOpen): Promise<boolean> {
     if (!(await commitActiveEditor())) return false
     await untilCellFontsLoaded(registerCellFontAliases(workbookFontFamilies(opened)))
     if (opts.reason === 'saved') chatContinuesRef.current = true
@@ -5528,35 +5530,35 @@ export function App({
     const marks = shown.then(async () => {
       if (lazyWorkbookRef.current !== state) return
       await window.desktopApi
-      .readWorkbookRedactions({ sessionId: selected.sessionId })
-      .then((result) => {
-        // A superseded session's answer must not install its marks.
-        if (lazyWorkbookRef.current !== state) return
-        const session = redactionSessionFor(result, getActiveSheetInfo().sheets, t)
-        redactionIndexRef.current = session.index
-        redactionStatesRef.current = result.status === 'ok' ? result.states : []
-        // rows or columns may have moved while the marks were loading
-        if (result.status === 'ok') rebuildRedactionIndex()
-        watchStructuralEditsForMarks()
-        // What the file holds is the baseline a later edit is measured against;
-        // an unreadable part has no baseline, and saves leave it in place.
-        loadedRedactionStatesRef.current =
-          result.status === 'unreadable' ? null : redactionStatesRef.current
-        const redactionMessage = session.error ?? session.notice
-        if (redactionMessage !== null) setMessage(redactionMessage)
-      })
-      .catch((error: unknown) => {
-        if (lazyWorkbookRef.current !== state) return
-        // The read itself failed, so the marks are unknown — the same state a
-        // damaged part produces, and the same answer: withhold, and say so.
-        const reason = error instanceof Error ? error.message : String(error)
-        redactionIndexRef.current = redactionSessionFor(
-          { status: 'unreadable', error: reason },
-          [],
-          t,
-        ).index
-        setMessage(reason)
-      })
+        .readWorkbookRedactions({ sessionId: selected.sessionId })
+        .then((result) => {
+          // A superseded session's answer must not install its marks.
+          if (lazyWorkbookRef.current !== state) return
+          const session = redactionSessionFor(result, getActiveSheetInfo().sheets, t)
+          redactionIndexRef.current = session.index
+          redactionStatesRef.current = result.status === 'ok' ? result.states : []
+          // rows or columns may have moved while the marks were loading
+          if (result.status === 'ok') rebuildRedactionIndex()
+          watchStructuralEditsForMarks()
+          // What the file holds is the baseline a later edit is measured against;
+          // an unreadable part has no baseline, and saves leave it in place.
+          loadedRedactionStatesRef.current =
+            result.status === 'unreadable' ? null : redactionStatesRef.current
+          const redactionMessage = session.error ?? session.notice
+          if (redactionMessage !== null) setMessage(redactionMessage)
+        })
+        .catch((error: unknown) => {
+          if (lazyWorkbookRef.current !== state) return
+          // The read itself failed, so the marks are unknown — the same state a
+          // damaged part produces, and the same answer: withhold, and say so.
+          const reason = error instanceof Error ? error.message : String(error)
+          redactionIndexRef.current = redactionSessionFor(
+            { status: 'unreadable', error: reason },
+            [],
+            t,
+          ).index
+          setMessage(reason)
+        })
     })
     // Pivot definitions load eagerly so refresh (a synchronous apply step)
     // never waits on IPC. Best effort: a failed parse just disables refresh.
@@ -5609,7 +5611,10 @@ export function App({
     // Built-app e2e hook, off by default: the preload exposes
     // __genofficeDebugHooks only when GENOFFICE_DEBUG_HOOKS=1 (scroll/freeze
     // drivers read Univer's render state through the Facade).
-    if (!readonly && (window as unknown as Record<string, unknown>).__genofficeDebugHooks === true) {
+    if (
+      !readonly &&
+      (window as unknown as Record<string, unknown>).__genofficeDebugHooks === true
+    ) {
       ;(window as unknown as Record<string, unknown>).__genofficeDebug = {
         univerAPI: univerRef.current?.univerAPI,
         findReplaceService: univerRef.current?.univer.__getInjector().get(IFindReplaceService),
@@ -5806,12 +5811,14 @@ export function App({
           afterViewport()
         })
         if (readonly) {
-          void initialRange.then(() => {
-            immutable.current = true
-            window.dispatchEvent(new Event('genoffice:readonly-ready'))
-          }).catch((err: unknown) =>
-            window.dispatchEvent(new CustomEvent('genoffice:readonly-failed', { detail: err })),
-          )
+          void initialRange
+            .then(() => {
+              immutable.current = true
+              window.dispatchEvent(new Event('genoffice:readonly-ready'))
+            })
+            .catch((err: unknown) =>
+              window.dispatchEvent(new CustomEvent('genoffice:readonly-failed', { detail: err })),
+            )
         } else if (!state.formulaMode) {
           if (!progressive) {
             setTimeout(() => {
@@ -5923,7 +5930,9 @@ export function App({
           return
         }
       }
-      if (!(await openLazyWorkbook(selected, { reason: 'open', onInitialRangeLoaded: finishOpening }))) {
+      if (
+        !(await openLazyWorkbook(selected, { reason: 'open', onInitialRangeLoaded: finishOpening }))
+      ) {
         finishOpening()
         setMessage(t('appOpenFailed'))
         return
@@ -6006,7 +6015,11 @@ export function App({
     if (host) {
       const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
       if (!sheet) throw new Error('Workbook is unavailable')
-      return host('Suggest a name for this workbook.', { kind: 'cell', sheet: sheet.getSheetName(), range: '' })
+      return host('Suggest a name for this workbook.', {
+        kind: 'cell',
+        sheet: sheet.getSheetName(),
+        range: '',
+      })
     }
     const stem = await modelSaveAsName(readContext())
     if (!stem) return
@@ -6225,7 +6238,9 @@ export function App({
     queueChartDataSyncImpl(visualSyncContext(), sheetId, bounds)
   }
 
-  chartEditRef.current = (editKey, edit) => { if (!readonly) applyChartEditImpl(visualSyncContext(), editKey, edit) }
+  chartEditRef.current = (editKey, edit) => {
+    if (!readonly) applyChartEditImpl(visualSyncContext(), editKey, edit)
+  }
   chartVectorRef.current = (editKey, rangeText) =>
     readChartVectorImpl(visualSyncContext(), editKey, rangeText)
   shapeEditRef.current = (visualId, changes) => {
@@ -6478,7 +6493,7 @@ export function App({
         />
       )}
       <ExcelShell
-          readonly={readonly}
+        readonly={readonly}
         openingWorkbook={openingWorkbook}
         prompt={prompt}
         preview={preview}

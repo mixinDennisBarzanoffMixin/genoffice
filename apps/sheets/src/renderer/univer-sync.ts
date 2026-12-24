@@ -3596,7 +3596,10 @@ async function loadRange(
   if (!state) return
   const sheet = worksheet.getSheetId()
   let tasks = pending.get(state)
-  if (!tasks) { tasks = new Map(); pending.set(state, tasks) }
+  if (!tasks) {
+    tasks = new Map()
+    pending.set(state, tasks)
+  }
   const previous = tasks.get(sheet)
   const wait = async (task: Promise<void>) => {
     if (deadline === undefined) return task
@@ -3604,23 +3607,53 @@ async function loadRange(
     if (remaining <= 0) throw new Error('Initial workbook range timed out')
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      await Promise.race([task, new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Initial workbook range timed out')), remaining)
-      })])
-    } finally { if (timer !== undefined) clearTimeout(timer) }
+      await Promise.race([
+        task,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Initial workbook range timed out')), remaining)
+        }),
+      ])
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
     if (lazyWorkbookRef.current !== state) throw new Error('Workbook load was replaced')
   }
   try {
     if (previous) {
       await wait(previous)
-      return loadRange(runtime, lazyWorkbookRef, worksheet, range, setMessage,
-        isRetry, waitForRequestedRange, waitStalls, lastIndexedRow, bulk, deadline)
+      return loadRange(
+        runtime,
+        lazyWorkbookRef,
+        worksheet,
+        range,
+        setMessage,
+        isRetry,
+        waitForRequestedRange,
+        waitStalls,
+        lastIndexedRow,
+        bulk,
+        deadline,
+      )
     }
-    const task = stream(runtime, lazyWorkbookRef, worksheet, range, setMessage,
-      isRetry, waitForRequestedRange, waitStalls, lastIndexedRow, bulk, deadline)
+    const task = stream(
+      runtime,
+      lazyWorkbookRef,
+      worksheet,
+      range,
+      setMessage,
+      isRetry,
+      waitForRequestedRange,
+      waitStalls,
+      lastIndexedRow,
+      bulk,
+      deadline,
+    )
     tasks.set(sheet, task)
-    try { await wait(task) }
-    finally { if (tasks.get(sheet) === task) tasks.delete(sheet) }
+    try {
+      await wait(task)
+    } finally {
+      if (tasks.get(sheet) === task) tasks.delete(sheet)
+    }
   } catch (error) {
     if (deadline !== undefined) throw error
   }
@@ -3639,7 +3672,8 @@ async function stream(
   bulk = false,
   deadline?: number,
 ): Promise<void> {
-  if (deadline !== undefined && performance.now() >= deadline) throw new Error('Initial workbook range timed out')
+  if (deadline !== undefined && performance.now() >= deadline)
+    throw new Error('Initial workbook range timed out')
   const state = lazyWorkbookRef.current
   if (!state) return
   const sheetId = worksheet.getSheetId()
@@ -4013,7 +4047,19 @@ async function stream(
         await new Promise((resolve) => setTimeout(resolve, 250))
         if (lazyWorkbookRef.current !== state) throw new Error('Workbook load was replaced')
         state.loadingKeys.delete(sheetId)
-        await stream(runtime, lazyWorkbookRef, worksheet, range, setMessage, true, true, 0, null, bulk, deadline)
+        await stream(
+          runtime,
+          lazyWorkbookRef,
+          worksheet,
+          range,
+          setMessage,
+          true,
+          true,
+          0,
+          null,
+          bulk,
+          deadline,
+        )
         return
       }
       const nextStalls =
