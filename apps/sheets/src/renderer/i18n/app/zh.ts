@@ -266,6 +266,7 @@ export const zh = {
     '透视表/表格与新建工作表 + 行列变更没法一次保存——先保存一次结构，再添加透视表/表格。',
   appSaveSecondCanceled: '第二段保存被取消——结构已保存，透视表/表格/命名区域还未写入。',
   appSavedTwoPhase: '已保存。',
+  appSavedStale: '已保存，但公式结果无法更新，可能不是最新的。',
   appSaveSecondFailed: '结构已保存，但第二段（透视表/表格/命名区域）失败：{reason}',
   // AI session / status bar
   appReadyInitial: '就绪——可使用本地确定性 AI 命令。',

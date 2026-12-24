@@ -314,6 +314,7 @@ export const ja = {
   appSaveSecondCanceled:
     '2 段階目の保存がキャンセルされました。構造は保存済みですが、ピボットテーブル/テーブル/名前付き範囲はまだ書き込まれていません。',
   appSavedTwoPhase: '保存しました。',
+  appSavedStale: '保存しましたが、数式の結果を更新できなかったため、古い可能性があります。',
   appSaveSecondFailed:
     '構造は保存されましたが、2 段階目（ピボットテーブル/テーブル/名前付き範囲）に失敗しました：{reason}',
   // AI session / status bar

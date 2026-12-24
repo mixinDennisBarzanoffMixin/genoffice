@@ -302,6 +302,7 @@ export const ms = {
   appSaveSecondCanceled:
     'Fasa simpanan kedua dibatalkan — struktur telah disimpan; Jadual Pangsi/jadual/nama tertakrif belum ditulis.',
   appSavedTwoPhase: 'Disimpan.',
+  appSavedStale: 'Disimpan, tetapi hasil formula tidak dapat dikemas kini dan mungkin sudah lapuk.',
   appSaveSecondFailed:
     'Struktur telah disimpan, tetapi fasa kedua (Jadual Pangsi/jadual/nama tertakrif) gagal: {reason}',
   appReadyInitial: 'Sedia untuk perintah AI setempat yang berketentuan.',

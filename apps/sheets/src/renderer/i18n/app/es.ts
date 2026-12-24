@@ -319,6 +319,7 @@ export const es = {
   appSaveSecondCanceled:
     'La segunda fase de guardado se canceló — la estructura está guardada; las tablas dinámicas/tablas/nombres definidos aún no se escribieron.',
   appSavedTwoPhase: 'Guardado.',
+  appSavedStale: 'Guardado, pero no se pudieron actualizar los resultados de las fórmulas y pueden estar desactualizados.',
   appSaveSecondFailed:
     'La estructura está guardada, pero la segunda fase (tablas dinámicas/tablas/nombres definidos) falló: {reason}',
   appReadyInitial: 'Listo para un comando de IA local y determinista.',

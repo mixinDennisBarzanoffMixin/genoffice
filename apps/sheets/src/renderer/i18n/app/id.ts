@@ -301,6 +301,7 @@ export const id = {
   appSaveSecondCanceled:
     'Fase penyimpanan kedua dibatalkan — struktur sudah tersimpan; PivotTable/tabel/nama yang ditentukan belum ditulis.',
   appSavedTwoPhase: 'Disimpan.',
+  appSavedStale: 'Tersimpan, tetapi hasil rumus tidak dapat diperbarui dan mungkin sudah usang.',
   appSaveSecondFailed:
     'Struktur sudah tersimpan, tetapi fase kedua (PivotTable/tabel/nama yang ditentukan) gagal: {reason}',
   appReadyInitial: 'Siap untuk perintah AI lokal yang deterministik.',

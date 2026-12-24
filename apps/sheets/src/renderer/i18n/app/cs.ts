@@ -301,6 +301,7 @@ export const cs = {
   appSaveSecondCanceled:
     'Druhá fáze ukládání byla zrušena — struktura je uložena; kontingenční tabulky/tabulky/definované názvy ještě nejsou zapsány.',
   appSavedTwoPhase: 'Uloženo.',
+  appSavedStale: 'Uloženo, ale výsledky vzorců se nepodařilo aktualizovat a mohou být zastaralé.',
   appSaveSecondFailed:
     'Struktura je uložena, ale druhá fáze (kontingenční tabulky/tabulky/definované názvy) selhala: {reason}',
   appReadyInitial: 'Připraveno na místní deterministický příkaz AI.',

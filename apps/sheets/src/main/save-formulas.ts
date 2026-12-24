@@ -73,10 +73,16 @@ export async function refresh(
   // The existing canonical command permits 128 read rectangles; no cap expansion.
   if (formulas.size > 128) return partial('limit')
   if (!formulas.size) return { values: [], status: { kind: 'refreshed', reason: 'complete', count: 0 } }
-  const result = recalculated.parse(await access.recalc({
+  // A workbook the engine cannot recalculate is still saved: its cached values stay and the person is told.
+  const answer = await access.recalc({
     path: session.snapshotPath, edits,
     reads: [...formulas.values()].map(cell => ({ sheet: cell.sheet, range: { startRow: cell.row, endRow: cell.row, startColumn: cell.column, endColumn: cell.column } })),
-  }))
+  }).catch((error: unknown) => {
+    console.warn('Formula values were not refreshed', error)
+    return null
+  })
+  if (answer === null) return partial('unsupported')
+  const result = recalculated.parse(answer)
   const seen = new Set<string>()
   const values = new Map<string, Cache['cells']>()
   let count = 0

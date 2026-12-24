@@ -313,6 +313,7 @@ export const pl = {
   appSaveSecondCanceled:
     'Druga faza zapisu została anulowana — struktura jest zapisana; tabele przestawne/tabele/zdefiniowane nazwy nie zostały jeszcze zapisane.',
   appSavedTwoPhase: 'Zapisano.',
+  appSavedStale: 'Zapisano, ale nie udało się zaktualizować wyników formuł i mogą być nieaktualne.',
   appSaveSecondFailed:
     'Struktura została zapisana, ale druga faza (tabele przestawne/tabele/zdefiniowane nazwy) nie powiodła się: {reason}',
   appReadyInitial: 'Gotowe na lokalne, deterministyczne polecenie AI.',
