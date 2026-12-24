@@ -13,7 +13,7 @@ function request() {
   })
 }
 const cell = { sheet: 'Data', row: 0, column: 1, formatted: '10', number: 10, isError: false, isFormula: true, value: { kind: 'number' as const, value: 10 }, reason: null }
-const inventory = { cells: [{ row: 0, column: 1, formula: '=A1+2', value: 3 }], indexingComplete: true, truncated: false, unsupported: false }
+const inventory = { cells: [{ row: 0, column: 1, formula: '=A1+2', value: 3 }], sharedGroups: [], indexingComplete: true, truncated: false, unsupported: false }
 test('native results replace stale renderer caches; input text is never numeric coercion', async () => {
   expect(input('001')).toBe("'001")
   expect(input('=1')).toBe("'=1")
@@ -43,11 +43,14 @@ for (const flag of ['truncated', 'unsupported'] as const) test(`${flag} inventor
   expect(result.status.kind).toBe('not_refreshed')
   expect(result.values).toEqual([])
 })
-test('native timeout aborts without a remembered bypass on the next user save', async () => {
+test('a failed recalculation leaves the save going and is tried again on the next one', async () => {
   let calls = 0
   const access = { formulas: async () => inventory, recalc: async () => { calls++; throw new Error('timeout') } }
-  await expect(refresh(access, session, request())).rejects.toThrow('timeout')
-  await expect(refresh(access, session, request())).rejects.toThrow('timeout')
+  for (let save = 0; save < 2; save++) {
+    const result = await refresh(access, session, request())
+    expect(result.values).toEqual([])
+    expect(result.status.kind).toBe('not_refreshed')
+  }
   expect(calls).toBe(2)
 })
 test('tagged values reject nonfinite numbers, extra keys and invented error codes', () => {

@@ -35,6 +35,11 @@ use crate::xml_util::{MAX_METADATA_PART_BYTES, copy_entry_bounded};
 const RELATIONSHIPS_NAMESPACE: &str =
     "http://schemas.openxmlformats.org/package/2006/relationships";
 
+/// The styles part is optional in OPC, but IronCalc refuses a package without
+/// it with the same `Zip Error` as above. The importer gets this default one.
+const STYLES: &str = "xl/styles.xml";
+const DEFAULT_STYLES: &str = r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font/></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="1"><xf/></cellXfs></styleSheet>"#;
+
 /// Imports the workbook at `path` into an IronCalc model, repairing absolute
 /// relationship targets first when the package uses them.
 pub(crate) fn load_model(path: &Path) -> Result<Model<'static>, SidecarError> {
@@ -83,7 +88,8 @@ fn normalized_package(path: &Path) -> Result<Option<Vec<u8>>, SidecarError> {
             break;
         }
     }
-    if !needs_normalization {
+    let unstyled = crate::zip_entry(&mut archive, STYLES).is_err();
+    if !needs_normalization && !unstyled {
         return Ok(None);
     }
     // Every part is rewritten in one pass, not just the ones that carry an
@@ -96,12 +102,12 @@ fn normalized_package(path: &Path) -> Result<Option<Vec<u8>>, SidecarError> {
             rewrites.insert(part.index, rewritten);
         }
     }
-    if rewrites.is_empty() {
+    if rewrites.is_empty() && !unstyled {
         // Detection promised at least one absolute target; if resolution
         // rejected it there is nothing to hand over differently.
         return Ok(None);
     }
-    write_package(&mut archive, &rewrites).map(Some)
+    write_package(&mut archive, &rewrites, unstyled).map(Some)
 }
 
 fn relationship_parts(
@@ -334,6 +340,7 @@ fn relative_target(source_part: &str, target: &str) -> String {
 fn write_package(
     archive: &mut ZipArchive<File>,
     rewrites: &HashMap<usize, String>,
+    unstyled: bool,
 ) -> Result<Vec<u8>, SidecarError> {
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
@@ -346,6 +353,10 @@ fn write_package(
             }
             None => writer.raw_copy_file(archive.by_index(index)?)?,
         }
+    }
+    if unstyled {
+        writer.start_file(STYLES, options)?;
+        writer.write_all(DEFAULT_STYLES.as_bytes())?;
     }
     let cursor = writer.finish()?;
     Ok(cursor.into_inner())
@@ -414,6 +425,7 @@ mod tests {
                 r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
             ),
             ("xl/worksheets/sheet1.xml", "<worksheet/>"),
+            ("xl/styles.xml", "<styleSheet/>"),
         ])
     }
 
@@ -482,6 +494,29 @@ mod tests {
     }
 
     #[test]
+    fn a_package_without_styles_is_imported() {
+        let (_dir, path) = crate::tests::open_fixture(&[
+            (
+                "_rels/.rels",
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>"#,
+            ),
+        ]);
+        load_model(&path).unwrap();
+    }
+
+    #[test]
     fn a_dangling_relative_target_is_left_to_the_importer() {
         let (_dir, path) = crate::tests::open_fixture(&[
             (
@@ -494,6 +529,7 @@ mod tests {
             ),
             ("xl/workbook.xml", "<workbook/>"),
             ("xl/worksheets/sheet1.xml", "<worksheet/>"),
+            ("xl/styles.xml", "<styleSheet/>"),
             (
                 "xl/worksheets/_rels/sheet1.xml.rels",
                 r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/printerSettings" Target="../printerSettings/printerSettings1.bin"/></Relationships>"#,
