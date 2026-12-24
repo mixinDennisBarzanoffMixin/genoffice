@@ -885,9 +885,10 @@ export async function handleSave(
       if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
         return { ok: false }
       }
-      const saved = t('appSaved')
+      const stale = result.formulaCache.kind === 'not_refreshed'
+      const saved = t(stale ? 'appSavedStale' : 'appSaved')
       ctx.setMessage(saved)
-      if (!quiet || result.formulaCache.kind === 'not_refreshed') showToast(saved, result.formulaCache.kind === 'not_refreshed' ? 'error' : 'success')
+      if (!quiet || stale) showToast(saved, stale ? 'error' : 'success')
       return { ok: true, ...(result.file.path !== undefined ? { path: result.file.path } : {}) }
     }
     // Two-phase saves reopen twice with structural entanglement; v1 does not
@@ -949,9 +950,10 @@ export async function handleSave(
       if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, second.file))) {
         return { ok: false }
       }
-      const saved = t('appSavedTwoPhase')
+      const stale = [result.formulaCache.kind, second.formulaCache.kind].includes('not_refreshed')
+      const saved = t(stale ? 'appSavedStale' : 'appSavedTwoPhase')
       ctx.setMessage(saved)
-      if (!quiet || result.formulaCache.kind === 'not_refreshed' || second.formulaCache.kind === 'not_refreshed') showToast(saved, result.formulaCache.kind === 'not_refreshed' || second.formulaCache.kind === 'not_refreshed' ? 'error' : 'success')
+      if (!quiet || stale) showToast(saved, stale ? 'error' : 'success')
       return { ok: true, ...(second.file.path !== undefined ? { path: second.file.path } : {}) }
     } catch (error: unknown) {
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }

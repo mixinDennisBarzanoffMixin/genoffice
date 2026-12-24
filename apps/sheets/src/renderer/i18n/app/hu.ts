@@ -305,6 +305,7 @@ export const hu = {
   appSaveSecondCanceled:
     'A második mentési fázis megszakadt — a szerkezet mentve; a kimutatások/táblázatok/elnevezett tartományok még nincsenek kiírva.',
   appSavedTwoPhase: 'Mentve.',
+  appSavedStale: 'Mentve, de a képletek eredményeit nem sikerült frissíteni, így elavultak lehetnek.',
   appSaveSecondFailed:
     'A szerkezet mentve, de a második fázis (kimutatások/táblázatok/elnevezett tartományok) nem sikerült: {reason}',
   appReadyInitial: 'Kész a helyi, determinisztikus AI-parancs fogadására.',

@@ -319,6 +319,7 @@ export const pt = {
   appSaveSecondCanceled:
     'A segunda fase de salvamento foi cancelada — a estrutura foi salva; Tabelas Dinâmicas/tabelas/nomes definidos ainda não foram gravados.',
   appSavedTwoPhase: 'Salvo.',
+  appSavedStale: 'Salvo, mas não foi possível atualizar os resultados das fórmulas, que podem estar desatualizados.',
   appSaveSecondFailed:
     'A estrutura foi salva, mas a segunda fase (Tabelas Dinâmicas/tabelas/nomes definidos) falhou: {reason}',
   appReadyInitial: 'Pronto para um comando de IA local e determinístico.',

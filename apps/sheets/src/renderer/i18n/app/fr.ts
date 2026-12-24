@@ -330,6 +330,7 @@ export const fr = {
   appSaveSecondCanceled:
     "La deuxième phase d'enregistrement a été annulée — la structure est enregistrée ; les tableaux croisés dynamiques/tableaux/noms définis ne sont pas encore écrits.",
   appSavedTwoPhase: 'Enregistré.',
+  appSavedStale: "Enregistré, mais les résultats des formules n'ont pas pu être mis à jour et peuvent être obsolètes.",
   appSaveSecondFailed:
     'La structure est enregistrée, mais la deuxième phase (tableaux croisés dynamiques/tableaux/noms définis) a échoué : {reason}',
   appReadyInitial: 'Prêt pour une commande IA locale et déterministe.',

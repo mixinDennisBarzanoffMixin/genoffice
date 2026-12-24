@@ -279,6 +279,7 @@ export const he = {
   appSaveSecondCanceled:
     'שלב השמירה השני בוטל — המבנה נשמר; טבלאות ציר/טבלאות/שמות מוגדרים טרם נכתבו.',
   appSavedTwoPhase: 'נשמר.',
+  appSavedStale: 'נשמר, אך לא ניתן היה לעדכן את תוצאות הנוסחאות וייתכן שהן אינן עדכניות.',
   appSaveSecondFailed: 'המבנה נשמר, אך השלב השני (טבלאות ציר/טבלאות/שמות מוגדרים) נכשל: {reason}',
   appReadyInitial: 'מוכן לפקודת AI מקומית ודטרמיניסטית.',
   appAiThinking: 'ה-AI חושב…',

@@ -300,6 +300,7 @@ export const ko = {
   appSaveSecondCanceled:
     '두 번째 저장 단계가 취소되었습니다. 구조는 저장되었지만 피벗 테이블/표/이름 범위는 아직 기록되지 않았습니다.',
   appSavedTwoPhase: '저장했습니다.',
+  appSavedStale: '저장했지만 수식 결과를 업데이트하지 못해 최신 값이 아닐 수 있습니다.',
   appSaveSecondFailed:
     '구조는 저장되었지만 두 번째 단계(피벗 테이블/표/이름 범위)가 실패했습니다: {reason}',
   // AI session / status bar

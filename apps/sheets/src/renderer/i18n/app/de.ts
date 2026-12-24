@@ -319,6 +319,7 @@ export const de = {
   appSaveSecondCanceled:
     'Die zweite Speicherphase wurde abgebrochen — die Struktur ist gespeichert; PivotTables/Tabellen/definierte Namen sind noch nicht geschrieben.',
   appSavedTwoPhase: 'Gespeichert.',
+  appSavedStale: 'Gespeichert, aber die Formelergebnisse konnten nicht aktualisiert werden und sind möglicherweise veraltet.',
   appSaveSecondFailed:
     'Die Struktur ist gespeichert, aber die zweite Phase (PivotTables/Tabellen/definierte Namen) ist fehlgeschlagen: {reason}',
   appReadyInitial: 'Bereit für einen lokalen, deterministischen KI-Befehl.',

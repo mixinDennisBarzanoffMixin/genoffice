@@ -305,6 +305,7 @@ export const tr = {
   appSaveSecondCanceled:
     'İkinci kaydetme aşaması iptal edildi — yapı kaydedildi; PivotTable’lar/tablolar/tanımlı adlar henüz yazılmadı.',
   appSavedTwoPhase: 'Kaydedildi.',
+  appSavedStale: 'Kaydedildi, ancak formül sonuçları güncellenemedi ve eski olabilir.',
   appSaveSecondFailed:
     'Yapı kaydedildi ancak ikinci aşama (PivotTable’lar/tablolar/tanımlı adlar) başarısız oldu: {reason}',
   appReadyInitial: 'Yerel, belirlenimci bir AI komutu için hazır.',
