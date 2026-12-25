@@ -151,6 +151,19 @@ export function undoStackDepth(runtime: UniverRuntime | null): number {
   }
 }
 
+/// Forgets the history at and below the newest closure-based step, keeping what
+/// a reopen would carry.
+export function dropClosureUndo(runtime: UniverRuntime | null): void {
+  const unitId = runtime?.univerAPI.getActiveWorkbook()?.getId()
+  if (!runtime || !unitId) return
+  const service = undoRedoService(runtime)
+  for (const stacks of [service._undoStacks, service._redoStacks]) {
+    const stack = stacks?.get(unitId)
+    if (stack) stack.splice(0, stack.length - carriableSuffix(stack).length)
+  }
+  service._updateStatus?.()
+}
+
 /// Snapshot the active unit's undo stack, rewritten against the saved file's
 /// unitId. Must run while the pre-save unit is still alive (style pool).
 /// Returns null when there is nothing carriable; never throws.

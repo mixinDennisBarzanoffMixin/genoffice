@@ -108,6 +108,7 @@ import {
   recordHyperlinkEdit,
   recordSetRangeValues,
   toRecalcUserInput,
+  toSaveStructuralOps,
   type CellImageAdd,
   type EditJournal,
   type VisualEditEntry,
@@ -2258,11 +2259,15 @@ function switchSession(state: LazyWorkbookState, sessionId: string): void {
 }
 
 /// Takes the session of a save that left the grid as the file has it. A save can
-/// add styles, so reads on the new session need its table. The workbook keeps the
-/// hash it was opened with: its unit is named after it.
+/// add styles and change column layout, so reads on the new session need both.
+/// The workbook keeps the hash it was opened with: its unit is named after it.
 export function adoptSession(state: LazyWorkbookState, file: WorkbookFile): void {
   switchSession(state, file.sessionId)
   state.file = { ...state.file, styles: file.styles }
+  for (const sheet of state.file.sheets) {
+    const saved = file.sheets.find((candidate) => candidate.id === sheet.id)
+    if (saved) sheet.columnWidths = saved.columnWidths
+  }
 }
 
 /// Re-opens the workbook to get a live sidecar session and adopts its id, so
@@ -4605,6 +4610,24 @@ export function sheetOutline(state: LazyWorkbookState, sheetId: string): SheetOu
   return outline
 }
 
+function mergeKey(merge: WorkbookRangeResult['merges'][number]): string {
+  return `${merge.startRow}:${merge.startColumn}:${merge.endRow}:${merge.endColumn}`
+}
+
+/// A merge the user made and saved is already on the grid. Marked as applied, a
+/// later read of its rows does not merge it again over what was done since.
+export function noteSavedMerges(
+  state: LazyWorkbookState,
+  ops: ReturnType<typeof toSaveStructuralOps>,
+): void {
+  for (const op of ops) {
+    if (op.kind !== 'merge-cells') continue
+    const applied = state.appliedMerges.get(op.sheetId)
+    if (applied) applied.add(mergeKey(op.range))
+    else state.appliedMerges.set(op.sheetId, new Set([mergeKey(op.range)]))
+  }
+}
+
 function applyMerges(
   worksheet: UniverWorksheet,
   state: LazyWorkbookState,
@@ -4630,7 +4653,7 @@ function applyMerges(
   let appliedAny = false
   try {
     for (const merge of merges) {
-      const key = `${merge.startRow}:${merge.startColumn}:${merge.endRow}:${merge.endColumn}`
+      const key = mergeKey(merge)
       if (applied.has(key)) continue
       applied.add(key)
       try {
