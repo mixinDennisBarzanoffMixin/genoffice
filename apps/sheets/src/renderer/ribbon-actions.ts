@@ -13,6 +13,7 @@ import {
   FOCUSING_EDITOR_STANDALONE,
   IContextService,
   IUndoRedoService,
+  RANGE_TYPE,
   WrapStrategy,
   type ICellData,
   type IStyleData,
@@ -1491,11 +1492,21 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
     sheet.scrollToCell(viewRow, viewColumn)
     return
   }
-  const range = runtime.univerAPI.getActiveWorkbook()?.getActiveRange()
-  if (!range) {
+  const raw = runtime.univerAPI.getActiveWorkbook()?.getActiveRange()
+  if (!raw) {
     ctx.setMessage(t('appSelectRangeFirst'))
     return
   }
+  const active = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
+  // Univer's formula-bar Name Box selects whole-column spans (e.g. G:G) with
+  // RANGE_TYPE.COLUMN and NaN rows; expand to full grid height so formatting
+  // and set-col-style both apply.
+  const range =
+    active &&
+    (raw.getRange().rangeType === RANGE_TYPE.COLUMN ||
+      (!Number.isFinite(raw.getRow()) && Number.isFinite(raw.getColumn())))
+      ? active.getRange(0, raw.getColumn(), active.getMaxRows(), raw.getWidth())
+      : raw
   const { name, argument, extra } = parseStyleCommand(command)
   // Excel persists select-all / full-column formatting as the columns'
   // DEFAULT format: new cells inherit it at any row, forever. Univer only
@@ -1539,7 +1550,7 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
   try {
     const style = selectionStyle(range)
     switch (name) {
-      case 'bold':
+      case 'bold': {
         // An explicit :on/:off argument sets absolutely (Format Cells
         // dialog); no argument keeps ribbon toggle behavior. In the cell
         // editor the toggle works on the selected characters only — the
@@ -1549,16 +1560,12 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
           void runtime.univerAPI.executeCommand(SetInlineFormatBoldCommand.id)
           break
         }
-        range.setFontWeight(
-          argument
-            ? argument === 'on'
-              ? 'bold'
-              : null
-            : style.bl === BooleanNumber.TRUE
-              ? null
-              : 'bold',
-        )
+        const undoTopBefore = topUndoElement(runtime)
+        const bold = argument ? argument === 'on' : style.bl !== BooleanNumber.TRUE
+        range.setFontWeight(bold ? 'bold' : null)
+        recordFullHeightColumnStyle({ bold }, undoTopBefore)
         break
+      }
       case 'italic':
         if (!argument && cellEditorHoldsText(runtime)) {
           void runtime.univerAPI.executeCommand(SetInlineFormatItalicCommand.id)

@@ -5120,7 +5120,7 @@ async function writeWorkbookTo(
   let mutation: Awaited<ReturnType<typeof saveWorkbookViaSidecar>>
   try {
     mutation = await saveWorkbookViaSidecar({
-      client,
+      client: client.forSave(),
       // The snapshot, not the live path: the save base must be the bytes this
       // session's pending edits were made against, regardless of what other
       // programs did to the file since.

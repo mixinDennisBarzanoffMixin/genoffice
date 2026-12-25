@@ -165,8 +165,15 @@ export function goToReference(ctx: DataToolsContext, ref: string): string | null
       endEditingAsync?(save: boolean): Promise<boolean>
     }
     if (editing.isCellEditing?.()) void editing.endEditingAsync?.(true)
-    const range = worksheet.getRange(resolved)
-    const target = workbook.getSheetBySheetId(range.getSheetId()) ?? worksheet
+    const raw = worksheet.getRange(resolved)
+    const target = workbook.getSheetBySheetId(raw.getSheetId()) ?? worksheet
+    // Univer returns a rowless range for whole-column A1 spans (e.g. G:G),
+    // which fails full-height column checks and hands NaN rows to scroll/load.
+    const body = resolved.includes('!') ? resolved.slice(resolved.lastIndexOf('!') + 1) : resolved
+    const span = /^\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})$/.exec(body)
+    const range = span
+      ? target.getRange(`${span[1]}1:${span[2]}${target.getMaxRows()}`)
+      : raw
     workbook.setActiveRange(range)
     void revealCellBelowFreeze(target, range.getRow(), range.getColumn())
     // Hand keyboard focus back to the grid (Univer's hidden editor host, the

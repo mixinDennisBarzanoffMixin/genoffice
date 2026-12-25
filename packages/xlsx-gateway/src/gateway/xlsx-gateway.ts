@@ -157,6 +157,7 @@ import {
 } from './xlsx-hyperlinks'
 import {
   applyStructuralOps,
+  expandWorksheetDimension,
   inferWorksheetAddresses,
   isShiftingOp,
   materializeSharedFormulaGroups,
@@ -1489,7 +1490,7 @@ export async function planCellEditsToXlsx(
     worksheetXmls.set(
       sheetName,
       dimensionPatch !== null && !dimensionPatch.matched()
-        ? expandWorksheetDimensionToCells(edited)
+        ? expandWorksheetDimension(edited)
         : edited,
     )
   }
@@ -3347,39 +3348,6 @@ function scanExplicitCellBounds(xml: string): { row: number; column: number } {
     at = xml.indexOf(' r="', index)
   }
   return { row, column }
-}
-
-/// The sidecar uses worksheet dimension metadata to choose the streamable
-/// viewport. Some minimal workbooks start at A1:A1; after inserting cells the
-/// dimension must grow too, or a successful save appears to lose every cell
-/// outside A1 when the workbook is reopened.
-function expandWorksheetDimensionToCells(worksheetXml: string): string {
-  let maximumRow = 1
-  let maximumColumn = 0
-  const include = (reference: string): void => {
-    const cleaned = reference.replace(/\$/g, '')
-    const cell = /^([A-Z]{1,3})([1-9][0-9]*)$/.exec(cleaned)
-    if (!cell?.[1] || !cell[2]) return
-    const row = Number(cell[2])
-    const column = lettersToColumn(cell[1])
-    maximumRow = Math.max(maximumRow, row)
-    maximumColumn = Math.max(maximumColumn, column)
-  }
-
-  const dimension = /<dimension\b[^>]*\bref="([^"]+)"[^>]*\/?>/.exec(worksheetXml)
-  if (dimension?.[1]) {
-    for (const reference of dimension[1].split(':')) include(reference)
-  }
-  for (const match of worksheetXml.matchAll(/<c\b[^>]*\br="([A-Z]{1,3}[1-9][0-9]*)"/g)) {
-    if (match[1]) include(match[1])
-  }
-
-  const last = toA1Address(maximumRow - 1, maximumColumn)
-  const reference = last === 'A1' ? 'A1' : `A1:${last}`
-  if (dimension) {
-    return worksheetXml.replace(/(<dimension\b[^>]*\bref=")[^"]+("[^>]*\/?>)/, `$1${reference}$2`)
-  }
-  return worksheetXml.replace(/(<worksheet\b[^>]*>)/, `$1<dimension ref="${reference}"/>`)
 }
 
 function serializeStyledCell(

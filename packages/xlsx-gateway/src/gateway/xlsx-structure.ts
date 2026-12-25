@@ -357,13 +357,54 @@ function toRef(range: CellArea): string {
   )
 }
 
-function applyMergeOp(xml: string, op: Extract<StructuralOp, { range: CellArea }>): string {
-  const ref = toRef(op.range)
-  if (op.kind === 'unmerge-cells') {
-    const without = xml.replace(new RegExp(`<mergeCell\\b[^>]*\\bref="${ref}"[^>]*/>`), '')
-    return refreshMergeCount(without)
+/// The sidecar uses worksheet dimension metadata to choose the streamable
+/// viewport. Some minimal workbooks start at A1:A1; after inserting cells or
+/// merging empty cells past the used range, the dimension must grow too, or
+/// cells/merges outside the old ref vanish on reopen.
+export function expandWorksheetDimension(worksheetXml: string): string {
+  let maxRow = 1
+  let maxCol = 0
+  const include = (reference: string): void => {
+    const cleaned = reference.replace(/\$/g, '')
+    const cell = /^([A-Z]{1,3})([1-9][0-9]*)$/.exec(cleaned)
+    if (!cell || !cell[1] || !cell[2]) return
+    maxRow = Math.max(maxRow, Number(cell[2]))
+    maxCol = Math.max(maxCol, lettersToColumn(cell[1]))
   }
-  const element = `<mergeCell ref="${ref}"/>`
+
+  const dimension = /<dimension\b[^>]*\bref="([^"]+)"[^>]*\/?>(?:\s*<\/dimension\s*>)?/.exec(
+    worksheetXml,
+  )
+  if (dimension && dimension[1]) {
+    for (const reference of dimension[1].split(':')) include(reference)
+  }
+  for (const match of worksheetXml.matchAll(/<c\b[^>]*\br="([A-Z]{1,3}[1-9][0-9]*)"/g)) {
+    if (match[1]) include(match[1])
+  }
+  for (const match of worksheetXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g)) {
+    if (match[1]) for (const reference of match[1].split(':')) include(reference)
+  }
+
+  const last = `${columnToLetters(maxCol)}${maxRow}`
+  const reference = last === 'A1' ? 'A1' : `A1:${last}`
+  if (dimension) {
+    if (dimension[1] === reference) return worksheetXml
+    return (
+      worksheetXml.slice(0, dimension.index) +
+      `<dimension ref="${reference}"/>` +
+      worksheetXml.slice(dimension.index + dimension[0].length)
+    )
+  }
+  // CT_Worksheet places sheetPr before dimension.
+  const sheetPr = SHEET_PR_PATTERN.exec(worksheetXml)
+  if (sheetPr) {
+    const at = sheetPr.index + sheetPr[0].length
+    return worksheetXml.slice(0, at) + `<dimension ref="${reference}"/>` + worksheetXml.slice(at)
+  }
+  return worksheetXml.replace(/(<worksheet\b[^>]*>)/, `$1<dimension ref="${reference}"/>`)
+}
+
+function insertMerge(xml: string, element: string): string {
   if (xml.includes('</mergeCells>')) {
     return refreshMergeCount(xml.replace('</mergeCells>', () => `${element}</mergeCells>`))
   }
@@ -383,6 +424,15 @@ function applyMergeOp(xml: string, op: Extract<StructuralOp, { range: CellArea }
     return xml.replace(emptySheetData, (match) => `${match}${section}`)
   }
   throw new StructuralShiftError('Worksheet has no sheetData element.')
+}
+
+function applyMergeOp(xml: string, op: Extract<StructuralOp, { range: CellArea }>): string {
+  const ref = toRef(op.range)
+  if (op.kind === 'unmerge-cells') {
+    const without = xml.replace(new RegExp(`<mergeCell\\b[^>]*\\bref="${ref}"[^>]*/>`), '')
+    return refreshMergeCount(without)
+  }
+  return expandWorksheetDimension(insertMerge(xml, `<mergeCell ref="${ref}"/>`))
 }
 
 function formatSize(size: number): string {
