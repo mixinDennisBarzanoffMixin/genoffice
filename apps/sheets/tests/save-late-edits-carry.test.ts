@@ -9,6 +9,7 @@ import {
   carryLateJournalCells,
   createEditJournal,
   recordSetRangeValues,
+  recordRenameSheet,
   recordStructuralOp,
   snapshotJournalCells,
   type EditJournal,
@@ -128,5 +129,74 @@ describe('handleSave keeps edits made while the save IPC is pending', () => {
     await expect(handleSave(ctx, 'save')).resolves.toMatchObject({ ok: true })
     expect(reopened.editJournal.cells.size).toBe(0)
     expect(setPendingEdits).toHaveBeenLastCalledWith(0)
+  })
+})
+
+describe("handleSave preserves late structural and sheet ops made during an ordinary save", () => {
+  it("runs a follow-up save pass before reopening when a row insert, sheet rename, and shifted cell happen mid-save", async () => {
+    const journal = createEditJournal()
+    recordSetRangeValues(journal, "sheet-1", { 1: { 1: { v: 1500 } } })
+    const lazyWorkbookRef = { current: stateWith(journal, "11111111-1111-4111-8111-111111111111") }
+    const reopened = stateWith(createEditJournal(), "33333333-3333-4333-8333-333333333333")
+    const file1 = { sessionId: "22222222-2222-4222-8222-222222222222", path: "/tmp/a.xlsx", sha256: "b" }
+    const file2 = { sessionId: reopened.file.sessionId, path: "/tmp/a.xlsx", sha256: "c" }
+    let calls = 0
+    saveWorkbookEdits.mockImplementation(async () => {
+      calls++
+      if (calls === 1) {
+        recordStructuralOp(journal, "sheet-1", { kind: "insert-rows", index: 1, count: 1 })
+        recordRenameSheet(journal, "sheet-1", "Sheet 1", "Revenue")
+        recordSetRangeValues(journal, "sheet-1", { 1: { 2: { v: 700 } } })
+        return { canceled: false, file: file1 }
+      }
+      return { canceled: false, file: file2 }
+    })
+    const openLazyWorkbook = vi.fn(async () => {
+      lazyWorkbookRef.current = reopened
+      return true
+    })
+    const ctx: SaveContext = {
+      univerRef: {
+        current: {
+          univerAPI: {
+            getActiveWorkbook: () => ({
+              getActiveSheet: () => null,
+              getSheets: () => [{ getSheetId: () => "sheet-1" }],
+            }),
+          },
+        } as never,
+      },
+      stashViewRestore: () => {},
+      lazyWorkbookRef: lazyWorkbookRef as never,
+      setMessage: () => {},
+      setPendingEdits: vi.fn(),
+      openLazyWorkbook,
+    }
+    await expect(handleSave(ctx, "save")).resolves.toMatchObject({ ok: true })
+    expect(saveWorkbookEdits).toHaveBeenCalledTimes(2)
+    expect(openLazyWorkbook).toHaveBeenCalledTimes(1)
+    expect(openLazyWorkbook).toHaveBeenCalledWith(file2, { reason: "saved" })
+  })
+
+  it("fails closed without reopening when late structural edits never stop", async () => {
+    const journal = createEditJournal()
+    recordSetRangeValues(journal, "sheet-1", { 0: { 0: { v: 1 } } })
+    const lazyWorkbookRef = { current: stateWith(journal, "11111111-1111-4111-8111-111111111111") }
+    const file1 = { sessionId: "22222222-2222-4222-8222-222222222222", path: "/tmp/a.xlsx", sha256: "b" }
+    saveWorkbookEdits.mockImplementation(async () => {
+      recordStructuralOp(journal, "sheet-1", { kind: "insert-rows", index: 0, count: 1 })
+      return { canceled: false, file: file1 }
+    })
+    const openLazyWorkbook = vi.fn(async () => true)
+    const ctx: SaveContext = {
+      univerRef: { current: null },
+      stashViewRestore: () => {},
+      lazyWorkbookRef: lazyWorkbookRef as never,
+      setMessage: () => {},
+      setPendingEdits: vi.fn(),
+      openLazyWorkbook,
+    }
+    await expect(handleSave(ctx, "save")).resolves.toMatchObject({ ok: false })
+    expect(openLazyWorkbook).not.toHaveBeenCalled()
   })
 })

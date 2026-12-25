@@ -2521,6 +2521,7 @@ export function journalEntriesInRange(
 export interface JournalCellSnapshot {
   readonly cells: ReadonlyMap<string, ReadonlyMap<string, JournalEntry>>
   readonly structuralOps: ReadonlyMap<string, number>
+  readonly sheetOps: string
 }
 
 export function snapshotJournalCells(journal: EditJournal): JournalCellSnapshot {
@@ -2529,7 +2530,21 @@ export function snapshotJournalCells(journal: EditJournal): JournalCellSnapshot 
     structuralOps: new Map(
       [...journal.structuralOps].map(([sheetId, ops]) => [sheetId, ops.length]),
     ),
+    sheetOps: JSON.stringify(toSaveSheetOps(journal)),
   }
+}
+
+export function hasLateStructuralChanges(
+  journal: EditJournal,
+  snapshot: JournalCellSnapshot,
+): boolean {
+  if (JSON.stringify(toSaveSheetOps(journal)) !== snapshot.sheetOps) return true
+  if (journal.structuralOps.size !== snapshot.structuralOps.size) return true
+  for (const [sheetId, ops] of journal.structuralOps) {
+    const prior = snapshot.structuralOps.get(sheetId)
+    if (ops.length !== (prior === undefined ? 0 : prior)) return true
+  }
+  return false
 }
 
 /// Copies into `into` every cell entry of `journal` that was recorded (or
