@@ -357,34 +357,51 @@ function toRef(range: CellArea): string {
   )
 }
 
-function expandDimension(xml: string, row: number, col: number): string {
-  const tag = /<dimension\b[^>]*\bref="([^"]+)"[^>]*\/?>(?:\s*<\/dimension\s*>)?/.exec(xml)
-  if (tag && tag[1]) {
-    let maxRow = row
-    let maxCol = col
-    const parts = tag[1].replace(/\$/g, '').split(':')
-    for (const part of parts) {
-      const cell = /^([A-Z]{1,3})([1-9][0-9]*)$/.exec(part)
-      if (!cell || !cell[1] || !cell[2]) continue
-      maxRow = Math.max(maxRow, Number(cell[2]))
-      maxCol = Math.max(maxCol, lettersToColumn(cell[1]))
-    }
-    const start = parts[0] ? parts[0] : 'A1'
-    const end = `${columnToLetters(maxCol)}${maxRow}`
-    const ref = end === start ? start : `${start}:${end}`
-    if (ref === tag[1]) return xml
-    return xml.slice(0, tag.index) + `<dimension ref="${ref}"/>` + xml.slice(tag.index + tag[0].length)
+/// The sidecar uses worksheet dimension metadata to choose the streamable
+/// viewport. Some minimal workbooks start at A1:A1; after inserting cells or
+/// merging empty cells past the used range, the dimension must grow too, or
+/// cells/merges outside the old ref vanish on reopen.
+export function expandWorksheetDimension(worksheetXml: string): string {
+  let maxRow = 1
+  let maxCol = 0
+  const include = (reference: string): void => {
+    const cleaned = reference.replace(/\$/g, '')
+    const cell = /^([A-Z]{1,3})([1-9][0-9]*)$/.exec(cleaned)
+    if (!cell || !cell[1] || !cell[2]) return
+    maxRow = Math.max(maxRow, Number(cell[2]))
+    maxCol = Math.max(maxCol, lettersToColumn(cell[1]))
   }
-  let maxRow = row
-  let maxCol = col
-  for (const match of xml.matchAll(/<c\b[^>]*\br="([A-Z]{1,3})([1-9][0-9]*)"/g)) {
-    if (!match[1] || !match[2]) continue
-    maxRow = Math.max(maxRow, Number(match[2]))
-    maxCol = Math.max(maxCol, lettersToColumn(match[1]))
+
+  const dimension = /<dimension\b[^>]*\bref="([^"]+)"[^>]*\/?>(?:\s*<\/dimension\s*>)?/.exec(
+    worksheetXml,
+  )
+  if (dimension && dimension[1]) {
+    for (const reference of dimension[1].split(':')) include(reference)
   }
-  const end = `${columnToLetters(maxCol)}${maxRow}`
-  const ref = end === 'A1' ? 'A1' : `A1:${end}`
-  return xml.replace(/(<worksheet\b[^>]*>)/, `$1<dimension ref="${ref}"/>`)
+  for (const match of worksheetXml.matchAll(/<c\b[^>]*\br="([A-Z]{1,3}[1-9][0-9]*)"/g)) {
+    if (match[1]) include(match[1])
+  }
+  for (const match of worksheetXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g)) {
+    if (match[1]) for (const reference of match[1].split(':')) include(reference)
+  }
+
+  const last = `${columnToLetters(maxCol)}${maxRow}`
+  const reference = last === 'A1' ? 'A1' : `A1:${last}`
+  if (dimension) {
+    if (dimension[1] === reference) return worksheetXml
+    return (
+      worksheetXml.slice(0, dimension.index) +
+      `<dimension ref="${reference}"/>` +
+      worksheetXml.slice(dimension.index + dimension[0].length)
+    )
+  }
+  // CT_Worksheet places sheetPr before dimension.
+  const sheetPr = SHEET_PR_PATTERN.exec(worksheetXml)
+  if (sheetPr) {
+    const at = sheetPr.index + sheetPr[0].length
+    return worksheetXml.slice(0, at) + `<dimension ref="${reference}"/>` + worksheetXml.slice(at)
+  }
+  return worksheetXml.replace(/(<worksheet\b[^>]*>)/, `$1<dimension ref="${reference}"/>`)
 }
 
 function insertMerge(xml: string, element: string): string {
@@ -415,8 +432,7 @@ function applyMergeOp(xml: string, op: Extract<StructuralOp, { range: CellArea }
     const without = xml.replace(new RegExp(`<mergeCell\\b[^>]*\\bref="${ref}"[^>]*/>`), '')
     return refreshMergeCount(without)
   }
-  const merged = insertMerge(xml, `<mergeCell ref="${ref}"/>`)
-  return expandDimension(merged, op.range.endRow + 1, op.range.endColumn)
+  return expandWorksheetDimension(insertMerge(xml, `<mergeCell ref="${ref}"/>`))
 }
 
 function formatSize(size: number): string {
