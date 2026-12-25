@@ -40,7 +40,8 @@ function stateWith(journal: EditJournal, sessionId: string) {
       overlay: new Map(),
     },
     flags: { preloadComplete: true },
-    file: { sessionId, needsSaveAs: false, restoredFromRecovery: false },
+    mergedSheets: new Set<string>(),
+    file: { sessionId, needsSaveAs: false, restoredFromRecovery: false, sheets: [] },
   }
 }
 
@@ -163,6 +164,34 @@ describe('handleSave after a save that wrote only cells', () => {
     // The saved cell keeps overriding the file as it was opened; only the late one is pending.
     expect([...journal.cells.get('sheet-1')!.keys()]).toEqual(['0:0', '1:0'])
     expect(toSaveEdits(journal).map((edit) => edit.row)).toEqual([1])
+    expect(journalSize(journal)).toBe(1)
+  })
+})
+
+describe('handleSave after a save that renumbered no cell', () => {
+  it('takes the written layout out of the journal and keeps what was done meanwhile', async () => {
+    const journal = createEditJournal()
+    const merge = { startRow: 4, endRow: 5, startColumn: 4, endColumn: 5 }
+    recordStructuralOp(journal, 'sheet-1', { kind: 'merge-cells', range: merge })
+    const state = stateWith(journal, '11111111-1111-4111-8111-111111111111')
+    const lazyWorkbookRef = { current: { ...state, file: { ...state.file, path: '/tmp/a.xlsx' } } }
+    const file = { sessionId: '22222222-2222-4222-8222-222222222222', path: '/tmp/a.xlsx', sha256: 'b' }
+    saveWorkbookEdits.mockImplementation(async () => {
+      recordStructuralOp(journal, 'sheet-1', { kind: 'unmerge-cells', range: merge })
+      return { canceled: false, file, formulaCache }
+    })
+    const openLazyWorkbook = vi.fn(async () => true)
+    const ctx: SaveContext = {
+      univerRef: { current: null },
+      stashViewRestore: () => {},
+      lazyWorkbookRef: lazyWorkbookRef as never,
+      setMessage: () => {},
+      openLazyWorkbook,
+      adoptSavedSession: vi.fn(),
+    }
+    await expect(handleSave(ctx, 'save')).resolves.toMatchObject({ ok: true })
+    expect(openLazyWorkbook).not.toHaveBeenCalled()
+    expect(journal.structuralOps.get('sheet-1')?.map((op) => op.kind)).toEqual(['unmerge-cells'])
     expect(journalSize(journal)).toBe(1)
   })
 })

@@ -2525,7 +2525,7 @@ export function journalEntriesInRange(
 
 export interface JournalCellSnapshot {
   readonly cells: ReadonlyMap<string, ReadonlyMap<string, JournalEntry>>
-  readonly structuralOps: ReadonlyMap<string, number>
+  readonly structuralOps: ReadonlyMap<string, readonly StructuralJournalOp[]>
   readonly sheetOps: string
 }
 
@@ -2533,7 +2533,7 @@ export function snapshotJournalCells(journal: EditJournal): JournalCellSnapshot 
   return {
     cells: new Map([...journal.cells].map(([sheetId, entries]) => [sheetId, new Map(entries)])),
     structuralOps: new Map(
-      [...journal.structuralOps].map(([sheetId, ops]) => [sheetId, ops.length]),
+      [...journal.structuralOps].map(([sheetId, ops]) => [sheetId, [...ops]]),
     ),
     sheetOps: JSON.stringify(toSaveSheetOps(journal)),
   }
@@ -2547,7 +2547,7 @@ export function hasLateStructuralChanges(
   if (journal.structuralOps.size !== snapshot.structuralOps.size) return true
   for (const [sheetId, ops] of journal.structuralOps) {
     const prior = snapshot.structuralOps.get(sheetId)
-    if (ops.length !== (prior === undefined ? 0 : prior)) return true
+    if (ops.length !== (prior === undefined ? 0 : prior.length)) return true
   }
   return false
 }
@@ -2567,7 +2567,7 @@ export function carryLateJournalCells(
   let carried = 0
   for (const [sheetId, entries] of journal.cells) {
     if (journal.sheets.added.has(sheetId)) continue
-    const opsBefore = snapshot.structuralOps.get(sheetId) ?? 0
+    const opsBefore = snapshot.structuralOps.get(sheetId)?.length ?? 0
     if ((journal.structuralOps.get(sheetId)?.length ?? 0) !== opsBefore) continue
     const before = snapshot.cells.get(sheetId)
     for (const [key, entry] of entries) {
@@ -2584,9 +2584,17 @@ export function carryLateJournalCells(
   return carried
 }
 
-/// Marks the cell entries a stored save has written: those recorded (or merged)
-/// since `snapshot` stay pending.
-export function markSavedCells(journal: EditJournal, snapshot: JournalCellSnapshot): void {
+/// Settles what a stored save has written while the workbook stays installed.
+/// Cell entries are marked. Structural ops, which must not include any that
+/// renumbers cells, leave the journal: the saved file states them itself. What
+/// was recorded (or merged) since `snapshot` stays pending.
+export function markSaved(journal: EditJournal, snapshot: JournalCellSnapshot): void {
+  for (const [sheetId, ops] of journal.structuralOps) {
+    const before = new Set(snapshot.structuralOps.get(sheetId))
+    const late = ops.filter((op) => !before.has(op))
+    if (late.length === 0) journal.structuralOps.delete(sheetId)
+    else journal.structuralOps.set(sheetId, late)
+  }
   for (const [sheetId, entries] of journal.cells) {
     const before = snapshot.cells.get(sheetId)
     for (const [key, entry] of entries) {

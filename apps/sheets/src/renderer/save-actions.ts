@@ -11,7 +11,7 @@ import {
   hasLateStructuralChanges,
   isSheetRemoved,
   journalSize,
-  markSavedCells,
+  markSaved,
   snapshotJournalCells,
   type JournalCellSnapshot,
   toSaveChartEdits,
@@ -48,7 +48,12 @@ import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
 import { t } from './i18n/locale'
 import { abortStagedEditsTransfer, stageEditsForSave, type StagedEdits } from './save-edits-staging'
 import { showToast } from './toast-bus'
-import { captureUndoCarry, hasPendingUndoCarry, stashUndoCarry } from './undo-carry'
+import {
+  captureUndoCarry,
+  dropClosureUndo,
+  hasPendingUndoCarry,
+  stashUndoCarry,
+} from './undo-carry'
 import {
   collectCfStates,
   getScrollAnchor,
@@ -884,17 +889,29 @@ export async function handleSave(
       return { ok: true, ...(result.file.path !== undefined ? { path: result.file.path } : {}) }
     }
     if (!splitSave) {
-      // A save that wrote only cells left the grid as the file has it. Reinstalling
-      // it would drop whatever is typed meanwhile and move the cursor back.
-      const cellsOnly =
-        total === edits.length &&
+      // A save of cells and layout that renumbers nothing left the grid as the file
+      // has it. Reinstalling it would drop whatever is typed meanwhile and move the
+      // cursor back.
+      const inPlace =
+        total === edits.length + structuralOps.length &&
+        structuralOps.every((op) => !COORDINATE_SHIFTING_OPS.has(op.kind)) &&
+        // A grid that still takes rows or merges from the file would apply the saved
+        // layout again, over what was changed since.
+        (structuralOps.length === 0 ||
+          (state.flags.preloadComplete &&
+            state.file.sheets.every((sheet) => state.mergedSheets.has(sheet.id)))) &&
         csvContent === undefined &&
         !restoreWriteBack &&
         !state.file.unsavedNew &&
         !state.file.needsSaveAs &&
         result.file.path === state.file.path
-      if (cellsOnly) {
-        markSavedCells(state.editJournal, cellsAtSave)
+      if (inPlace) {
+        markSaved(state.editJournal, cellsAtSave)
+        // Undoing a column's default format only takes its op back out of the
+        // journal, which a saved one has left: as after a reopen, that step goes.
+        if (structuralOps.some((op) => op.kind === 'set-col-style')) {
+          dropClosureUndo(ctx.univerRef.current)
+        }
         ctx.adoptSavedSession(result.file)
         ctx.setPendingEdits?.(journalSize(state.editJournal))
         return done()

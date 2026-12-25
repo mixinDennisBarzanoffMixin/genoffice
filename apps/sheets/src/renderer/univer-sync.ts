@@ -2258,11 +2258,15 @@ function switchSession(state: LazyWorkbookState, sessionId: string): void {
 }
 
 /// Takes the session of a save that left the grid as the file has it. A save can
-/// add styles, so reads on the new session need its table. The workbook keeps the
-/// hash it was opened with: its unit is named after it.
+/// add styles and change column layout, so reads on the new session need both.
+/// The workbook keeps the hash it was opened with: its unit is named after it.
 export function adoptSession(state: LazyWorkbookState, file: WorkbookFile): void {
   switchSession(state, file.sessionId)
   state.file = { ...state.file, styles: file.styles }
+  for (const sheet of state.file.sheets) {
+    const saved = file.sheets.find((candidate) => candidate.id === sheet.id)
+    if (saved) sheet.columnWidths = saved.columnWidths
+  }
 }
 
 /// Re-opens the workbook to get a live sidecar session and adopts its id, so
@@ -4465,6 +4469,9 @@ export function applyRowProperties(
           if (custom) worksheet.getSheet().getRowManager().getRowOrCreate(row.row).custom = custom
         }
       }
+      // A fully loaded grid owns its heights and hidden rows, and what was changed
+      // since a save outranks the file: a later read only repaints row styles.
+      if (state.flags.preloadComplete) continue
       if (row.height !== undefined) {
         const px = Math.round((row.height * 96) / 72)
         // Paint the stored ht first; the open-time wrap measure
@@ -4611,7 +4618,8 @@ function applyMerges(
   sheetId: string,
   merges: WorkbookRangeResult['merges'],
 ): void {
-  if (merges.length === 0) return
+  // A grid that was given all of them has them, changed as the user has since.
+  if (merges.length === 0 || state.mergedSheets.has(sheetId)) return
   let applied = state.appliedMerges.get(sheetId)
   if (!applied) {
     applied = new Set()
@@ -6633,6 +6641,7 @@ async function preloadEntireWorkbookInner(
       return
     }
     if (plan === null) return
+    let whole = true
     const arrayFollowers = new Set<string>()
     for (const range of plan ?? preloadGridRanges(sheet.rowCount, sheet.columnCount)) {
       if (lazyWorkbookRef.current !== state) return
@@ -6663,6 +6672,8 @@ async function preloadEntireWorkbookInner(
         return
       }
       if (lazyWorkbookRef.current !== state) return
+      // Merges come with the metadata, which can arrive after the last rows.
+      if (!(result.metadataReady ?? result.indexingComplete)) whole = false
       // Structural edits made while the preload runs shift screen positions;
       // install each block through the current mapping.
       const ops = state.editJournal.structuralOps.get(sheetId) ?? []
@@ -6806,6 +6817,7 @@ async function preloadEntireWorkbookInner(
         captureSheetFileState(state, sheetId, result)
       }
     }
+    if (whole) state.mergedSheets.add(sheetId)
     const finalOps = state.editJournal.structuralOps.get(sheet.id) ?? []
     state.loadedRanges.set(sheetId, {
       startRow: 0,

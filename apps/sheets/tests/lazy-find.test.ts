@@ -228,6 +228,7 @@ function state(overrides: FakeOverrides): LazyWorkbookState {
     appliedFilterSheets: new Set(),
     appliedDvSheets: new Set(),
     decorationsPendingSheets: new Set(),
+    mergedSheets: new Set(),
     hyperlinkTargets: new Map(),
     frozenStripKeys: new Map(),
     filterOrigins: new Map(),

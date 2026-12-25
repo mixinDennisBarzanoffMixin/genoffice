@@ -90,6 +90,9 @@ export interface LazyWorkbookState {
   /// so an already-loaded range must not satisfy the next load request.
   /// The first complete reply also reinstalls values before clearing this flag.
   readonly decorationsPendingSheets: Set<string>
+  /// Sheets whose every merge the grid was given: a full load read the whole
+  /// sheet after its metadata was ready. A later read has none to add.
+  readonly mergedSheets: Set<string>
   readonly metadataScanFailedSheets?: Set<string>
   onMetadataScanFailed?(sheetId: string): void
   /// Refresh the view once a progressively opened sheet has its full file state.
