@@ -8,6 +8,7 @@
 import type { WorkbookFile, WorkbookFilterState, WorkbookSaveRequest } from '../shared/desktop-api'
 import {
   carryLateJournalCells,
+  hasLateStructuralChanges,
   isSheetRemoved,
   journalSize,
   snapshotJournalCells,
@@ -433,12 +434,15 @@ export interface SaveOutcome {
  * (main enforces the overwrite policy; the request carries it). Callers pass
  * mode 'save-as' with it.
  */
+const MAX_LATE_SAVE_PASSES = 5
+
 export async function handleSave(
   ctx: SaveContext,
   mode: 'save' | 'save-as' | 'recovery',
   quiet = false,
   explicitTarget?: { path: string; overwrite: boolean },
   defaultName?: string,
+  pass = 0,
 ): Promise<SaveOutcome> {
   const state = ctx.lazyWorkbookRef.current
   // Captured at save start (the Ctrl+S moment): the post-save session swap
@@ -870,6 +874,24 @@ export async function handleSave(
       return { ok: false }
     }
     if (!splitSave) {
+      const tabs = state.editJournal.sheets.orderDirty
+        ? ctx.univerRef.current?.univerAPI.getActiveWorkbook()?.getSheets()
+        : undefined
+      const orderAfter = tabs ? tabs.map((sheet) => sheet.getSheetId()) : []
+      const orderChanged =
+        state.editJournal.sheets.orderDirty && orderAfter.join("\0") !== sheetOrder.join("\0")
+      if (
+        mode === "save" &&
+        (hasLateStructuralChanges(state.editJournal, cellsAtSave) || orderChanged)
+      ) {
+        if (pass >= MAX_LATE_SAVE_PASSES) {
+          const failed = t("appSaveFailed")
+          ctx.setMessage(failed)
+          if (!quiet) showToast(failed, "error")
+          return { ok: false, error: failed }
+        }
+        return handleSave(ctx, mode, quiet, explicitTarget, defaultName, pass + 1)
+      }
       // Cross-save undo: carry the Univer undo stack over the session swap.
       // Saves with sheet add/remove/rename ops opt out — sheets created this
       // session get their real ids assigned by the gateway, so carried
