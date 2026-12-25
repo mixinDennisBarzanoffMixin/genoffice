@@ -11,7 +11,7 @@ import {
   hasLateStructuralChanges,
   isSheetRemoved,
   journalSize,
-  settleSavedCells,
+  markSavedCells,
   snapshotJournalCells,
   type JournalCellSnapshot,
   toSaveChartEdits,
@@ -75,7 +75,7 @@ export interface SaveContext {
     opts: WorkbookOpen,
   ) => void | Promise<boolean>
   /** Takes the saved file's session under the grid as it stands, without reinstalling it. */
-  adoptSavedSession: (sessionId: string, formulaSheets: string[]) => void
+  adoptSavedSession: (file: WorkbookFile) => void
   /** pending-edit badge; the reopen resets it to 0 before late edits are carried over */
   setPendingEdits?: (count: number) => void
   /** live cell readout, for the cached values of formulas an MCP batch wrote (optional in tests) */
@@ -894,7 +894,8 @@ export async function handleSave(
         !state.file.needsSaveAs &&
         result.file.path === state.file.path
       if (cellsOnly) {
-        ctx.adoptSavedSession(result.file.sessionId, settleSavedCells(state.editJournal, cellsAtSave))
+        markSavedCells(state.editJournal, cellsAtSave)
+        ctx.adoptSavedSession(result.file)
         ctx.setPendingEdits?.(journalSize(state.editJournal))
         return done()
       }

@@ -11,7 +11,9 @@ import {
   recordSetRangeValues,
   recordSheetRename,
   recordStructuralOp,
+  journalSize,
   snapshotJournalCells,
+  toSaveEdits,
   type EditJournal,
 } from '../src/renderer/edit-journal'
 
@@ -157,8 +159,11 @@ describe('handleSave after a save that wrote only cells', () => {
     }
     await expect(handleSave(ctx, 'save')).resolves.toMatchObject({ ok: true })
     expect(openLazyWorkbook).not.toHaveBeenCalled()
-    expect(adoptSavedSession).toHaveBeenCalledWith(file.sessionId, [])
-    expect([...journal.cells.get('sheet-1')!.keys()]).toEqual(['1:0'])
+    expect(adoptSavedSession).toHaveBeenCalledWith(file)
+    // The saved cell keeps overriding the file as it was opened; only the late one is pending.
+    expect([...journal.cells.get('sheet-1')!.keys()]).toEqual(['0:0', '1:0'])
+    expect(toSaveEdits(journal).map((edit) => edit.row)).toEqual([1])
+    expect(journalSize(journal)).toBe(1)
   })
 })
 

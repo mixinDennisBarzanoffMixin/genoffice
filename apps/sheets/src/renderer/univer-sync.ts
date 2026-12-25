@@ -2245,7 +2245,7 @@ let sessionRecoveryInFlight: Promise<boolean> | null = null
 const sessionRecoveryAttempted = new WeakSet<object>()
 
 /// Moves the open workbook to another sidecar session. Reads still in flight on
-/// the old one are forgotten, so they are asked for again.
+/// the old one are forgotten: the caller asks for them again.
 function switchSession(state: LazyWorkbookState, sessionId: string): void {
   state.file = { ...state.file, sessionId }
   if (state.closure.status === 'pending') state.closure.status = 'idle'
@@ -2257,20 +2257,12 @@ function switchSession(state: LazyWorkbookState, sessionId: string): void {
   state.loadingKeys.clear()
 }
 
-/// The session of a save that left the grid as the file has it. Formulas the
-/// save wrote are read back, so later saves keep their cached values current as
-/// they do for the file's own. The workbook keeps the hash it was opened with:
-/// its unit is named after it.
-export async function adoptSession(
-  state: LazyWorkbookState,
-  sessionId: string,
-  formulaSheets: readonly string[],
-): Promise<void> {
-  switchSession(state, sessionId)
-  for (const sheetId of formulaSheets) {
-    state.recalc.formulaCells.delete(sheetId)
-    await recalcFormulaCellKeys(state, sheetId)
-  }
+/// Takes the session of a save that left the grid as the file has it. A save can
+/// add styles, so reads on the new session need its table. The workbook keeps the
+/// hash it was opened with: its unit is named after it.
+export function adoptSession(state: LazyWorkbookState, file: WorkbookFile): void {
+  switchSession(state, file.sessionId)
+  state.file = { ...state.file, styles: file.styles }
 }
 
 /// Re-opens the workbook to get a live sidecar session and adopts its id, so
