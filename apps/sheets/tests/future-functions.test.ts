@@ -16,6 +16,11 @@ describe('withFutureFunctionMarkers', () => {
     )
   })
 
+  it('leaves the two .INTL date functions bare, as other programs read them', () => {
+    const formula = 'NETWORKDAYS.INTL(A1,B1)+WORKDAY.INTL(A1,5)'
+    expect(withFutureFunctionMarkers(formula)).toBe(formula)
+  })
+
   it('marks worksheet-scope dynamic-array functions with _xlws', () => {
     expect(withFutureFunctionMarkers('SORT(FILTER(A:A,B:B>0))')).toBe(
       '_xlfn._xlws.SORT(_xlfn._xlws.FILTER(A:A,B:B>0))',
