@@ -22,6 +22,8 @@ export const recalculated = z.object({
 type Cache = { sheetName: string; cells: { row: number; column: number; value: string | number | boolean | { error: string } }[] }
 type Status = { kind: 'refreshed' | 'not_refreshed'; reason: 'complete' | 'structure' | 'inventory' | 'limit' | 'unsupported'; count: number }
 const key = (sheet: string, row: number, column: number) => JSON.stringify([sheet, row, column])
+const INDEX_POLLS = 50
+const INDEX_POLL_MS = 20
 
 /** A complete, bounded snapshot inventory; never renderer viewport/overlay values. */
 export async function refresh(
@@ -30,17 +32,36 @@ export async function refresh(
   request: WorkbookSaveRequest,
 ): Promise<{ values: Cache[]; status: Status }> {
   const partial = (reason: Status['reason']) => ({ values: [], status: { kind: 'not_refreshed' as const, reason, count: 0 } })
+  // The inventory is asked of the host, which may be a server, one sheet at a
+  // time: only the waiting for it to index is bounded, never the asking.
+  const scan = async () => {
+    const found = []
+    for (const [id, sheet] of session.sheetNames) {
+      const read = async () =>
+        workbookFormulaCellsResultSchema.parse(await access.formulas({ sessionId: request.sessionId, sheetId: id }))
+      let result = await read()
+      for (let polls = 0; !result.indexingComplete && polls < INDEX_POLLS; polls++) {
+        await new Promise(resolve => setTimeout(resolve, INDEX_POLL_MS))
+        result = await read()
+      }
+      found.push({ sheet, result })
+    }
+    return found
+  }
+  // A save that moves cells or sheets only reads the inventory to word its
+  // message, so a failed read must not stop that save.
+  const moved = request.sheetOps.length > 0 || request.structuralOps.length > 0
+  const inventory = moved
+    ? await scan().catch(error => console.warn('[sheets] could not read the formulas', error))
+    : await scan()
+  if (!inventory) return partial('structure')
+  // With no formula in the file and none written, nothing can be out of date.
+  const none = inventory.every(({ result }) => result.indexingComplete && !result.truncated && !result.unsupported && !result.cells.length)
+  if (none && !request.edits.some(cell => cell.writeValue && cell.formula)) return { values: [], status: { kind: 'refreshed', reason: 'complete', count: 0 } }
   if (request.sheetOps.length || request.structuralOps.length) return partial('structure')
   const formulas = new Map<string, { sheet: string; row: number; column: number; formula: string }>()
-  const deadline = performance.now() + 1000
-  for (const [id, sheet] of session.sheetNames) {
-    if (performance.now() >= deadline) return partial('inventory')
-    let result = workbookFormulaCellsResultSchema.parse(await access.formulas({ sessionId: request.sessionId, sheetId: id }))
-    while (!result.indexingComplete && performance.now() < deadline) {
-      await new Promise(resolve => setTimeout(resolve, 20))
-      result = workbookFormulaCellsResultSchema.parse(await access.formulas({ sessionId: request.sessionId, sheetId: id }))
-    }
-    if (performance.now() >= deadline || !result.indexingComplete || result.truncated) return partial('inventory')
+  for (const { sheet, result } of inventory) {
+    if (!result.indexingComplete || result.truncated) return partial('inventory')
     // Shared, array and data-table formulas need coverage beyond ordinary formula coordinates.
     if (result.unsupported) return partial('unsupported')
     for (const cell of result.cells) {
