@@ -169,6 +169,10 @@ export interface NotePictureAdd {
 
 export interface EditJournal {
   readonly cells: Map<string, Map<string, JournalEntry>>
+  /// Entries a save has written while the workbook stayed installed. They go on
+  /// overriding what was read from the file as it was opened, but are no longer
+  /// pending; any later edit of such a cell makes a new entry.
+  readonly saved: WeakSet<JournalEntry>
   /// Constant range fills stay declarative so whole-column AI operations do
   /// not allocate one JournalEntry (and one save object) per cell.
   readonly bulkConstantFills: Map<string, JournalBulkConstantFill[]>
@@ -313,6 +317,7 @@ interface CellRange {
 export function createEditJournal(): EditJournal {
   return {
     cells: new Map(),
+    saved: new WeakSet(),
     bulkConstantFills: new Map(),
     structuralOps: new Map(),
     chartEdits: new Map(),
@@ -2579,6 +2584,17 @@ export function carryLateJournalCells(
   return carried
 }
 
+/// Marks the cell entries a stored save has written: those recorded (or merged)
+/// since `snapshot` stay pending.
+export function markSavedCells(journal: EditJournal, snapshot: JournalCellSnapshot): void {
+  for (const [sheetId, entries] of journal.cells) {
+    const before = snapshot.cells.get(sheetId)
+    for (const [key, entry] of entries) {
+      if (before?.get(key) === entry) journal.saved.add(entry)
+    }
+  }
+}
+
 /// Counts what a save would actually write, so entries on removed sheets
 /// don't inflate the pending-edit badge.
 export function journalSize(journal: EditJournal): number {
@@ -2642,7 +2658,8 @@ export function journalSize(journal: EditJournal): number {
     if (!isSheetRemoved(journal, sheetId)) total += ops.length
   }
   for (const [sheetId, sheetEntries] of journal.cells) {
-    if (!isSheetRemoved(journal, sheetId)) total += sheetEntries.size
+    if (isSheetRemoved(journal, sheetId)) continue
+    total += [...sheetEntries.values()].filter((entry) => !journal.saved.has(entry)).length
   }
   for (const [sheetId, fills] of journal.bulkConstantFills) {
     if (!isSheetRemoved(journal, sheetId)) total += fills.length
@@ -2661,6 +2678,7 @@ export function toSaveEdits(journal: EditJournal): WorkbookCellEdit[] {
   for (const [sheetId, sheetEntries] of journal.cells) {
     if (isSheetRemoved(journal, sheetId)) continue
     for (const entry of sheetEntries.values()) {
+      if (journal.saved.has(entry)) continue
       edits.push({
         sheetId,
         row: entry.row,

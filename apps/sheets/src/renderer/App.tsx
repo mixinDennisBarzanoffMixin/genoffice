@@ -7,6 +7,7 @@ import {
   applyFormatPatchToRange,
   applyWorkbookNotes,
   cellValueBounds,
+  adoptSession,
   clearLazyState,
   columnLetter,
   disposeVisuals,
@@ -1287,12 +1288,36 @@ export function App({
     }
   }
 
+  function adoptSavedSession(file: WorkbookFile): void {
+    const state = lazyWorkbookRef.current
+    const runtime = univerRef.current
+    if (!state) return
+    const previous = state.file.sessionId
+    const loading = state.flags.preloadRunning
+    // The same document goes on, and so does its AI conversation.
+    chatContinuesRef.current = true
+    adoptSession(state, file)
+    setWorkbookFile(state.file)
+    void window.desktopApi.closeWorkbook(previous).catch(() => undefined)
+    if (!runtime) return
+    // Reads the closing session never answers are asked of the new one.
+    const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
+    if (sheet) void loadVisibleRange(runtime, lazyWorkbookRef, sheet, setMessage)
+    // A streamed workbook's recalculation starts over too; this returns where it is running or not needed.
+    void activateFormulaClosure(runtime, lazyWorkbookRef, setMessage)
+    if (!loading) return
+    void startFullLoad(runtime, lazyWorkbookRef, setMessage).finally(() => {
+      if (lazyWorkbookRef.current === state) void startFullLoad(runtime, lazyWorkbookRef, setMessage)
+    })
+  }
+
   function saveContext(): SaveContext {
     return {
       univerRef,
       lazyWorkbookRef,
       setMessage,
       openLazyWorkbook,
+      adoptSavedSession,
       setPendingEdits,
       readCells: (addresses, sheetId) => readCellsImpl(readContext(), addresses, sheetId),
       // null until the file's own part has been read: an empty array means

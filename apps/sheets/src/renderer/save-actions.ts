@@ -11,6 +11,7 @@ import {
   hasLateStructuralChanges,
   isSheetRemoved,
   journalSize,
+  markSavedCells,
   snapshotJournalCells,
   type JournalCellSnapshot,
   toSaveChartEdits,
@@ -73,6 +74,8 @@ export interface SaveContext {
     opened: WorkbookFile,
     opts: WorkbookOpen,
   ) => void | Promise<boolean>
+  /** Takes the saved file's session under the grid as it stands, without reinstalling it. */
+  adoptSavedSession: (file: WorkbookFile) => void
   /** pending-edit badge; the reopen resets it to 0 before late edits are carried over */
   setPendingEdits?: (count: number) => void
   /** live cell readout, for the cached values of formulas an MCP batch wrote (optional in tests) */
@@ -873,7 +876,29 @@ export async function handleSave(
       ctx.setMessage(t('appSaveCanceled'))
       return { ok: false }
     }
+    const done = (): SaveOutcome => {
+      const stale = result.formulaCache.kind === 'not_refreshed'
+      const message = t(stale ? 'appSavedStale' : 'appSaved')
+      ctx.setMessage(message)
+      if (!quiet || stale) showToast(message, stale ? 'error' : 'success')
+      return { ok: true, ...(result.file.path !== undefined ? { path: result.file.path } : {}) }
+    }
     if (!splitSave) {
+      // A save that wrote only cells left the grid as the file has it. Reinstalling
+      // it would drop whatever is typed meanwhile and move the cursor back.
+      const cellsOnly =
+        total === edits.length &&
+        csvContent === undefined &&
+        !restoreWriteBack &&
+        !state.file.unsavedNew &&
+        !state.file.needsSaveAs &&
+        result.file.path === state.file.path
+      if (cellsOnly) {
+        markSavedCells(state.editJournal, cellsAtSave)
+        ctx.adoptSavedSession(result.file)
+        ctx.setPendingEdits?.(journalSize(state.editJournal))
+        return done()
+      }
       const tabs = state.editJournal.sheets.orderDirty
         ? ctx.univerRef.current?.univerAPI.getActiveWorkbook()?.getSheets()
         : undefined
@@ -907,11 +932,7 @@ export async function handleSave(
       if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
         return { ok: false }
       }
-      const stale = result.formulaCache.kind === 'not_refreshed'
-      const saved = t(stale ? 'appSavedStale' : 'appSaved')
-      ctx.setMessage(saved)
-      if (!quiet || stale) showToast(saved, stale ? 'error' : 'success')
-      return { ok: true, ...(result.file.path !== undefined ? { path: result.file.path } : {}) }
+      return done()
     }
     // Two-phase saves reopen twice with structural entanglement; v1 does not
     // carry undo history across them (and clears any stale stash).
