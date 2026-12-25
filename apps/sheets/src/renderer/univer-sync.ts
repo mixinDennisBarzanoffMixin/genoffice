@@ -4469,6 +4469,9 @@ export function applyRowProperties(
           if (custom) worksheet.getSheet().getRowManager().getRowOrCreate(row.row).custom = custom
         }
       }
+      // A fully loaded grid owns its heights and hidden rows, and what was changed
+      // since a save outranks the file: a later read only repaints row styles.
+      if (state.flags.preloadComplete) continue
       if (row.height !== undefined) {
         const px = Math.round((row.height * 96) / 72)
         // Paint the stored ht first; the open-time wrap measure
@@ -4615,7 +4618,8 @@ function applyMerges(
   sheetId: string,
   merges: WorkbookRangeResult['merges'],
 ): void {
-  if (merges.length === 0) return
+  // A fully loaded grid already has the file's merges, changed as the user has since.
+  if (merges.length === 0 || state.flags.preloadComplete) return
   let applied = state.appliedMerges.get(sheetId)
   if (!applied) {
     applied = new Set()

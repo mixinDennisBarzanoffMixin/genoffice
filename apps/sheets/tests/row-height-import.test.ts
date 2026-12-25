@@ -64,6 +64,7 @@ function makeState(defaultRowHeight: number | null = null) {
     hiddenFileRows: new Map<string, Set<number>>(),
     restoredFilterSpans: new Map<string, { startRow: number; endRow: number }>(),
     outline: new Map(),
+    flags: { preloadComplete: false },
   }
 }
 
