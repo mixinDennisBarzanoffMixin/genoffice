@@ -1303,6 +1303,8 @@ export function App({
     // Reads the closing session never answers are asked of the new one.
     const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
     if (sheet) void loadVisibleRange(runtime, lazyWorkbookRef, sheet, setMessage)
+    // A streamed workbook's recalculation starts over too; this returns where it is running or not needed.
+    void activateFormulaClosure(runtime, lazyWorkbookRef, setMessage)
     if (!loading) return
     void startFullLoad(runtime, lazyWorkbookRef, setMessage).finally(() => {
       if (lazyWorkbookRef.current === state) void startFullLoad(runtime, lazyWorkbookRef, setMessage)
