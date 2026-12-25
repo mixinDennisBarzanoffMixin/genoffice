@@ -5439,6 +5439,7 @@ export function App({
       appliedFilterSheets: new Set(),
       appliedDvSheets: new Set(),
       decorationsPendingSheets: new Set(),
+      mergedSheets: new Set(),
       ...(progressive
         ? {
             deferredSparklines: new Map(),

@@ -262,6 +262,7 @@ function streamedState(options: {
     loadingKeys: new Map(),
     retryTimers: new Map(),
     decorationsPendingSheets: new Set(),
+    mergedSheets: new Set(),
     hiddenFileRows: new Map(),
     hiddenRowsCoveredThrough: new Map(),
     editJournal: {

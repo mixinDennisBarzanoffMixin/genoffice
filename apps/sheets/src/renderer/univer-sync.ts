@@ -4618,10 +4618,8 @@ function applyMerges(
   sheetId: string,
   merges: WorkbookRangeResult['merges'],
 ): void {
-  if (merges.length === 0) return
-  // A fully loaded grid already has the file's merges, changed as the user has since.
-  // A sheet still waiting for its metadata has not been given them yet.
-  if (state.flags.preloadComplete && !state.decorationsPendingSheets.has(sheetId)) return
+  // A grid that was given all of them has them, changed as the user has since.
+  if (merges.length === 0 || state.mergedSheets.has(sheetId)) return
   let applied = state.appliedMerges.get(sheetId)
   if (!applied) {
     applied = new Set()
@@ -6643,6 +6641,7 @@ async function preloadEntireWorkbookInner(
       return
     }
     if (plan === null) return
+    let whole = true
     const arrayFollowers = new Set<string>()
     for (const range of plan ?? preloadGridRanges(sheet.rowCount, sheet.columnCount)) {
       if (lazyWorkbookRef.current !== state) return
@@ -6673,6 +6672,8 @@ async function preloadEntireWorkbookInner(
         return
       }
       if (lazyWorkbookRef.current !== state) return
+      // Merges come with the metadata, which can arrive after the last rows.
+      if (!(result.metadataReady ?? result.indexingComplete)) whole = false
       // Structural edits made while the preload runs shift screen positions;
       // install each block through the current mapping.
       const ops = state.editJournal.structuralOps.get(sheetId) ?? []
@@ -6816,6 +6817,7 @@ async function preloadEntireWorkbookInner(
         captureSheetFileState(state, sheetId, result)
       }
     }
+    if (whole) state.mergedSheets.add(sheetId)
     const finalOps = state.editJournal.structuralOps.get(sheet.id) ?? []
     state.loadedRanges.set(sheetId, {
       startRow: 0,

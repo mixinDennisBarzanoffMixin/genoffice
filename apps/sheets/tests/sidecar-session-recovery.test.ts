@@ -71,6 +71,7 @@ function state(
     appliedFilterSheets: new Set(),
     appliedDvSheets: new Set(),
     decorationsPendingSheets: new Set(),
+    mergedSheets: new Set(),
     hyperlinkTargets: new Map(),
     filterOrigins: new Map(),
     showFormulaSheets: new Set(),

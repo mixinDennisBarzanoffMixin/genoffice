@@ -187,6 +187,7 @@ async function harness(tabs: Tab[]) {
     appliedFilterSheets: new Set(),
     appliedDvSheets: new Set(),
     decorationsPendingSheets: new Set(),
+    mergedSheets: new Set(),
     hyperlinkTargets: new Map(),
     outline: new Map(),
     recalc: {

@@ -895,10 +895,11 @@ export async function handleSave(
       const inPlace =
         total === edits.length + structuralOps.length &&
         structuralOps.every((op) => !COORDINATE_SHIFTING_OPS.has(op.kind)) &&
-        // A grid that still reads rows from the file would apply the saved layout
-        // again, over what was changed since.
+        // A grid that still takes rows or merges from the file would apply the saved
+        // layout again, over what was changed since.
         (structuralOps.length === 0 ||
-          (state.flags.preloadComplete && state.decorationsPendingSheets.size === 0)) &&
+          (state.flags.preloadComplete &&
+            state.file.sheets.every((sheet) => state.mergedSheets.has(sheet.id)))) &&
         csvContent === undefined &&
         !restoreWriteBack &&
         !state.file.unsavedNew &&
