@@ -2244,6 +2244,35 @@ let sessionRecoveryInFlight: Promise<boolean> | null = null
 /// in a loop would leave the user with a pile of dead sessions.
 const sessionRecoveryAttempted = new WeakSet<object>()
 
+/// Moves the open workbook to another sidecar session. Reads still in flight on
+/// the old one are forgotten, so they are asked for again.
+function switchSession(state: LazyWorkbookState, sessionId: string): void {
+  state.file = { ...state.file, sessionId }
+  if (state.closure.status === 'pending') state.closure.status = 'idle'
+  for (const [sheetId, status] of state.closure.bySheet ?? []) {
+    if (status !== 'active') state.closure.bySheet?.delete(sheetId)
+  }
+  for (const timer of state.retryTimers.values()) clearTimeout(timer)
+  state.retryTimers.clear()
+  state.loadingKeys.clear()
+}
+
+/// The session of a save that left the grid as the file has it. Formulas the
+/// save wrote are read back, so later saves keep their cached values current as
+/// they do for the file's own. The workbook keeps the hash it was opened with:
+/// its unit is named after it.
+export async function adoptSession(
+  state: LazyWorkbookState,
+  sessionId: string,
+  formulaSheets: readonly string[],
+): Promise<void> {
+  switchSession(state, sessionId)
+  for (const sheetId of formulaSheets) {
+    state.recalc.formulaCells.delete(sheetId)
+    await recalcFormulaCellKeys(state, sheetId)
+  }
+}
+
 /// Re-opens the workbook to get a live sidecar session and adopts its id, so
 /// reads resume instead of failing forever against a process that has never
 /// seen our session. Unsaved edits are untouched: they live in the edit
@@ -2271,15 +2300,8 @@ export async function recoverSidecarSession(state: LazyWorkbookState): Promise<b
     // Only a recovery that produced a session counts: a cancelled prompt or a
     // transient open failure leaves the next crash signal free to retry.
     sessionRecoveryAttempted.add(state)
-    state.file = { ...state.file, sessionId: reopened.sessionId }
-    if (state.closure.status === 'pending') state.closure.status = 'idle'
-    for (const [sheetId, status] of state.closure.bySheet ?? []) {
-      if (status !== 'active') state.closure.bySheet?.delete(sheetId)
-    }
-    for (const timer of state.retryTimers.values()) clearTimeout(timer)
-    state.retryTimers.clear()
+    switchSession(state, reopened.sessionId)
     state.loadedRanges.clear()
-    state.loadingKeys.clear()
     state.frozenStripKeys.clear()
     state.frozenRowStripKeys.clear()
     return true

@@ -57,6 +57,7 @@ function csvCtx(opts: { preloadComplete: boolean }): { ctx: SaveContext; message
       } as never,
       setMessage: (message: string) => messages.push(message),
       openLazyWorkbook: () => {},
+      adoptSavedSession: () => {},
     },
   }
 }

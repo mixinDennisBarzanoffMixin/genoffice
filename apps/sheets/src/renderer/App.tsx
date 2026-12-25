@@ -7,6 +7,7 @@ import {
   applyFormatPatchToRange,
   applyWorkbookNotes,
   cellValueBounds,
+  adoptSession,
   clearLazyState,
   columnLetter,
   disposeVisuals,
@@ -1287,12 +1288,26 @@ export function App({
     }
   }
 
+  function adoptSavedSession(sessionId: string, formulaSheets: string[]): void {
+    const state = lazyWorkbookRef.current
+    if (!state) return
+    const previous = state.file.sessionId
+    // The same document goes on, and so does its AI conversation.
+    chatContinuesRef.current = true
+    void adoptSession(state, sessionId, formulaSheets).catch((error: unknown) =>
+      setMessage(error instanceof Error ? error.message : String(error)),
+    )
+    setWorkbookFile(state.file)
+    void window.desktopApi.closeWorkbook(previous).catch(() => undefined)
+  }
+
   function saveContext(): SaveContext {
     return {
       univerRef,
       lazyWorkbookRef,
       setMessage,
       openLazyWorkbook,
+      adoptSavedSession,
       setPendingEdits,
       readCells: (addresses, sheetId) => readCellsImpl(readContext(), addresses, sheetId),
       // null until the file's own part has been read: an empty array means

@@ -67,6 +67,7 @@ function ctx(redactionStates: readonly SheetRedactionState[] | null, dirty = tru
     } as never,
     setMessage: () => {},
     openLazyWorkbook: () => {},
+    adoptSavedSession: () => {},
     stashViewRestore: () => {},
     redactionStates: () => redactionStates,
   }

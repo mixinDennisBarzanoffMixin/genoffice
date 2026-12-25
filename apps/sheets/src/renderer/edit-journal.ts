@@ -2579,6 +2579,21 @@ export function carryLateJournalCells(
   return carried
 }
 
+/// Drops the cell entries a stored save has written, keeping what was recorded
+/// (or merged) since `snapshot`, and gives the sheets whose written entries
+/// held formulas.
+export function settleSavedCells(journal: EditJournal, snapshot: JournalCellSnapshot): string[] {
+  const formulas: string[] = []
+  for (const [sheetId, entries] of journal.cells) {
+    const before = snapshot.cells.get(sheetId)
+    const saved = [...entries].filter(([key, entry]) => before?.get(key) === entry)
+    for (const [key] of saved) entries.delete(key)
+    if (saved.some(([, entry]) => entry.formula !== undefined)) formulas.push(sheetId)
+    if (entries.size === 0) journal.cells.delete(sheetId)
+  }
+  return formulas
+}
+
 /// Counts what a save would actually write, so entries on removed sheets
 /// don't inflate the pending-edit badge.
 export function journalSize(journal: EditJournal): number {

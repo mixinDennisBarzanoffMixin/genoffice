@@ -48,6 +48,7 @@ function ctxWith(): { ctx: SaveContext; openLazyWorkbook: ReturnType<typeof vi.f
       } as never,
       setMessage: () => {},
       openLazyWorkbook,
+      adoptSavedSession: () => {},
     },
   }
 }

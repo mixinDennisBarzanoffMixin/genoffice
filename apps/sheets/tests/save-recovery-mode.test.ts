@@ -65,6 +65,7 @@ function ctxWith(opts: { dirty: boolean; needsSaveAs?: boolean; restoredFromReco
       } as never,
       setMessage: (m: string) => messages.push(m),
       openLazyWorkbook: () => {},
+      adoptSavedSession: () => {},
     },
   }
 }
