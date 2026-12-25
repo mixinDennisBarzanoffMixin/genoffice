@@ -51,6 +51,10 @@ export class XlsxSidecarClient {
     return {
       formulas: (input: Parameters<XlsxSidecarClient['readFormulaCells']>[0]) => this.readFormulaCells(input),
       recalc: (input: Parameters<XlsxSidecarClient['recalcCells']>[0]) => this.recalcCells(input),
+      archiveManifest: (path: string) => this.archiveManifest(path),
+      readEntries: (input: Parameters<XlsxSidecarClient['readEntries']>[0]) => this.readEntries(input),
+      scanEntries: (input: Parameters<XlsxSidecarClient['scanEntries']>[0]) => this.scanEntries(input),
+      saveArchive: (input: Parameters<XlsxSidecarClient['saveArchive']>[0]) => this.saveArchive(input),
     }
   }
 

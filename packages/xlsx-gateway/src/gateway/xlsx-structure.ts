@@ -357,13 +357,37 @@ function toRef(range: CellArea): string {
   )
 }
 
-function applyMergeOp(xml: string, op: Extract<StructuralOp, { range: CellArea }>): string {
-  const ref = toRef(op.range)
-  if (op.kind === 'unmerge-cells') {
-    const without = xml.replace(new RegExp(`<mergeCell\\b[^>]*\\bref="${ref}"[^>]*/>`), '')
-    return refreshMergeCount(without)
+function expandDimension(xml: string, row: number, col: number): string {
+  const tag = /<dimension\b[^>]*\bref="([^"]+)"[^>]*\/?>(?:\s*<\/dimension\s*>)?/.exec(xml)
+  if (tag && tag[1]) {
+    let maxRow = row
+    let maxCol = col
+    const parts = tag[1].replace(/\$/g, '').split(':')
+    for (const part of parts) {
+      const cell = /^([A-Z]{1,3})([1-9][0-9]*)$/.exec(part)
+      if (!cell || !cell[1] || !cell[2]) continue
+      maxRow = Math.max(maxRow, Number(cell[2]))
+      maxCol = Math.max(maxCol, lettersToColumn(cell[1]))
+    }
+    const start = parts[0] ? parts[0] : 'A1'
+    const end = `${columnToLetters(maxCol)}${maxRow}`
+    const ref = end === start ? start : `${start}:${end}`
+    if (ref === tag[1]) return xml
+    return xml.slice(0, tag.index) + `<dimension ref="${ref}"/>` + xml.slice(tag.index + tag[0].length)
   }
-  const element = `<mergeCell ref="${ref}"/>`
+  let maxRow = row
+  let maxCol = col
+  for (const match of xml.matchAll(/<c\b[^>]*\br="([A-Z]{1,3})([1-9][0-9]*)"/g)) {
+    if (!match[1] || !match[2]) continue
+    maxRow = Math.max(maxRow, Number(match[2]))
+    maxCol = Math.max(maxCol, lettersToColumn(match[1]))
+  }
+  const end = `${columnToLetters(maxCol)}${maxRow}`
+  const ref = end === 'A1' ? 'A1' : `A1:${end}`
+  return xml.replace(/(<worksheet\b[^>]*>)/, `$1<dimension ref="${ref}"/>`)
+}
+
+function insertMerge(xml: string, element: string): string {
   if (xml.includes('</mergeCells>')) {
     return refreshMergeCount(xml.replace('</mergeCells>', () => `${element}</mergeCells>`))
   }
@@ -383,6 +407,16 @@ function applyMergeOp(xml: string, op: Extract<StructuralOp, { range: CellArea }
     return xml.replace(emptySheetData, (match) => `${match}${section}`)
   }
   throw new StructuralShiftError('Worksheet has no sheetData element.')
+}
+
+function applyMergeOp(xml: string, op: Extract<StructuralOp, { range: CellArea }>): string {
+  const ref = toRef(op.range)
+  if (op.kind === 'unmerge-cells') {
+    const without = xml.replace(new RegExp(`<mergeCell\\b[^>]*\\bref="${ref}"[^>]*/>`), '')
+    return refreshMergeCount(without)
+  }
+  const merged = insertMerge(xml, `<mergeCell ref="${ref}"/>`)
+  return expandDimension(merged, op.range.endRow + 1, op.range.endColumn)
 }
 
 function formatSize(size: number): string {

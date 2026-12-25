@@ -123,6 +123,14 @@ describe('ribbon No Fill', () => {
     ])
   })
 
+  it('journals the column-default bold when a full column is toggled', () => {
+    const { ctx, editJournal } = makeHarness(WHOLE_COLUMN)
+    handleRibbonCommand(ctx, 'bold')
+    expect(editJournal.structuralOps.get('sheet-1')).toEqual([
+      { kind: 'set-col-style', start: 2, end: 2, style: { bold: true } },
+    ])
+  })
+
   it('leaves the column default alone for a partial selection', () => {
     const { ctx, editJournal, pending } = makeHarness(SOME_CELLS)
     handleRibbonCommand(ctx, 'fill:none')

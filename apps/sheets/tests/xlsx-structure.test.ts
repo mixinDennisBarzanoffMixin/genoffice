@@ -183,6 +183,17 @@ describe('merge operations', () => {
       SHEET,
     )
     expect(xml).toContain('</sheetData><mergeCells count="1"><mergeCell ref="A1:A2"/></mergeCells>')
+    expect(xml).toContain('<dimension ref="A1:A2"/>')
+  })
+
+  it('expands dimension when merging empty cells past the used columns', () => {
+    const xml = applyStructuralOps(
+      '<worksheet><dimension ref="A1:B3"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>',
+      [{ kind: 'merge-cells', range: { startRow: 4, endRow: 5, startColumn: 4, endColumn: 5 } }],
+      SHEET,
+    )
+    expect(xml).toContain('<dimension ref="A1:F6"/>')
+    expect(xml).toContain('<mergeCell ref="E5:F6"/>')
   })
 
   it('unmerges by removing the exact range and drops an emptied section', async () => {

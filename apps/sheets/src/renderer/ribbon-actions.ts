@@ -1539,7 +1539,7 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
   try {
     const style = selectionStyle(range)
     switch (name) {
-      case 'bold':
+      case 'bold': {
         // An explicit :on/:off argument sets absolutely (Format Cells
         // dialog); no argument keeps ribbon toggle behavior. In the cell
         // editor the toggle works on the selected characters only — the
@@ -1549,16 +1549,12 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
           void runtime.univerAPI.executeCommand(SetInlineFormatBoldCommand.id)
           break
         }
-        range.setFontWeight(
-          argument
-            ? argument === 'on'
-              ? 'bold'
-              : null
-            : style.bl === BooleanNumber.TRUE
-              ? null
-              : 'bold',
-        )
+        const undoTopBefore = topUndoElement(runtime)
+        const bold = argument ? argument === 'on' : style.bl !== BooleanNumber.TRUE
+        range.setFontWeight(bold ? 'bold' : null)
+        recordFullHeightColumnStyle({ bold }, undoTopBefore)
         break
+      }
       case 'italic':
         if (!argument && cellEditorHoldsText(runtime)) {
           void runtime.univerAPI.executeCommand(SetInlineFormatItalicCommand.id)

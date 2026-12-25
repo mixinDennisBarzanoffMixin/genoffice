@@ -3373,6 +3373,9 @@ function expandWorksheetDimensionToCells(worksheetXml: string): string {
   for (const match of worksheetXml.matchAll(/<c\b[^>]*\br="([A-Z]{1,3}[1-9][0-9]*)"/g)) {
     if (match[1]) include(match[1])
   }
+  for (const match of worksheetXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g)) {
+    if (match[1]) for (const reference of match[1].split(':')) include(reference)
+  }
 
   const last = toA1Address(maximumRow - 1, maximumColumn)
   const reference = last === 'A1' ? 'A1' : `A1:${last}`
