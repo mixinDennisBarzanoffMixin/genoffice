@@ -406,6 +406,7 @@ import { installCfDisplayKeyCompare } from './cf-duplicate-key'
 import { installCfFormulaFold } from './cf-formula-fold'
 import { installSheetRenameFix } from './sheet-rename-fix'
 import { installArrowCollapse } from './arrow-collapse-fix'
+import { installMergeSelection } from './merge-selection'
 import {
   effectiveSheetProtection,
   fileSheetProtection,
@@ -2638,6 +2639,8 @@ export function App({
     // Arrows on a multi-cell selection collapse to the active cell first,
     // then move one step (Excel), instead of stepping past the range edge.
     const arrowCollapseDisposable = installArrowCollapse(runtime)
+    // A typed reference into a merged cell selects the whole merge.
+    const mergeSelectionDisposable = installMergeSelection(runtime)
     const sheetProtectionDisposable = installSheetProtectionGuard(runtime, {
       getState: () => lazyWorkbookRef.current,
       notifyPreview: notifyPreviewWait,
@@ -4183,6 +4186,7 @@ export function App({
       sheetRenameFixDisposable.dispose()
       selectionWrapGuardDisposable.dispose()
       arrowCollapseDisposable.dispose()
+      mergeSelectionDisposable.dispose()
       sheetProtectionDisposable.dispose()
       previewPermissionSub.unsubscribe()
       const currentWorkbook = runtime.univerAPI.getActiveWorkbook()

@@ -43,7 +43,6 @@ const XLFN_FUNCTIONS = new Set([
   'MODE.MULT',
   'MODE.SNGL',
   'NEGBINOM.DIST',
-  'NETWORKDAYS.INTL',
   'NORM.DIST',
   'NORM.INV',
   'NORM.S.DIST',
@@ -68,7 +67,6 @@ const XLFN_FUNCTIONS = new Set([
   'VAR.P',
   'VAR.S',
   'WEIBULL.DIST',
-  'WORKDAY.INTL',
   'Z.TEST',
   // Excel 2013
   'ACOT',
