@@ -32,18 +32,29 @@ export async function refresh(
   request: WorkbookSaveRequest,
 ): Promise<{ values: Cache[]; status: Status }> {
   const partial = (reason: Status['reason']) => ({ values: [], status: { kind: 'not_refreshed' as const, reason, count: 0 } })
-  // The inventory is asked of the host, which may be a server: every sheet at
-  // once, and only the waiting for it to index is bounded, never the asking.
-  const inventory = await Promise.all([...session.sheetNames].map(async ([id, sheet]) => {
-    const read = async () =>
-      workbookFormulaCellsResultSchema.parse(await access.formulas({ sessionId: request.sessionId, sheetId: id }))
-    let result = await read()
-    for (let polls = 0; !result.indexingComplete && polls < INDEX_POLLS; polls++) {
-      await new Promise(resolve => setTimeout(resolve, INDEX_POLL_MS))
-      result = await read()
+  // The inventory is asked of the host, which may be a server, one sheet at a
+  // time: only the waiting for it to index is bounded, never the asking.
+  const scan = async () => {
+    const found = []
+    for (const [id, sheet] of session.sheetNames) {
+      const read = async () =>
+        workbookFormulaCellsResultSchema.parse(await access.formulas({ sessionId: request.sessionId, sheetId: id }))
+      let result = await read()
+      for (let polls = 0; !result.indexingComplete && polls < INDEX_POLLS; polls++) {
+        await new Promise(resolve => setTimeout(resolve, INDEX_POLL_MS))
+        result = await read()
+      }
+      found.push({ sheet, result })
     }
-    return { sheet, result }
-  }))
+    return found
+  }
+  // A save that moves cells or sheets only reads the inventory to word its
+  // message, so a failed read must not stop that save.
+  const moved = request.sheetOps.length > 0 || request.structuralOps.length > 0
+  const inventory = moved
+    ? await scan().catch(error => console.warn('[sheets] could not read the formulas', error))
+    : await scan()
+  if (!inventory) return partial('structure')
   // With no formula in the file and none written, nothing can be out of date.
   const none = inventory.every(({ result }) => result.indexingComplete && !result.truncated && !result.unsupported && !result.cells.length)
   if (none && !request.edits.some(cell => cell.writeValue && cell.formula)) return { values: [], status: { kind: 'refreshed', reason: 'complete', count: 0 } }

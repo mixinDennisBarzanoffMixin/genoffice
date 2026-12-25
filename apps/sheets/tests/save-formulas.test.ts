@@ -81,3 +81,10 @@ test('a workbook without formulas has nothing to refresh, whatever else the save
   const result = await refresh({ formulas: async () => ({ ...inventory, cells: [] }), recalc: async () => { throw new Error('must not run') } }, session, cfg)
   expect(result.status).toEqual({ kind: 'refreshed', reason: 'complete', count: 0 })
 })
+test('an unreadable inventory does not stop a save that moves sheets', async () => {
+  const access = { formulas: async () => { throw new Error('parse') }, recalc: async () => { throw new Error('must not run') } }
+  const cfg = request()
+  await expect(refresh(access, session, cfg)).rejects.toThrow('parse')
+  cfg.sheetOps.push({ kind: 'add-sheet', sheetId: 'sheet-2', name: 'Sheet2' })
+  expect((await refresh(access, session, cfg)).status.reason).toBe('structure')
+})
