@@ -1131,6 +1131,16 @@ export function ExcelShell({
           <footer className="status-bar" onContextMenu={openStatsMenu}>
             <div className="status-left">
               <span className="status-mode">{t(CELL_MODE_LABEL[cellMode])}</span>
+              {readonly && (
+                <button
+                  type="button"
+                  className="status-flag"
+                  data-tip={t('appQueriesConnectionsTitle')}
+                  onClick={() => setShowQueries(true)}
+                >
+                  {t('appQueriesConnections')}
+                </button>
+              )}
               {/* Formula view is per sheet and survives a save, so a sheet can
                   open showing formulas instead of values. Say so in the status
                   bar: the one-off toast that announced the switch is gone by
