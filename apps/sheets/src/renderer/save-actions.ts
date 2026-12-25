@@ -62,7 +62,6 @@ import {
   collectFilterStates,
   collectNoteStates,
   modelCellValue,
-  noteSavedMerges,
   recalcResultKeepsCache,
 } from './univer-sync'
 import type { LazyWorkbookState, PinnedClosureCell, UniverRuntime } from './univer-state'
@@ -896,6 +895,9 @@ export async function handleSave(
       const inPlace =
         total === edits.length + structuralOps.length &&
         structuralOps.every((op) => !COORDINATE_SHIFTING_OPS.has(op.kind)) &&
+        // A grid that still reads rows from the file would apply the saved layout
+        // again, over what was changed since.
+        (structuralOps.length === 0 || state.flags.preloadComplete) &&
         csvContent === undefined &&
         !restoreWriteBack &&
         !state.file.unsavedNew &&
@@ -908,7 +910,6 @@ export async function handleSave(
         if (structuralOps.some((op) => op.kind === 'set-col-style')) {
           dropClosureUndo(ctx.univerRef.current)
         }
-        noteSavedMerges(state, structuralOps)
         ctx.adoptSavedSession(result.file)
         ctx.setPendingEdits?.(journalSize(state.editJournal))
         return done()

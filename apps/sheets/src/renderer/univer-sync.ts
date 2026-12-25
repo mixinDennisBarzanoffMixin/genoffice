@@ -108,7 +108,6 @@ import {
   recordHyperlinkEdit,
   recordSetRangeValues,
   toRecalcUserInput,
-  toSaveStructuralOps,
   type CellImageAdd,
   type EditJournal,
   type VisualEditEntry,
@@ -4610,24 +4609,6 @@ export function sheetOutline(state: LazyWorkbookState, sheetId: string): SheetOu
   return outline
 }
 
-function mergeKey(merge: WorkbookRangeResult['merges'][number]): string {
-  return `${merge.startRow}:${merge.startColumn}:${merge.endRow}:${merge.endColumn}`
-}
-
-/// A merge the user made and saved is already on the grid. Marked as applied, a
-/// later read of its rows does not merge it again over what was done since.
-export function noteSavedMerges(
-  state: LazyWorkbookState,
-  ops: ReturnType<typeof toSaveStructuralOps>,
-): void {
-  for (const op of ops) {
-    if (op.kind !== 'merge-cells') continue
-    const applied = state.appliedMerges.get(op.sheetId)
-    if (applied) applied.add(mergeKey(op.range))
-    else state.appliedMerges.set(op.sheetId, new Set([mergeKey(op.range)]))
-  }
-}
-
 function applyMerges(
   worksheet: UniverWorksheet,
   state: LazyWorkbookState,
@@ -4653,7 +4634,7 @@ function applyMerges(
   let appliedAny = false
   try {
     for (const merge of merges) {
-      const key = mergeKey(merge)
+      const key = `${merge.startRow}:${merge.startColumn}:${merge.endRow}:${merge.endColumn}`
       if (applied.has(key)) continue
       applied.add(key)
       try {

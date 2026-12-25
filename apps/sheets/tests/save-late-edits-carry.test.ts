@@ -40,7 +40,6 @@ function stateWith(journal: EditJournal, sessionId: string) {
       overlay: new Map(),
     },
     flags: { preloadComplete: true },
-    appliedMerges: new Map(),
     file: { sessionId, needsSaveAs: false, restoredFromRecovery: false },
   }
 }
