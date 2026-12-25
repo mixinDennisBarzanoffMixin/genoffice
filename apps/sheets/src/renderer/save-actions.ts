@@ -897,7 +897,8 @@ export async function handleSave(
         structuralOps.every((op) => !COORDINATE_SHIFTING_OPS.has(op.kind)) &&
         // A grid that still reads rows from the file would apply the saved layout
         // again, over what was changed since.
-        (structuralOps.length === 0 || state.flags.preloadComplete) &&
+        (structuralOps.length === 0 ||
+          (state.flags.preloadComplete && state.decorationsPendingSheets.size === 0)) &&
         csvContent === undefined &&
         !restoreWriteBack &&
         !state.file.unsavedNew &&

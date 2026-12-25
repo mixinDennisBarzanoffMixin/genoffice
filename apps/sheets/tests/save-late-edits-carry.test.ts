@@ -40,6 +40,7 @@ function stateWith(journal: EditJournal, sessionId: string) {
       overlay: new Map(),
     },
     flags: { preloadComplete: true },
+    decorationsPendingSheets: new Set<string>(),
     file: { sessionId, needsSaveAs: false, restoredFromRecovery: false },
   }
 }

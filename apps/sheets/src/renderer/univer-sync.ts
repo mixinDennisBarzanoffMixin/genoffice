@@ -4618,8 +4618,10 @@ function applyMerges(
   sheetId: string,
   merges: WorkbookRangeResult['merges'],
 ): void {
+  if (merges.length === 0) return
   // A fully loaded grid already has the file's merges, changed as the user has since.
-  if (merges.length === 0 || state.flags.preloadComplete) return
+  // A sheet still waiting for its metadata has not been given them yet.
+  if (state.flags.preloadComplete && !state.decorationsPendingSheets.has(sheetId)) return
   let applied = state.appliedMerges.get(sheetId)
   if (!applied) {
     applied = new Set()
