@@ -75,3 +75,9 @@ test('the existing 128-rectangle cap remains an explicit partial outcome', async
   const result = await refresh({ formulas: async () => ({ ...inventory, cells }), recalc: async () => { throw new Error('must not run') } }, session, request())
   expect(result.status.reason).toBe('limit')
 })
+test('a workbook without formulas has nothing to refresh, whatever else the save changes', async () => {
+  const cfg = request()
+  cfg.sheetOps.push({ kind: 'add-sheet', sheetId: 'sheet-2', name: 'Sheet2' })
+  const result = await refresh({ formulas: async () => ({ ...inventory, cells: [] }), recalc: async () => { throw new Error('must not run') } }, session, cfg)
+  expect(result.status).toEqual({ kind: 'refreshed', reason: 'complete', count: 0 })
+})
