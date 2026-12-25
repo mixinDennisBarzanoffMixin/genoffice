@@ -965,6 +965,7 @@ dependencies = [
  "calamine",
  "cfb",
  "ironcalc",
+ "libc",
  "memchr",
  "quick-xml",
  "roxmltree",

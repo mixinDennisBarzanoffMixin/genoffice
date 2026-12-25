@@ -111,6 +111,17 @@ fn main() {
         {
             break;
         }
+        release_heap();
+    }
+}
+
+/// glibc keeps what a reply was built from: an 80,000-cell read left some 60 MiB resident for as long as the workbook
+/// stayed open. Each open workbook has its own process, so the server's memory limit pays for all of them.
+fn release_heap() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim only hands free pages back to the kernel; it takes no pointer and is thread safe.
+    unsafe {
+        libc::malloc_trim(0);
     }
 }
 
