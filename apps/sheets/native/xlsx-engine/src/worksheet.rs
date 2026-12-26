@@ -1170,6 +1170,14 @@ fn index_worksheet_xml<R: std::io::BufRead>(
             truncate_utf16_units(value, 500);
         }
     }
+    // The rule dialogs show these as typed; the save puts the markers back.
+    for formula in data_validations
+        .iter_mut()
+        .flat_map(|rule| &mut rule.formulas)
+        .chain(conditional_rules.iter_mut().flat_map(|rule| &mut rule.formulas))
+    {
+        *formula = strip_future_function_markers(formula);
+    }
     let decorations = SheetDecorations {
         merges,
         hyperlinks,
@@ -1711,6 +1719,16 @@ pub(crate) fn strip_future_function_markers(formula: &str) -> String {
             let after = formula[end..].trim_start();
             if valid_name && after.starts_with('(') {
                 out.push_str(&formula[copied_from..start]);
+                // `A1#` is stored as ANCHORARRAY(A1) and typed as `A1#`.
+                if token[marker_len..].eq_ignore_ascii_case("ANCHORARRAY") {
+                    if let Some((anchor, after)) = spill_anchor(formula, end) {
+                        out.push_str(anchor);
+                        out.push('#');
+                        copied_from = after;
+                        index = after;
+                        continue;
+                    }
+                }
                 out.push_str(&token[marker_len..]);
                 copied_from = end;
                 index = end;
@@ -1726,6 +1744,33 @@ pub(crate) fn strip_future_function_markers(formula: &str) -> String {
     }
     out.push_str(&formula[copied_from..]);
     out
+}
+
+/// The one reference or name, with its sheet, in the brackets opening at `from`,
+/// and where they close. None for anything else, such as `INDIRECT("A1")`.
+fn spill_anchor(formula: &str, from: usize) -> Option<(&str, usize)> {
+    let inner = formula[from..].trim_start().strip_prefix('(')?.trim_start();
+    let at = formula.len() - inner.len();
+    let mut end = at;
+    if inner.starts_with('\'') {
+        let mut quoted = inner.char_indices().skip(1).peekable();
+        while let Some((offset, character)) = quoted.next() {
+            // a doubled quote is one quote of the sheet's name
+            if character == '\'' && quoted.next_if(|(_, next)| *next == '\'').is_none() {
+                end = at + offset + 1;
+                break;
+            }
+        }
+    } else {
+        end = formula_name_end(formula, at);
+    }
+    if formula[end..].starts_with('!') {
+        end = formula_name_end(formula, end + 1);
+    }
+    let close = formula[end..].trim_start().strip_prefix(')')?;
+    // a name LET binds (`_xlpm.x`) keeps the call, so its marker is read back
+    let anchor = &formula[at..end];
+    (!anchor.is_empty() && !anchor.starts_with("_xl")).then_some((anchor, formula.len() - close.len()))
 }
 
 fn formula_name_end(formula: &str, start: usize) -> usize {

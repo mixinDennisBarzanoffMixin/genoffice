@@ -100,7 +100,7 @@ test('what the editor holds is stored without asking the server, shared and arra
 test('a formula neither engine can calculate is reported, and the others are still stored', async () => {
   const cfg = request()
   cfg.formulaValues.push({ sheetId: 'sheet', row: 0, column: 1, value: 10 })
-  const two = { ...inventory, cells: [...inventory.cells, { row: 1, column: 1, formula: '=NOSUCH()', value: 3 }] }
+  const two = { ...inventory, cells: [...inventory.cells, { row: 1, column: 1, formula: '=NOSUCH(A1)', value: 3 }] }
   const result = await refresh({ formulas: async () => two, recalc: async args => {
     expect(args.reads).toHaveLength(1)
     return { cells: [{ ...cell, row: 1, formatted: '#NAME?', isError: true, value: { kind: 'error', value: '#NAME?' } }], cached: false }
@@ -120,4 +120,17 @@ test('a result the editor calculated from a kept one is asked of the server with
   } }, session, cfg)
   expect(result.values[0]?.cells).toEqual([{ row: 0, column: 1, value: 20 }, { row: 0, column: 2, value: 21 }])
   expect(result.status.kind).toBe('refreshed')
+})
+test('a spill the file keeps is reported only when the save wrote something it reads', async () => {
+  const spill = (formula: string) => ({ ...inventory, unsupported: true, cells: [{ row: 0, column: 2, formula, arrayRef: 'C1:C3', value: 1 }] })
+  const run = async (formula: string, row: number, column: number) => {
+    const cfg = request()
+    cfg.edits = [{ sheetId: 'sheet', row, column, writeValue: true, value: 9 }]
+    return (await refresh({ formulas: async () => spill(formula), recalc: unused }, session, cfg)).status.kind
+  }
+  expect(await run('=SEQUENCE(3)', 5, 5)).toBe('refreshed')
+  // typed into the spill itself, and into the cell the spill takes its size from
+  expect(await run('=SEQUENCE(3)', 1, 2)).toBe('not_refreshed')
+  expect(await run('=SEQUENCE(B1)', 0, 1)).toBe('not_refreshed')
+  expect(await run('=SEQUENCE(B1)', 1, 1)).toBe('refreshed')
 })

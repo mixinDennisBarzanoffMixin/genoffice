@@ -1,5 +1,6 @@
 import { input } from '../shared/recalc-input'
 import { containsUnresolvedNames, parseFormulaReferences, unquote } from '../shared/formula-references'
+import { SharedFormulaLookup, indexedFormulas } from '../shared/shared-formula-index'
 export { input } from '../shared/recalc-input'
 import { z } from 'zod'
 import { workbookFormulaCellsResultSchema, type WorkbookSaveRequest } from '../shared/desktop-api'
@@ -29,7 +30,20 @@ const INDEX_POLL_MS = 20
 
 // The existing canonical command permits 128 read rectangles; no cap expansion.
 const READS = 128
-type Formula = { sheet: string; row: number; column: number; formula: string }
+type Cell = { sheet: string; row: number; column: number }
+/** `spill` is the area the file says the formula fills. */
+type Formula = Cell & { formula: string; spill?: string | undefined }
+type Reference = ReturnType<typeof parseFormulaReferences>[number]
+
+// names and computed addresses may point anywhere
+const anywhere = (formula: string) => containsUnresolvedNames(formula) || /(?:INDIRECT|OFFSET)\s*\(/i.test(formula)
+
+/** Whether a reference written in a formula on `sheet` takes in `cell`. */
+function covers(sheet: string, { qualifier, token }: Reference, cell: Cell) {
+  return (qualifier === undefined ? sheet : unquote(qualifier)).toLowerCase() === cell.sheet.toLowerCase() &&
+    (token.startRow === null || token.endRow === null || (cell.row >= token.startRow && cell.row <= token.endRow)) &&
+    (token.startColumn === null || token.endColumn === null || (cell.column >= token.startColumn && cell.column <= token.endColumn))
+}
 
 /**
  * The formulas to ask the server about: those the editor sent no value for, and
@@ -38,26 +52,52 @@ type Formula = { sheet: string; row: number; column: number; formula: string }
  */
 function unsettled(formulas: ReadonlyMap<string, Formula>, held: ReadonlyMap<string, unknown>) {
   const asked = new Map([...formulas].filter(([id]) => !held.has(id)))
-  // names and computed addresses may point anywhere
   const rest = new Map([...formulas].filter(([id]) => held.has(id)).map(([id, cell]) => [id, {
     cell,
-    anywhere: containsUnresolvedNames(cell.formula) || /(?:INDIRECT|OFFSET)\s*\(/i.test(cell.formula),
+    loose: anywhere(cell.formula),
     references: parseFormulaReferences(cell.formula),
   }]))
   // a Map is walked in the order of insertion, so the cells added here are walked too
   for (const source of asked.values()) {
     if (asked.size > READS) break
-    for (const [id, { cell, anywhere, references }] of rest) {
-      const reads = anywhere || references.some(({ qualifier, token }) =>
-        (qualifier === undefined ? cell.sheet : unquote(qualifier)).toLowerCase() === source.sheet.toLowerCase() &&
-        (token.startRow === null || token.endRow === null || (source.row >= token.startRow && source.row <= token.endRow)) &&
-        (token.startColumn === null || token.endColumn === null || (source.column >= token.startColumn && source.column <= token.endColumn)))
-      if (!reads) continue
+    for (const [id, { cell, loose, references }] of rest) {
+      if (!loose && !references.some(reference => covers(cell.sheet, reference, source))) continue
       rest.delete(id)
       asked.set(id, cell)
     }
   }
   return asked
+}
+
+/** The formulas in `all` that a reference takes in; one cell is looked up, so a long chain of formulas stays linear. */
+function within(all: ReadonlyMap<string, Formula>, place: (cell: Cell) => string, sheet: string, reference: Reference) {
+  const { startRow: row, endRow, startColumn: column, endColumn } = reference.token
+  if (row === null || column === null || row !== endRow || column !== endColumn)
+    return [...all.values()].filter(cell => covers(sheet, reference, cell))
+  const found = all.get(place({ sheet: reference.qualifier === undefined ? sheet : unquote(reference.qualifier), row, column }))
+  return found ? [found] : []
+}
+
+/**
+ * Whether the file's result of one of `failed` may be out of date: it, or a
+ * formula it reads, was written or reads a written cell. A spilled formula also
+ * reads its own area, where a written cell turns its result into #SPILL!.
+ */
+function outdated(formulas: Iterable<Formula>, written: readonly Cell[], failed: readonly Formula[]) {
+  if (!written.length) return false
+  const place = (cell: Cell) => key(cell.sheet.toLowerCase(), cell.row, cell.column)
+  const all = new Map([...formulas].map(cell => [place(cell), cell]))
+  const changed = new Set(written.map(place))
+  // a Map is walked in the order of insertion, so the cells added here are walked too
+  const read = new Map(failed.map(cell => [place(cell), cell]))
+  for (const [id, cell] of read) {
+    if (changed.has(id) || anywhere(cell.formula)) return true
+    for (const reference of [cell.formula, cell.spill === undefined ? '' : cell.spill].flatMap(parseFormulaReferences)) {
+      if (written.some(source => covers(cell.sheet, reference, source))) return true
+      for (const next of within(all, place, cell.sheet, reference)) read.set(place(next), next)
+    }
+  }
+  return false
 }
 
 /**
@@ -125,7 +165,7 @@ export async function refresh(
     if (!result.indexingComplete || result.truncated) return save('inventory')
     for (const cell of result.cells) {
       if (cell.formula === undefined) throw new Error('Formula inventory omitted formula')
-      formulas.set(key(sheet, cell.row, cell.column), { sheet, row: cell.row, column: cell.column, formula: cell.formula })
+      formulas.set(key(sheet, cell.row, cell.column), { sheet, row: cell.row, column: cell.column, formula: cell.formula, spill: cell.arrayRef })
     }
   }
   const edits: { sheet: string; row: number; column: number; input: string }[] = []
@@ -147,10 +187,22 @@ export async function refresh(
   }
   const missing = unsettled(formulas, held)
   if (!missing.size) return save('complete')
+  // too large a fill is not listed cell by cell, so nothing is known to be untouched
   if (size > 10_000) return save('limit', missing.size)
+  // these can change results without writing a cell that a formula names
+  const reshaped = request.definedNamesState !== null || request.externalLinkOps !== null || [
+    request.filterStates, request.tableAdditions, request.tableEdits, request.pivotAdditions, request.pivotRefreshUpdates,
+  ].some(changes => changes !== undefined && changes.length > 0)
+  // What was not calculated keeps the file's result, which only a change it reads makes wrong.
+  const settle = (reason: Status['reason'], failed: Formula[], found: Value[] = []) => {
+    const followers = inventory.flatMap(({ sheet, result }) =>
+      indexedFormulas([], new SharedFormulaLookup(result.sharedGroups)).map(cell => ({ sheet, ...cell })))
+    const stale = failed.length > 0 && (reshaped || outdated([...followers, ...formulas.values()], edits, failed))
+    return stale ? save(reason, failed.length, found) : save('complete', 0, found)
+  }
   // Shared, array and data-table formulas need coverage beyond ordinary formula coordinates.
-  if (inventory.some(({ result }) => result.unsupported)) return save('unsupported', missing.size)
-  if (missing.size > READS) return save('limit', missing.size)
+  if (inventory.some(({ result }) => result.unsupported)) return settle('unsupported', [...missing.values()])
+  if (missing.size > READS) return settle('limit', [...missing.values()])
   // A workbook the engine cannot recalculate is still saved: its cached values stay and the person is told.
   const answer = await access.recalc({
     path: session.snapshotPath, edits,
@@ -159,22 +211,22 @@ export async function refresh(
     console.warn('Formula values were not refreshed', error)
     return null
   })
-  if (answer === null) return save('unsupported', missing.size)
+  if (answer === null) return settle('unsupported', [...missing.values()])
   const result = recalculated.parse(answer)
   const seen = new Set<string>()
   const found: Value[] = []
-  let count = 0
+  const failed: Formula[] = []
   for (const cell of result.cells) {
     const id = key(cell.sheet, cell.row, cell.column)
     const formula = missing.get(id)
     if (!formula || seen.has(id)) throw new Error('Formula result coordinates mismatch')
     seen.add(id)
     const locale = formula.formula.split('"').some((text, index) => index % 2 === 0 && /(?:^|[^A-Z0-9_.])(?:NUMBERSTRING|DOLLAR)\s*\(/.test(text.toUpperCase()))
-    if (!cell.isFormula || cell.value === null || cell.reason !== null || (cell.isError && (cell.formatted === '#NAME?' || cell.formatted === '#ERROR!')) || locale) { count++; continue }
+    if (!cell.isFormula || cell.value === null || cell.reason !== null || (cell.isError && (cell.formatted === '#NAME?' || cell.formatted === '#ERROR!')) || locale) { failed.push(formula); continue }
     // the server's answer replaces what the editor calculated from a kept result
     held.delete(id)
     found.push({ sheet: cell.sheet, row: cell.row, column: cell.column, value: cell.value.kind === 'error' ? { error: cell.value.value } : cell.value.value })
   }
   if (seen.size !== missing.size) throw new Error('Formula result coordinates missing')
-  return save(count ? 'unsupported' : 'complete', count, found)
+  return settle('unsupported', failed, found)
 }

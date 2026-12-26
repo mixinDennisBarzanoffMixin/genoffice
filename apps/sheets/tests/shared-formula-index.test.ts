@@ -4,7 +4,7 @@ import {
   SharedFormulaLookup,
   indexedFormulas,
   sharedFormulaText,
-} from '../src/renderer/shared-formula-index'
+} from '../src/shared/shared-formula-index'
 import type { WorkbookSharedFormulaGroup } from '../src/shared/desktop-api'
 
 const column: WorkbookSharedFormulaGroup = {

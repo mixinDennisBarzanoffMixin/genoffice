@@ -3,6 +3,8 @@
 /// `<conditionalFormatting>` section from it (mirroring the filter recipe).
 /// Highlight styles intern as new dxf entries in the stylesheet.
 
+import { withFutureFunctionMarkers } from './future-functions'
+
 export class CfEditError extends Error {}
 
 export interface CfCellArea {
@@ -353,7 +355,9 @@ function highlightRule(
   const value = rule.value
   const operator = typeof rule.operator === 'string' ? rule.operator : undefined
   const element = (attrs: string, formulas: readonly string[] = []): string => {
-    const body = formulas.map((formula) => `<formula>${escapeXmlText(formula)}</formula>`).join('')
+    const body = formulas
+      .map((formula) => `<formula>${escapeXmlText(withFutureFunctionMarkers(formula))}</formula>`)
+      .join('')
     return body === '' ? `<cfRule ${attrs}/>` : `<cfRule ${attrs}>${body}</cfRule>`
   }
   switch (subType) {
