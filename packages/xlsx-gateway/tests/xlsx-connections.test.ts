@@ -121,9 +121,13 @@ describe('listWorkbookQueries', () => {
     expect(queries[0]?.description).toHaveLength(4_000)
   })
 
-  it('marks a connection a PivotTable reads', async () => {
+  it('marks a connection a PivotTable or the data model reads', async () => {
     const pivot = {
       ...parts,
+      'xl/connections.xml': parts['xl/connections.xml']!.replace(
+        'command="SELECT * FROM [Sales 2024]"/>',
+        'command="SELECT * FROM [Sales 2024]"/><extLst><ext><x15:connection id="Sales" model="1"/></ext></extLst>',
+      ),
       'xl/_rels/workbook.xml.rels': parts['xl/_rels/workbook.xml.rels']!.replace(
         '</Relationships>',
         `<Relationship Id="rId3" Type="${REL}/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition1.xml"/></Relationships>`,
@@ -132,7 +136,7 @@ describe('listWorkbookQueries', () => {
         '<pivotCacheDefinition><cacheSource type="external" connectionId="3"/></pivotCacheDefinition>',
     }
     const queries = await listWorkbookQueries(reader(pivot))
-    expect(queries.map((query) => query.pivot)).toEqual([undefined, undefined, true, undefined])
+    expect(queries.map((query) => query.bound)).toEqual([undefined, true, true, undefined])
   })
 
   it('is empty for a workbook without connections', async () => {

@@ -6977,7 +6977,7 @@ body:has(.queries-pane) .threaded-comments-pane {
 
 .queries-pane {
   position: absolute;
-  top: anchor(--formula-bar bottom);
+  top: anchor(--formula-bar bottom, 0px);
   right: 0;
   bottom: anchor(--sheet-tabs top);
   z-index: 5;

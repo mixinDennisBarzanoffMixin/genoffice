@@ -2744,7 +2744,7 @@ export const workbookQueriesResultSchema = z
     z
       .object({
         id: z.string().max(200),
-        pivot: z.literal(true).optional(),
+        bound: z.literal(true).optional(),
         name: z.string().max(1_000),
         kind: z.enum(['powerQuery', 'web', 'text', 'database', 'other']),
         source: z.string().max(4_000).optional(),

@@ -498,7 +498,7 @@ import { installThreadedCommentAffordances, type ThreadHover } from './threaded-
 import { threadPane, threadStore } from './threaded-comments'
 import { ThreadHoverCard, ThreadedCommentsPane } from './ThreadedCommentsPane'
 import { QueriesPane } from './QueriesPane'
-import { queriesStore, refreshQuery, type QueryState } from './queries'
+import { queriesStore, refreshQuery } from './queries'
 import { NotePictureHoverCard, NotePicturesPane } from './NotePicturesPane'
 import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
@@ -5012,9 +5012,14 @@ export function App({
     const sessionId = workbookFile?.sessionId
     if (!sessionId) return
     queriesStore.set(id, { phase: 'refreshing' })
-    const state = await refreshQuery({ sessionId, tables: tableDesignContext() }, connection).catch(
-      (): QueryState => ({ phase: 'failed', reason: 'unreachable' }),
-    )
+    const state = await refreshQuery(
+      { sessionId, tables: tableDesignContext(), connections: queryConnections },
+      connection,
+    ).catch((err: unknown) => {
+      // The row stops spinning; the error itself still surfaces.
+      queriesStore.set(id, { phase: 'failed', reason: 'unreachable' })
+      throw err
+    })
     queriesStore.set(id, state)
     const lazy = lazyWorkbookRef.current
     if (lazy) setPendingEdits(journalSize(lazy.editJournal))

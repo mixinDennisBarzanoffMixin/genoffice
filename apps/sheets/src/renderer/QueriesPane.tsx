@@ -132,7 +132,7 @@ export function QueriesPane({
 
   const refresh = (row: (typeof rows)[number]): void => {
     if (!row.connection || row.state.phase === 'refreshing') return
-    void onRefresh(row.id, { ...row.connection, range: row.range ?? row.connection.range })
+    void onRefresh(row.id, row.connection)
   }
 
   const meta = (row: (typeof rows)[number]): string => {
@@ -267,7 +267,7 @@ export function QueriesPane({
                   >
                     {t('appQueriesDetails')}
                   </button>
-                  {row.query.kind !== 'powerQuery' && !row.query.pivot && (
+                  {row.query.kind !== 'powerQuery' && !row.query.bound && (
                     <button
                       type="button"
                       className="qp-link danger"

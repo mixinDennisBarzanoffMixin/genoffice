@@ -91,6 +91,21 @@ class QueriesStore {
     return range ? range : stored
   }
 
+  /// A query's cells moved without it being refreshed.
+  move(id: string, range: string): void {
+    this.ranges.set(id, range)
+    this.emit()
+  }
+
+  private writing: Promise<unknown> = Promise.resolve()
+
+  /// Rows land one query at a time: a row insert moves the ranges the next one reads.
+  write<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.writing.then(work, work)
+    this.writing = next
+    return next
+  }
+
   private file: string | undefined
 
   /// The workbook's session changed. A save reopens the same file, which keeps
@@ -129,6 +144,8 @@ export function connectionOf(
 export interface RefreshContext {
   readonly sessionId: string
   readonly tables: TableDesignContext
+  /// Every refreshable query of the workbook: inserting rows for one moves those below it.
+  readonly connections: readonly WorkbookConnection[]
 }
 
 function a1(target: RefreshTarget): string {
@@ -181,6 +198,16 @@ export async function refreshQuery(
       : { phase: 'failed', reason: result.reason, status: result.status }
   }
   if (result.headers.length === 0 && result.rows.length === 0) return { phase: 'failed', reason: 'empty' }
+  return queriesStore.write(() => land(ctx, connection, result))
+}
+
+async function land(
+  ctx: RefreshContext,
+  listed: WorkbookConnection,
+  result: { readonly headers: string[]; readonly rows: string[][] },
+): Promise<QueryState> {
+  // The range as it is now: an earlier refresh may have grown or moved it.
+  const connection = { ...listed, range: queriesStore.range(`connection:${listed.id}`, listed.range) }
   const runtime = ctx.tables.univerRef.current
   const workbook = runtime?.univerAPI.getActiveWorkbook()
   const worksheet = workbook?.getSheetByName(connection.sheetName)
@@ -200,6 +227,12 @@ export async function refreshQuery(
     const at = target.startRow + target.height - totals
     if (totals > 0 || !emptyRows(worksheet, target.startRow + target.height, extra, target)) {
       worksheet.insertRowsBefore(at, extra)
+      for (const other of ctx.connections) {
+        if (other.id === connection.id || other.sheetName !== connection.sheetName) continue
+        const id = `connection:${other.id}`
+        const area = a1RangeToTarget(queriesStore.range(id, other.range), other.sheetName)
+        if (area && area.startRow >= at) queriesStore.move(id, a1({ ...area, startRow: area.startRow + extra }))
+      }
     }
   }
   const plan = planTableRefresh(grown, result, {
@@ -222,11 +255,14 @@ export async function refreshQuery(
   if (extra !== 0 && connection.hasTable) {
     workbook.setActiveSheet(worksheet)
     worksheet.getRange(target.startRow, target.startColumn, 1, 1).activate()
-    const failure = await resizeTable(ctx.tables, range).then(
-      () => null,
-      (err: unknown) => err,
+    const resized = await resizeTable(ctx.tables, range).then(
+      () => true,
+      (err: unknown) => {
+        console.error('queries: the table could not be resized', err)
+        return false
+      },
     )
-    if (failure) return { phase: 'failed', reason: 'table' }
+    if (!resized) return { phase: 'failed', reason: 'table' }
   }
   if (extra !== 0 && !connection.hasTable) moveName(ctx.tables, connection.sheetName, connection.range, range)
   return { phase: 'done', at: Date.now(), rows: result.rows.length, range }

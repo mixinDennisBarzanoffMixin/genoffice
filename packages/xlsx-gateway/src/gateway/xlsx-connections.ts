@@ -26,8 +26,8 @@ export interface WorkbookQuery {
   /// connection string can carry credentials).
   readonly source?: string
   readonly description?: string
-  /// A PivotTable reads this connection, so it cannot be removed.
-  readonly pivot?: true
+  /// A PivotTable or the data model reads this connection, so it cannot be removed.
+  readonly bound?: true
   /// Where the query's rows are loaded; absent for a connection-only query.
   readonly destination?: {
     readonly sheet: string
@@ -252,16 +252,19 @@ export async function listWorkbookQueries(read: PartReader): Promise<WorkbookQue
       }
     }
   }
-  const pivots = new Set<string>()
+  const bound = new Set<string>()
+  for (const [, id, body] of connectionsXml.matchAll(/<connection\b[^>]*\bid="(\d+)"[^>]*(?<!\/)>([\s\S]*?)<\/connection>/g)) {
+    if (id && body && /<x15:connection\b[^>]*\bmodel="1"/.test(body)) bound.add(id)
+  }
   for (const rel of workbookRels) {
     if (rel.external || !/\/pivotCacheDefinition$/.test(rel.type)) continue
     const part = resolve(WORKBOOK_PART, rel.target)
     const xml = part && (await read(part))
     const id = xml ? readAttribute(/<cacheSource\b[^>]*>/.exec(xml)?.[0] ?? '', 'connectionId') : undefined
-    if (id !== undefined) pivots.add(id)
+    if (id !== undefined) bound.add(id)
   }
   return withDestinations(connections, destinations).map((query) =>
-    pivots.has(query.id) ? { ...query, pivot: true } : query,
+    bound.has(query.id) || query.name === 'ThisWorkbookDataModel' ? { ...query, bound: true } : query,
   )
 }
 
