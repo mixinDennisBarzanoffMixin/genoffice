@@ -99,6 +99,7 @@ import {
   CommandType,
   getNumfmtParseValueFilter,
   BooleanNumber,
+  DOCS_NORMAL_EDITOR_UNIT_ID_KEY,
   InterceptorEffectEnum,
   isRealNum,
   IUndoRedoService,
@@ -5898,6 +5899,12 @@ export function App({
   function focusSheetGrid(framesLeft = 10): void {
     const runtime = univerRef.current
     if (!runtime) return
+    // ILayoutService.focus() hands the keyboard to the current document editor. Univer names
+    // none until the selection has moved once, so the Enter of that first Name Box jump left
+    // the keys typed right after it in the Name Box.
+    const units = runtime.univer.__getInjector().get(IUniverInstanceService)
+    if (units.getUnit(DOCS_NORMAL_EDITOR_UNIT_ID_KEY))
+      units.setCurrentUnitForType(DOCS_NORMAL_EDITOR_UNIT_ID_KEY)
     if (!document.hasFocus()) {
       window.addEventListener('focus', () => focusSheetGrid(), { once: true })
       return
