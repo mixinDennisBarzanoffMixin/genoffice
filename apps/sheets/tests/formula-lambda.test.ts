@@ -16,9 +16,35 @@ const formulas: [formula: string, expected: unknown][] = [
   ['=LAMBDA(a,[b],a)()', '#VALUE!'],
   ['=LAMBDA(a,[b],a)(1,2,3)', '#VALUE!'],
   ['=LAMBDA(a,b,a)(1)', '#VALUE!'],
+  // a lambda named in LET
+  ['=LET(f,LAMBDA(a,b,a+b),f(1,2))', 3],
+  ['=LET(k,2,f,LAMBDA(x,x*k),f(f(3))+f(1))', 14],
+  ['=LET(f,LAMBDA(x,x*2),x,5,f(x+1)+x)', 17],
+  ['=LET(f,LAMBDA(a,b,a-b),a,10,b,3,f(b,a))', -7],
+  ['=LET(f,LAMBDA(a,a+1),g,LAMBDA(a,f(a)*10),g(B1))', 110],
+  ['=LET(f,LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b)),f(1)&f(1,2))', '13'],
+  ['=LET(f,LAMBDA(x,SUM(x)),f(B1:B2))', 10],
+  ['=LET(f,LAMBDA(x,LET(y,x+1,y*y)),f(2))', 9],
+  ['=SUM(MAP(B1:B2,LET(f,LAMBDA(a,a+1),LAMBDA(x,f(x)))))', 12],
+  ['=LET(f,LAMBDA(a,a+1),SUM(MAP(B1:B2,f)))', 12],
+  ['=LET(f,LAMBDA(a,b,a+b),f(1))', '#VALUE!'],
+  // a name bound around the call does not capture one the lambda's body uses
+  ['=LET(k,2,f,LAMBDA(x,x*k),g,LAMBDA(k,f(k)),g(5))', 10],
+  ['=LET(k,2,f,LAMBDA(x,x*k),SUM(MAP(B1:B2,LAMBDA(k,f(k)))))', 20],
+  ['=LET(k,2,f,LAMBDA(x,x*k),LET(k,10,f(k)))', 20],
+  ['=LET(f,LAMBDA(x,LET(x,x+1,x*2)),f(3))', 8],
+  ['=LET(x,3,LET(x,x+1,x*2))', 8],
+  ['=LAMBDA(k,LET(f,LAMBDA(x,x*k),f(3)))(2)', 6],
+  // ranges with a computed end, and names that are also functions, compute as before
+  ['=LET(n,1,SUM(B1:INDEX(B:B,n)))', 10],
+  ['=LET(max,MAX(B1:B2),max+MAX(B1))', 20],
+  ['=LET(b,1,SUM(B:B)+b)', 11],
+  ['=LET(f,LAMBDA(a,a+1),g,f,g(1))', 2],
+  // a parameter of the caller stays usable where an inner LET only reads it
+  ['=LET(f,LAMBDA(x,x+1),g,LAMBDA(y,LET(z,y,f(z)+y)),g(2))', 5],
 ]
 
-describe('LAMBDA with optional parameters', () => {
+describe('LAMBDA with optional parameters and LET names', () => {
   let book: ReturnType<typeof workbook>
   let installed: { dispose(): void }
 
@@ -30,7 +56,7 @@ describe('LAMBDA with optional parameters', () => {
         s1: {
           id: 's1',
           name: 'Sheet1',
-          rowCount: 20,
+          rowCount: 40,
           columnCount: 10,
           cellData: { 0: { 1: { v: 10 } } },
         },

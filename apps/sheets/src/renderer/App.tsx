@@ -489,6 +489,7 @@ import {
   applyUniverLocale,
   hideFromAiLocale,
   insertRowsBelowLocale,
+  letParametersLocale,
   numberAsTextAlertLocale,
 } from './univer-locales'
 import { installRuleDetail } from './univer-rule-detail'
@@ -2382,6 +2383,7 @@ export function App({
           UniverPresetSheetsSortEnUS,
           UniverPresetSheetsTableEnUS,
           numberAsTextAlertLocale(UniverPresetSheetsCoreEnUS),
+          letParametersLocale(UniverPresetSheetsCoreEnUS),
           // last wins per namespace: feed the alert-patched pack through so
           // both sheets-ui patches survive the shallow merge
           hideFromAiLocale(
