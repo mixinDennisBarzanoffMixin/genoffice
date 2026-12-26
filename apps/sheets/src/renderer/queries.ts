@@ -13,7 +13,7 @@ import {
 import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 
 import type { WorkbookConnection, WorkbookQueriesResult } from '../shared/desktop-api'
-import { resizeTable, type TableDesignContext } from './table-design-actions'
+import { ensureRowsLoaded, resizeTable, type TableDesignContext } from './table-design-actions'
 import { univerDefinedNames } from './univer-sync'
 import type { UniverWorksheet } from './univer-state'
 
@@ -167,7 +167,13 @@ function moveName(tables: TableDesignContext, sheet: string, from: string, to: s
   const name = names.find((defined) => {
     const ref = defined.getFormulaOrRefString().replace(/^=/, '')
     const bang = ref.lastIndexOf('!')
-    return /^ExternalData_/i.test(defined.getName()) && ref.slice(bang + 1).replaceAll('$', '').toUpperCase() === old
+    const owner = ref.slice(0, bang).replace(/^'|'$/g, '').replaceAll("''", "'")
+    // Queries on other sheets may fill the same cells.
+    return (
+      /^ExternalData_/i.test(defined.getName()) &&
+      owner === sheet &&
+      ref.slice(bang + 1).replaceAll('$', '').toUpperCase() === old
+    )
   })
   if (!name) return
   const absolute = to
@@ -212,7 +218,7 @@ async function land(
   const workbook = runtime?.univerAPI.getActiveWorkbook()
   const worksheet = workbook?.getSheetByName(connection.sheetName)
   const target = a1RangeToTarget(connection.range, connection.sheetName)
-  if (!workbook || !worksheet || !target) return { phase: 'failed', reason: 'target' }
+  if (!runtime || !workbook || !worksheet || !target) return { phase: 'failed', reason: 'target' }
   const preserve = connection.hasTable && connection.headerRows > 0
   const top = preserve ? Math.min(connection.headerRows, target.height) : 0
   const totals = Math.max(0, connection.totalsRows)
@@ -225,7 +231,28 @@ async function land(
     // New rows go above a totals row; below the range they are inserted only
     // when the cells there hold something.
     const at = target.startRow + target.height - totals
-    if (totals > 0 || !emptyRows(worksheet, target.startRow + target.height, extra, target)) {
+    const below = target.startRow + target.height
+    const state = ctx.tables.lazyWorkbookRef.current
+    if (!state) return { phase: 'failed', reason: 'target' }
+    // Cells not streamed in yet read as empty, and would be written over.
+    const loaded = await ensureRowsLoaded(
+      ctx.tables,
+      { runtime, state, worksheet, sheetId: worksheet.getSheetId() },
+      {
+        startRow: below,
+        endRow: below + extra - 1,
+        startColumn: target.startColumn,
+        endColumn: target.startColumn + target.width - 1,
+      },
+    ).then(
+      () => true,
+      (err: unknown) => {
+        console.error('queries: the rows below the query could not be read', err)
+        return false
+      },
+    )
+    if (!loaded) return { phase: 'failed', reason: 'target' }
+    if (totals > 0 || !emptyRows(worksheet, below, extra, target)) {
       worksheet.insertRowsBefore(at, extra)
       for (const other of ctx.connections) {
         if (other.id === connection.id || other.sheetName !== connection.sheetName) continue

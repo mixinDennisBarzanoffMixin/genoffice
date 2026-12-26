@@ -9,7 +9,7 @@ function request() {
     structuralOps: [], chartEdits: [], visualEdits: [], visualAdditions: [], tableAdditions: [], pivotAdditions: [],
     sheetOps: [], sheetOrder: [], filterStates: [], hyperlinkEdits: [], cfStates: [], dvStates: [], pageSetupStates: [],
     noteStates: [], formulaValues: [], pivotCacheRefreshPaths: [],
-    pivotRefreshUpdates: [], sheetProtections: [], sparklineAdditions: [], definedNamesState: null,
+    pivotRefreshUpdates: [], sheetProtections: [], sparklineAdditions: [], definedNamesState: null, removedConnections: [],
   })
 }
 const cell = { sheet: 'Data', row: 0, column: 1, formatted: '10', number: 10, isError: false, isFormula: true, value: { kind: 'number' as const, value: 10 }, reason: null }
