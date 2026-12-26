@@ -8,13 +8,13 @@ function request() {
     edits: [{ sheetId: 'sheet', row: 0, column: 0, writeValue: true, value: 8 }],
     structuralOps: [], chartEdits: [], visualEdits: [], visualAdditions: [], tableAdditions: [], pivotAdditions: [],
     sheetOps: [], sheetOrder: [], filterStates: [], hyperlinkEdits: [], cfStates: [], dvStates: [], pageSetupStates: [],
-    noteStates: [], formulaValues: [{ sheetId: 'sheet', row: 0, column: 1, value: 3 }], pivotCacheRefreshPaths: [],
+    noteStates: [], formulaValues: [], pivotCacheRefreshPaths: [],
     pivotRefreshUpdates: [], sheetProtections: [], sparklineAdditions: [], definedNamesState: null,
   })
 }
 const cell = { sheet: 'Data', row: 0, column: 1, formatted: '10', number: 10, isError: false, isFormula: true, value: { kind: 'number' as const, value: 10 }, reason: null }
 const inventory = { cells: [{ row: 0, column: 1, formula: '=A1+2', value: 3 }], sharedGroups: [], indexingComplete: true, truncated: false, unsupported: false }
-test('native results replace stale renderer caches; input text is never numeric coercion', async () => {
+test('server results fill what the editor did not send; input text is never numeric coercion', async () => {
   expect(input('001')).toBe("'001")
   expect(input('=1')).toBe("'=1")
   expect(input(null, '=A1+2')).toBe('=A1+2')
@@ -87,4 +87,24 @@ test('an unreadable inventory does not stop a save that moves sheets', async () 
   await expect(refresh(access, session, cfg)).rejects.toThrow('parse')
   cfg.sheetOps.push({ kind: 'add-sheet', sheetId: 'sheet-2', name: 'Sheet2' })
   expect((await refresh(access, session, cfg)).status.reason).toBe('structure')
+})
+
+const unused = async () => { throw new Error('must not run') }
+test('what the editor holds is stored without asking the server, shared and array formulas included', async () => {
+  const cfg = request()
+  cfg.formulaValues.push({ sheetId: 'sheet', row: 0, column: 1, value: 'South' })
+  const result = await refresh({ formulas: async () => ({ ...inventory, unsupported: true }), recalc: unused }, session, cfg)
+  expect(result.values).toEqual([{ sheetName: 'Data', cells: [{ row: 0, column: 1, value: 'South' }] }])
+  expect(result.status).toEqual({ kind: 'refreshed', reason: 'complete', count: 0 })
+})
+test('a formula neither engine can calculate is reported, and the others are still stored', async () => {
+  const cfg = request()
+  cfg.formulaValues.push({ sheetId: 'sheet', row: 0, column: 1, value: 10 })
+  const two = { ...inventory, cells: [...inventory.cells, { row: 1, column: 1, formula: '=NOSUCH()', value: 3 }] }
+  const result = await refresh({ formulas: async () => two, recalc: async args => {
+    expect(args.reads).toHaveLength(1)
+    return { cells: [{ ...cell, row: 1, formatted: '#NAME?', isError: true, value: { kind: 'error', value: '#NAME?' } }], cached: false }
+  } }, session, cfg)
+  expect(result.values).toEqual([{ sheetName: 'Data', cells: [{ row: 0, column: 1, value: 10 }] }])
+  expect(result.status).toEqual({ kind: 'not_refreshed', reason: 'unsupported', count: 1 })
 })

@@ -9,6 +9,7 @@ import {
 } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 import { swapPosition, toSwapSpans } from './edit-journal'
 import { extractFunctionNames } from './formula-functions'
+import { withParameterMarkers } from '@genoffice/xlsx-gateway/gateway/parameter-markers'
 
 export interface ClosureSheetInput {
   readonly id: string
@@ -119,10 +120,13 @@ const EXTERNAL_WORKBOOK_PATTERN = /\[(?:\d+|[^[\]]*\.xl\w*)\]/i
 const ERROR_LITERAL_PATTERN =
   /(?:'(?:[^']|'')*'!|[\p{L}\p{N}_.]+!)?#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|SPILL!|CALC!|GETTING_DATA)/gu
 
+const BOUND_NAME_PATTERN = /_xl(?:pm|op)\.[\p{L}\p{N}_.\\]+/giu
+
 /// True when the formula uses an identifier that is not a function call —
 /// a defined name or an external reference the closure cannot resolve.
 export function containsUnresolvedNames(formula: string): boolean {
-  const segments = formula.split('"')
+  // the names LET and LAMBDA bind are the formula's own, not defined names
+  const segments = withParameterMarkers(formula).split('"')
   for (let index = 0; index < segments.length; index += 2) {
     // [n]Sheet!ref / '[n]Sheet name'!ref / 'C:\dir\[Book.xlsx]Sheet'!ref is
     // an external-workbook reference: the reference pattern would swallow it
@@ -131,6 +135,7 @@ export function containsUnresolvedNames(formula: string): boolean {
     if (EXTERNAL_WORKBOOK_PATTERN.test(segments[index] ?? '')) return true
     // Strip references (and their qualifiers) so ref letters don't register.
     const stripped = (segments[index] ?? '')
+      .replace(BOUND_NAME_PATTERN, ' ')
       .replace(ERROR_LITERAL_PATTERN, ' ')
       .replace(FORMULA_REFERENCE_PATTERN, (_full, lead: string) => `${lead} `)
     for (const match of stripped.matchAll(/[\p{L}_][\p{L}\p{N}_.]*/gu)) {
