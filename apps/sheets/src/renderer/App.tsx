@@ -52,6 +52,7 @@ import {
   commitActiveCellEditor,
   installJournalSuppressionUndoFilter,
   installLoadAutoHeightGate,
+  isCellEditing as isEditingCell,
   journalSuppression,
   lazySheetMeta,
   lazySheetScreenExtent,
@@ -532,7 +533,12 @@ import {
   type SaveOutcome,
   type WorkbookOpen,
 } from './save-actions'
-import { restoreSelection, typedAfterSave, type ViewRestore } from './save-handover'
+import {
+  restoreSelection,
+  seenBeforeSave,
+  typedAfterSave,
+  type ViewRestore,
+} from './save-handover'
 import {
   applyChartEdit as applyChartEditImpl,
   applyShapeEdit as applyShapeEditImpl,
@@ -580,6 +586,7 @@ import {
   shiftVisualForStructuralOp,
 } from './edit-journal'
 import { shiftPinnedCells } from './formula-closure'
+import { shiftScreenState } from './saved-shift'
 import { getLang, t, aiLangDirective } from './i18n/locale'
 import { planStillMatches } from './lazy-plan'
 import { lastSurvivingScreenLine, netAxisDelta, screenToFile } from './view-transform'
@@ -2952,7 +2959,7 @@ export function App({
           loaded !== undefined &&
           (event.row < (sheet.freeze?.frozenRows ?? 0) ||
             event.column < (sheet.freeze?.frozenColumns ?? 0))
-        const seen = typedAfterSave(state, event)
+        const seen = typedAfterSave(state, sheetId, event)
         if (!beyondData && !journalOwned && !inLoaded && !inFrozen && !seen) {
           event.cancel = true
           setMessage(t('appAreaStreaming'))
@@ -3452,6 +3459,7 @@ export function App({
             outline.version += 1
           }
           threadStore.applyStructuralOp(structuralSheetId, structuralOp)
+          shiftScreenState(state, structuralSheetId, structuralOp)
           // File visuals shift on-screen too (the save shifts the file's own
           // anchors and c:f refs independently); keeping the in-memory copy in
           // the new space keeps the preview and the live data sync honest.
@@ -4920,11 +4928,7 @@ export function App({
       ),
     [],
   )
-  const isCellEditing = useCallback((): boolean => {
-    const workbook = univerRef.current?.univerAPI.getActiveWorkbook() as
-      { isCellEditing?(): boolean } | null | undefined
-    return workbook?.isCellEditing?.() === true
-  }, [])
+  const isCellEditing = useCallback(() => isEditingCell(univerRef.current), [])
 
   async function readPasteSpecialSourceFromRuntime(): Promise<PasteSpecialSource> {
     const runtime = univerRef.current
@@ -5495,7 +5499,11 @@ export function App({
       ),
       formulaMode: !readonly && !progressive && opensInFormulaMode(cellCounts),
       editJournal: createEditJournal(),
-      flags: { preloadComplete: false, preloadRunning: false, reopened: opts.reason === 'saved' },
+      flags: {
+        preloadComplete: false,
+        preloadRunning: false,
+        seen: seenBeforeSave(lazyWorkbookRef.current, opts.reason),
+      },
       closure: {
         status: 'idle',
         pinned: new Map(),

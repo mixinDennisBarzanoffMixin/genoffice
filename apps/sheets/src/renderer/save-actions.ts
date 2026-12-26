@@ -34,8 +34,9 @@ import {
   handleExportCsv,
   serializeActiveSheetCsv,
 } from './csv-export'
+import { untilCellDone } from './cell-done'
 import { settleFormulas } from './formula-settle'
-import { keepsOpen, reopenCarryingLateEdits, type ViewRestore } from './save-handover'
+import { keepsOpen, movedTabs, reopenCarryingLateEdits, type ViewRestore } from './save-handover'
 import type { WorkbookTransition } from './formula-runtime'
 import type { CellScalar, CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
@@ -51,7 +52,6 @@ import { showToast } from './toast-bus'
 import {
   captureUndoCarry,
   dropClosureUndo,
-  dropUndo,
   hasPendingUndoCarry,
   stashUndoCarry,
 } from './undo-carry'
@@ -864,7 +864,9 @@ export async function handleSave(
           total,
           structuralOps,
           sheetOps,
+          redactions: ctx.redactionStates?.(),
         }) &&
+        !movedTabs(ctx, state, sheetOrder) &&
         csvContent === undefined &&
         !restoreWriteBack &&
         !state.file.unsavedNew &&
@@ -875,27 +877,23 @@ export async function handleSave(
           sheetOps.length > 0 ||
           structuralOps.some((op) => COORDINATE_SHIFTING_OPS.has(op.kind))
         markSaved(state.editJournal, cellsAtSave)
-        // Undoing a removed sheet would bring it back without its cells, and
-        // undoing a column's default format only takes its op back out of the
-        // journal, which a saved one has left: as after a reopen, those steps go.
-        if (sheetStructureOps.length > 0) {
-          dropUndo(ctx.univerRef.current)
-        } else if (structuralOps.some((op) => op.kind === 'set-col-style')) {
+        // Undoing a column's default format only takes its op back out of the
+        // journal, which a saved one has left: as after a reopen, that step goes.
+        if (structuralOps.some((op) => op.kind === 'set-col-style')) {
           dropClosureUndo(ctx.univerRef.current)
         }
         ctx.adoptSavedSession(result.file, reshaped ? cellsAtSave.structuralOps : undefined)
         ctx.setPendingEdits?.(journalSize(state.editJournal))
         return done()
       }
-      const tabs = state.editJournal.sheets.orderDirty
-        ? ctx.univerRef.current?.univerAPI.getActiveWorkbook()?.getSheets()
-        : undefined
-      const orderAfter = tabs ? tabs.map((sheet) => sheet.getSheetId()) : []
-      const orderChanged =
-        state.editJournal.sheets.orderDirty && orderAfter.join("\0") !== sheetOrder.join("\0")
+      // A reinstall waits for the open cell, and ending that edit can change rows
+      // or sheets: look for late changes only once it is done.
+      await untilCellDone(ctx.univerRef.current, () => ctx.lazyWorkbookRef.current === state)
+      if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
       if (
         mode === "save" &&
-        (hasLateStructuralChanges(state.editJournal, cellsAtSave) || orderChanged)
+        (hasLateStructuralChanges(state.editJournal, cellsAtSave) ||
+          movedTabs(ctx, state, sheetOrder))
       ) {
         if (pass >= MAX_LATE_SAVE_PASSES) {
           const failed = t("appSaveFailed")

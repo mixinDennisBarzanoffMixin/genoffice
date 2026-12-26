@@ -9,10 +9,13 @@ import {
   type JournalCellSnapshot,
 } from './edit-journal'
 import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
+import { growGridTo } from './grid-growth'
 import type { SaveContext } from './save-actions'
 import { getScrollAnchor } from './univer-sync'
 import type { LazyWorkbookState, UniverRuntime } from './univer-state'
 import type { WorkbookFile, WorkbookSaveRequest } from '../shared/desktop-api'
+import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
+import type { IRange } from '@univerjs/core'
 
 export interface ViewRestore {
   /** By name: a sheet added this session gets its id from the saved file. */
@@ -21,6 +24,34 @@ export interface ViewRestore {
   readonly column: number
   readonly viewRow: number
   readonly viewColumn: number
+}
+
+const REINSTALLING_SHEET_OPS: ReadonlySet<string> = new Set([
+  'add-sheet',
+  'duplicate-sheet',
+  'remove-sheet',
+  'rename-sheet',
+])
+
+function holdsFileRanges(
+  state: LazyWorkbookState,
+  redactions: readonly SheetRedactionState[] | null | undefined,
+): boolean {
+  return (
+    state.pivotDefinitions.size > 0 || redactions?.some((sheet) => sheet.marks.length > 0) === true
+  )
+}
+
+/** Whether the tabs moved again after the order a save sent was read. */
+export function movedTabs(
+  ctx: SaveContext,
+  state: LazyWorkbookState,
+  sent: readonly string[],
+): boolean {
+  if (!state.editJournal.sheets.orderDirty) return false
+  const tabs = ctx.univerRef.current?.univerAPI.getActiveWorkbook()?.getSheets()
+  const now = tabs ? tabs.map((sheet) => sheet.getSheetId()) : []
+  return now.join('\0') !== sent.join('\0')
 }
 
 /**
@@ -37,18 +68,23 @@ export function keepsOpen(
     total: number
     structuralOps: WorkbookSaveRequest['structuralOps']
     sheetOps: WorkbookSaveRequest['sheetOps']
+    redactions: readonly SheetRedactionState[] | null | undefined
   },
 ): boolean {
   const { structuralOps, sheetOps } = written
   if (written.total !== written.cells + structuralOps.length + sheetOps.length) return false
   if (structuralOps.length === 0 && sheetOps.length === 0) return true
-  // The saved file numbers new sheets itself; the grid's ids would not match.
-  if (sheetOps.some((op) => op.kind === 'add-sheet' || op.kind === 'duplicate-sheet')) return false
+  // These leave state behind that only a reinstall reads afresh: the saved file
+  // numbers new sheets itself, a removed one has pending settings and caches all
+  // over, and a renamed one is named in chart ranges, links and redaction marks.
+  if (sheetOps.some((op) => REINSTALLING_SHEET_OPS.has(op.kind))) return false
   // Changed again during the save: the second pass saves that first.
   if (JSON.stringify(toSaveSheetOps(state.editJournal)) !== snapshot.sheetOps) return false
   // Formula references follow moved cells only where the grid holds the formulas.
   const moved = structuralOps.some((op) => COORDINATE_SHIFTING_OPS.has(op.kind))
   if ((moved || sheetOps.length > 0) && !state.formulaMode) return false
+  // Kept in file coordinates and not moved here.
+  if (moved && holdsFileRanges(state, written.redactions)) return false
   // A grid that still takes rows or merges from the file would apply the saved
   // layout again, over what was changed since.
   return (
@@ -98,24 +134,45 @@ export function restoreSelection(runtime: UniverRuntime, view: ViewRestore | nul
   const sheet = view ? workbook?.getSheetByName(view.sheetName) : null
   if (!view || !workbook || !sheet) return null
   workbook.setActiveSheet(sheet)
+  // The reinstalled grid is as large as the file needs; the one typed into may
+  // have been scrolled further.
+  growGridTo(runtime, sheet, view.row + 1, view.column + 1)
   sheet.getRange(view.row, view.column, 1, 1).activate()
   return sheet
 }
 
+/** What a reinstall after a save may treat as already on screen. */
+export function seenBeforeSave(
+  previous: LazyWorkbookState | null,
+  reason: string | undefined,
+): LazyWorkbookState['flags']['seen'] {
+  if (reason !== 'saved' || !previous) return undefined
+  return previous.flags.preloadComplete ? 'all' : new Map(previous.loadedRanges)
+}
+
 /**
  * Whether an edit refused because its cell has not streamed in again is typing
- * into a workbook a save has just reinstalled. What is typed replaces a cell the
- * user has already seen, and refusing it drops keystrokes. F2 and double-click
- * edit the content, so they still wait for it.
+ * over a cell the user has seen: a save has just reinstalled the workbook, and
+ * refusing it drops keystrokes. F2 and double-click edit the content, so they
+ * still wait for it.
  */
 export function typedAfterSave(
   state: LazyWorkbookState,
-  event: { eventType: DeviceInputEventType; keycode?: KeyCode },
+  sheetId: string,
+  event: { row: number; column: number; eventType: DeviceInputEventType; keycode?: KeyCode },
 ): boolean {
+  const { seen } = state.flags
+  if (!seen || event.eventType !== DeviceInputEventType.Keyboard || event.keycode === KeyCode.F2) {
+    return false
+  }
+  if (seen === 'all') return true
+  const range: IRange | undefined = seen.get(sheetId)
   return (
-    state.flags.reopened === true &&
-    event.eventType === DeviceInputEventType.Keyboard &&
-    event.keycode !== KeyCode.F2
+    range !== undefined &&
+    event.row >= range.startRow &&
+    event.row <= range.endRow &&
+    event.column >= range.startColumn &&
+    event.column <= range.endColumn
   )
 }
 

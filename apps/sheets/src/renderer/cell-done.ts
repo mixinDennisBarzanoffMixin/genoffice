@@ -1,4 +1,4 @@
-import type { UniverRuntime } from './univer-state'
+import { isCellEditing, type UniverRuntime } from './univer-state'
 
 /** How often an open cell editor is looked at while something waits for it. */
 const EDITOR_WAIT_MS = 30
@@ -15,10 +15,4 @@ export async function untilCellDone(
   while (current() && isCellEditing(runtime)) {
     await new Promise((resolve) => setTimeout(resolve, EDITOR_WAIT_MS))
   }
-}
-
-function isCellEditing(runtime: UniverRuntime | null): boolean {
-  const workbook = runtime?.univerAPI.getActiveWorkbook() as
-    { isCellEditing?(): boolean } | null | undefined
-  return workbook?.isCellEditing?.() === true
 }
