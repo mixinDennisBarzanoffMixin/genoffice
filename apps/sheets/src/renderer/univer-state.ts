@@ -209,11 +209,6 @@ export interface LazyWorkbookState {
     formulaIndexRetired?: boolean
     readonly formulaCells: Map<string, ReadonlySet<number>>
     readonly overlay: Map<string, Map<string, PinnedClosureCell>>
-    /// Sheets whose latest engine run had to keep at least one cached value
-    /// (the model lacks a function or reference, so every value derived from
-    /// the gap is suspect): the save must not refresh cached <v>s from such
-    /// an overlay — the file's own results are Excel's and stay authoritative.
-    readonly incompleteRuns: Set<string>
     /// Values the external-links panel applied: a fresh sidecar computation,
     /// not engine output. Kept out of `overlay` so an incomplete engine run
     /// cannot release them, and a save counts them as pending work.

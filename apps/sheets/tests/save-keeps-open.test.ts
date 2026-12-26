@@ -76,8 +76,13 @@ function grid(sheets: [string, string][], busy = 0, done: () => void = () => {})
         getSheets: () =>
           sheets.map(([id, name]) => ({ getSheetId: () => id, getSheetName: () => name })),
       }),
+      getFormula: () => ({ onCalculationResultApplied: () => Promise.resolve() }),
     },
-    univer: { __getInjector: () => ({ get: () => ({ clearUndoRedo: () => {} }) }) },
+    univer: {
+      __getInjector: () => ({
+        get: () => ({ clearUndoRedo: () => {}, beforeCommandExecuted: () => {} }),
+      }),
+    },
     looks: () => looks,
   }
 }

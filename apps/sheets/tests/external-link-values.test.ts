@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { externalLinkOverlayCell } from '../src/renderer/external-link-values'
 import {
   externalLinkFormulaValueCount,
-  recalculatedFormulaValues,
+  externalLinkFormulaValues,
 } from '../src/renderer/save-actions'
 import { applyExternalLinkValues } from '../src/renderer/univer-sync'
 import type { LazyWorkbookState } from '../src/renderer/univer-state'
@@ -14,7 +14,7 @@ import type { ExternalLinkCell } from '../src/shared/desktop-api'
 function emptyState(): LazyWorkbookState {
   return {
     editJournal: { cells: new Map(), sheets: { removed: new Set() } },
-    recalc: { overlay: new Map(), externalOverlay: new Map(), incompleteRuns: new Set() },
+    recalc: { overlay: new Map(), externalOverlay: new Map() },
     loadedRanges: new Map(),
   } as unknown as LazyWorkbookState
 }
@@ -86,7 +86,7 @@ describe('applying the report into a save request', () => {
         cell({ row: 0, column: 4 }),
       ],
     })
-    const values = recalculatedFormulaValues(state)
+    const values = externalLinkFormulaValues(state)
     expect(values).toEqual([
       { sheetId: 'sheet-1', row: 0, column: 0, value: true },
       { sheetId: 'sheet-1', row: 0, column: 1, value: { error: '#DIV/0!' } },
@@ -109,40 +109,13 @@ describe('applying the report into a save request', () => {
     expect(externalLinkFormulaValueCount(state)).toBe(1)
   })
 
-  it('an incomplete engine run does not release the external-link values', () => {
-    const state = emptyState()
-    // the engine's sheet is suspect: its own overlay must not be saved…
-    state.recalc.overlay.set('sheet-1', new Map([['1:1', { v: 'wrong' }]]))
-    state.recalc.incompleteRuns.add('sheet-1')
-    applyExternalLinkValues(state, runtime, {
-      cells: [cell({ row: 0, column: 0, kind: 'number', number: 20, formatted: '20' })],
-    })
-    // …while the panel's fresh sidecar computation still is (and the flag stays:
-    // it qualifies engine values, not these)
-    expect(state.recalc.incompleteRuns.has('sheet-1')).toBe(true)
-    expect(recalculatedFormulaValues(state)).toEqual([
-      { sheetId: 'sheet-1', row: 0, column: 0, value: 20 },
-    ])
-  })
-
-  it('an external-link value overrides an engine value for the same cell', () => {
-    const state = emptyState()
-    state.recalc.overlay.set('sheet-1', new Map([['0:0', { v: 'engine' }]]))
-    applyExternalLinkValues(state, runtime, {
-      cells: [cell({ row: 0, column: 0, kind: 'number', number: 20, formatted: '20' })],
-    })
-    expect(recalculatedFormulaValues(state)).toEqual([
-      { sheetId: 'sheet-1', row: 0, column: 0, value: 20 },
-    ])
-  })
-
   it('a journaled formula drops the stale external value from the save', () => {
     const state = emptyState()
     applyExternalLinkValues(state, runtime, {
       cells: [cell({ row: 0, column: 0, kind: 'number', number: 20, formatted: '20' })],
     })
     state.editJournal.cells.set('sheet-1', new Map([['0:0', { formula: '=1+1' } as never]]))
-    expect(recalculatedFormulaValues(state)).toEqual([])
+    expect(externalLinkFormulaValues(state)).toEqual([])
     expect(externalLinkFormulaValueCount(state)).toBe(0)
   })
 })

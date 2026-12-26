@@ -117,7 +117,6 @@ import {
 import { takeSavedShape } from './saved-shift'
 import { sharedFormulaResolverFor } from './shared-formula-journal'
 import {
-  containsUnresolvedNames,
   cellKey,
   closureFetchRanges,
   computeFormulaClosure,
@@ -127,8 +126,10 @@ import {
   recalcReadRanges,
   type ClosureSheetInput,
 } from './formula-closure'
+import { containsUnresolvedNames } from '../shared/formula-references'
 import { isPlainArithmeticFormula } from './formula-cached-fallback'
 import { degradeQuadraticFormulaCells } from './formula-cost'
+import { spillsDynamicArray } from '@genoffice/xlsx-gateway/gateway/future-functions'
 import { extractFunctionNames } from './formula-functions'
 import { DEFAULT_SHORT_DATE, setSystemShortDate } from '@genoffice/xlsx-gateway/shared/short-date'
 import { getWorkbookMdw, REORDER_JOURNAL_MAX_CELLS, setWorkbookMdw } from './app-constants'
@@ -1951,7 +1952,6 @@ export async function activateFormulaClosure(
         // Eviction reapplies cached recalc overlays, so discard any old
         // fallback overlay for a sheet whose formulas now run live.
         state.recalc.overlay.delete(id)
-        state.recalc.incompleteRuns.delete(id)
       }
     } else {
       state.closure.status = 'active'
@@ -3161,8 +3161,6 @@ async function runFormulaRecalc(
       }
       overlay.set(candidate.key, candidate.cell)
     }
-    if (incompleteRun) state.recalc.incompleteRuns.add(sheetId)
-    else state.recalc.incompleteRuns.delete(sheetId)
     state.recalc.overlay.set(sheetId, overlay)
     state.recalc.follow.set(sheetId, { anchorRow: viewportStartRow, complete: windowComplete })
     const loaded = state.loadedRanges.get(sheetId)
@@ -5122,7 +5120,9 @@ export function formulaKeepsCache(formula: string, hasCachedValue = true): boole
 /// the cached spill on open: the engine's array-context evaluation is
 /// unreliable (AGGREGATE/ROW-division idioms collapse to the IFERROR
 /// fallback), and a master re-spilling while a viewport install left its
-/// followers holding cached values reports #SPILL!.
+/// followers holding cached values reports #SPILL!. The exception is a dynamic
+/// array stored without its spill — this editor saves only the anchor — which
+/// shows nothing below it unless the engine spills it again.
 export function formulaCellKeepsCache(cell: {
   readonly formula?: string | undefined
   readonly arrayRef?: string | undefined
@@ -5130,8 +5130,12 @@ export function formulaCellKeepsCache(cell: {
 }): boolean {
   if (!cell.formula) return false
   const usable = hasUsableCachedValue(cell.value)
-  if (cell.arrayRef && usable) return true
+  if (cell.arrayRef && usable && !isAnchorOnlySpill(cell.formula, cell.arrayRef)) return true
   return formulaKeepsCache(cell.formula, usable)
+}
+
+function isAnchorOnlySpill(formula: string, ref: string): boolean {
+  return !ref.includes(':') && spillsDynamicArray(formula)
 }
 
 /// A cached value worth keeping: present and not an error literal. An
@@ -6846,7 +6850,6 @@ async function preloadEntireWorkbookInner(
     if (state.formulaMode) {
       state.closure.pinned.clear()
       state.recalc.overlay.clear()
-      state.recalc.incompleteRuns.clear()
       if (!isManualCalculation(runtime)) requestFullRecalcAfterStream()
     }
     setMessage(t('appFullyLoaded'))
@@ -9093,8 +9096,7 @@ export function applyExternalLinkValues(
     applied += 1
   }
   // The values go to a map of their own: they are a fresh sidecar
-  // computation, so an incomplete engine run must not release them (the
-  // incompleteRuns flag only qualifies engine-derived values), and a save
+  // computation, so an incomplete engine run must not release them, and a save
   // counts them as pending work of its own. A report is complete for the
   // workbook, so it replaces the previous external values.
   state.recalc.externalOverlay.clear()

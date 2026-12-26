@@ -200,7 +200,6 @@ async function harness(tabs: Tab[]) {
       ),
       formulaCells: new Map(),
       overlay: new Map(),
-      incompleteRuns: new Set(),
       follow: new Map(),
       running: false,
       lastRunAt: 0,

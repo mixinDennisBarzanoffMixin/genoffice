@@ -4,13 +4,12 @@ import {
   cellKey,
   closureFetchRanges,
   computeFormulaClosure,
-  containsUnresolvedNames,
-  parseFormulaReferences,
   recalcReadRanges,
   shiftPinnedCells,
   type ClosureSheetInput,
 } from '../src/renderer/formula-closure'
 import { formulaKeepsCache, usesLocaleDependentFunction } from '../src/renderer/univer-sync'
+import { containsUnresolvedNames, parseFormulaReferences } from '../src/shared/formula-references'
 
 const sheet = (
   id: string,
