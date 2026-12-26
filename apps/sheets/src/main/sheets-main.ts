@@ -3834,12 +3834,13 @@ export function registerSheetsIpc(): void {
     const read: PartReader = async (path) =>
       path === 'xl/connections.xml' ? connectionsXml : undefined
     const source = await connectionSourceOf(read, request.connectionId)
-    if (!source) throw new Error('This workbook has no refreshable web query with that id.')
-    const table = await fetchRemoteTable(source)
-    if (!table) throw new Error('Could not read a table from that address.')
+    if (!source) return workbookRefreshResultSchema.parse({ ok: false, reason: 'missing' })
+    const result = await fetchRemoteTable(source)
+    if (!result.ok) return workbookRefreshResultSchema.parse(result)
     return workbookRefreshResultSchema.parse({
-      headers: [...table.headers],
-      rows: table.rows.map((row) => [...row]),
+      ok: true,
+      headers: [...result.table.headers],
+      rows: result.table.rows.map((row) => [...row]),
     })
   })
 

@@ -239,7 +239,6 @@ import { ImportProgressCard } from './ImportProgressCard'
 import { useImportProgress } from './import-progress'
 import {
   a1RangeToTarget,
-  planTableRefresh,
 } from '@genoffice/xlsx-gateway/gateway/xlsx-connection-refresh'
 import { traceWorkbookDependents, traceWorkbookPrecedents } from './ai/formula-audit'
 import { createFilesSkill } from './ai/files-skill'
@@ -498,6 +497,8 @@ import { installInvalidDataMarkerSuppression } from './data-validation-marker'
 import { installThreadedCommentAffordances, type ThreadHover } from './threaded-comment-marker'
 import { threadPane, threadStore } from './threaded-comments'
 import { ThreadHoverCard, ThreadedCommentsPane } from './ThreadedCommentsPane'
+import { QueriesPane } from './QueriesPane'
+import { queriesStore, refreshQuery, type QueryState } from './queries'
 import { NotePictureHoverCard, NotePicturesPane } from './NotePicturesPane'
 import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
@@ -4985,6 +4986,7 @@ export function App({
   // its rows fill — the destination Excel writes, not the queryTable's own.
   useEffect(() => {
     const sessionId = workbookFile?.sessionId
+    queriesStore.reset()
     if (!sessionId) {
       setQueryConnections([])
       return
@@ -5004,72 +5006,27 @@ export function App({
     }
   }, [workbookFile?.sessionId])
 
-  /**
-   * Refresh one query: main resolves the URL from the workbook and fetches the
-   * table through the SSRF gate, then the plan turns it into grid values for
-   * the range the query fills. Numbers go in as numbers (Excel's web query
-   * does the same — a SUM over a text copy would read zeros), and the whole
-   * writable region is written so cells a shrinking answer no longer fills are
-   * cleared instead of keeping stale rows. A ListObject's header cells are
-   * preserved: Excel repairs the whole table when a header cell differs from
-   * its column name, so the fetched page's header row never overwrites them.
-   */
-  async function refreshQueryConnection(connectionId: string): Promise<void> {
-    const connection = queryConnections.find((c) => c.id === connectionId)
+  /** Refreshes one query and keeps its pane row in step. */
+  async function refreshConnection(id: string, connection: QueryConnection): Promise<void> {
     const sessionId = workbookFile?.sessionId
-    const runtime = univerRef.current
-    if (!connection || !sessionId || !runtime) return
-    setMessage(t('appQueryRefreshing', { name: connection.name }))
-    try {
-      const table = await window.desktopApi.refreshWorkbookConnection({
-        sessionId,
-        connectionId: connection.id,
-      })
-      const target = a1RangeToTarget(connection.range, connection.sheetName)
-      const worksheet = target
-        ? runtime.univerAPI.getActiveWorkbook()?.getSheetByName(connection.sheetName)
-        : undefined
-      if (!target || !worksheet) throw new Error('The query has no target range.')
-      if (table.headers.length === 0 && table.rows.length === 0) {
-        throw new Error('The query returned no rows.')
-      }
-      const plan = planTableRefresh(target, table, {
-        headerRows: connection.headerRows,
-        totalsRows: connection.totalsRows,
-        hasTable: connection.hasTable,
-      })
-      // Only the writable region is touched: a ListObject's header row and
-      // totals row stay exactly as they were.
-      if (plan.values.length > 0) {
-        const matrix: ICellData[][] = plan.values.map((row) =>
-          row.map((value) => ({ v: value, f: null, si: null, p: null })),
-        )
-        worksheet
-          .getRange(plan.startRow, target.startColumn, plan.values.length, target.width)
-          .setValues(matrix)
-      }
-      // Growing the destination range is out of scope: say so rather than drop
-      // the extra rows silently.
-      if (plan.droppedRows > 0) {
-        setMessage(
-          t('appQueryRefreshedClipped', {
-            name: connection.name,
-            rows: table.rows.length,
-            dropped: plan.droppedRows,
-          }),
-        )
-      } else {
-        setMessage(t('appQueryRefreshed', { name: connection.name, rows: table.rows.length }))
-      }
-    } catch {
-      setMessage(t('appQueryRefreshFailed', { name: connection.name }))
-    }
+    if (!sessionId) return
+    queriesStore.set(id, { phase: 'refreshing' })
+    const state = await refreshQuery({ sessionId, tables: tableDesignContext() }, connection).catch(
+      (): QueryState => ({ phase: 'failed', reason: 'unreachable' }),
+    )
+    queriesStore.set(id, state)
+    const lazy = lazyWorkbookRef.current
+    if (lazy) setPendingEdits(journalSize(lazy.editJournal))
   }
 
   function handleRibbonCommand(command: string): void {
     if (readonly && !viewing(command)) return
     if (command.startsWith('query-refresh:')) {
-      void refreshQueryConnection(command.slice('query-refresh:'.length))
+      const id = command.slice('query-refresh:'.length)
+      const connection = queryConnections.find((c) => c.id === id)
+      if (!connection) return
+      queriesStore.show()
+      void refreshConnection(`connection:${id}`, connection)
       return
     }
     if (command === 'workbook-change-password') {
@@ -6661,11 +6618,6 @@ export function App({
         activeCellA1={activeCellA1}
         onGoToReference={(ref) => goToReferenceImpl(dataToolsContext(), ref)}
         onListDefinedNames={() => listDefinedNamesImpl(dataToolsContext())}
-        onReadWorkbookQueries={() =>
-          workbookFile
-            ? window.desktopApi.readWorkbookQueries({ sessionId: workbookFile.sessionId })
-            : Promise.resolve([])
-        }
         onReadPasteSpecialSource={readPasteSpecialSourceFromRuntime}
         onPasteSpecial={handlePasteSpecial}
         functionArguments={functionArgumentsHost}
@@ -6707,6 +6659,26 @@ export function App({
         />
       )}
       <ThreadedCommentsPane getRuntime={getRuntime} />
+      <QueriesPane
+        readonly={readonly}
+        load={() =>
+          workbookFile
+            ? window.desktopApi.readWorkbookQueries({ sessionId: workbookFile.sessionId })
+            : Promise.resolve([])
+        }
+        connections={queryConnections}
+        reload={workbookFile?.sessionId}
+        onRefresh={refreshConnection}
+        onGo={(ref) => goToReferenceImpl(dataToolsContext(), ref)}
+        onRead={(sheet, range, rows, columns) => {
+          const target = a1RangeToTarget(range, sheet)
+          const worksheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getSheetByName(sheet)
+          if (!target || !worksheet) return []
+          return worksheet
+            .getRange(target.startRow, target.startColumn, Math.min(rows, target.height), Math.min(columns, target.width))
+            .getDisplayValues()
+        }}
+      />
       <NotePicturesPane
         file={workbookFile}
         pending={pendingNotePictures()}

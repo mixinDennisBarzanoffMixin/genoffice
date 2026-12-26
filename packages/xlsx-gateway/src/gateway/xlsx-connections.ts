@@ -16,6 +16,8 @@ import {
 export type WorkbookQueryKind = 'powerQuery' | 'web' | 'text' | 'database' | 'other'
 
 export interface WorkbookQuery {
+  /// The `<connection>`'s id, which the query's refresh and removal name.
+  readonly id: string
   /// The Power Query query name, or the connection name for other kinds.
   readonly name: string
   readonly kind: WorkbookQueryKind
@@ -65,7 +67,7 @@ interface QueryTableHost {
 
 interface ParsedConnection {
   readonly id: string
-  readonly query: Omit<WorkbookQuery, 'destination'>
+  readonly query: Omit<WorkbookQuery, 'destination' | 'id'>
 }
 
 function attribute(xml: string, name: string): string | undefined {
@@ -257,6 +259,6 @@ function withDestinations(
 ): WorkbookQuery[] {
   return connections.map(({ id, query }) => {
     const destination = destinations.get(id)
-    return destination ? { ...query, destination } : query
+    return destination ? { id, ...query, destination } : { id, ...query }
   })
 }

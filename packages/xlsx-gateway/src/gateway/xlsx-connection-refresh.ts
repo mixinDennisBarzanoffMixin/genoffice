@@ -90,22 +90,13 @@ export interface TableRefreshPlan {
  * rightly rejects, so it would only fail with "could not refresh". A
  * connection-only query has no rows of its own, and a Power Query needs an M
  * interpreter for its DataMashup definition.
- *
- * `listWorkbookQueries` returns one entry per `<connection>` in document
- * order, and `parseConnections` returns the same connections in the same
- * order, so the connection id is zipped in from the latter.
  */
 export async function refreshableQueriesOf(read: PartReader): Promise<RefreshableQuery[]> {
-  const queries = await listWorkbookQueries(read)
-  if (queries.length === 0) return []
-  const connectionsXml = await read('xl/connections.xml')
-  const ids = connectionsXml === undefined ? [] : parseConnections(connectionsXml).map((c) => c.id)
   const out: RefreshableQuery[] = []
-  for (const [index, query] of queries.entries()) {
-    const id = ids[index]
-    if (id === undefined || query.kind !== 'web' || !query.source || !query.destination) continue
+  for (const query of await listWorkbookQueries(read)) {
+    if (query.kind !== 'web' || !query.source || !query.destination) continue
     out.push({
-      id,
+      id: query.id,
       name: query.name,
       kind: 'web',
       source: query.source,

@@ -1,0 +1,226 @@
+/**
+ * Data › Queries & Connections: what the pane knows about each query in this
+ * session (refreshing, failed and why, refreshed when and how many rows), and
+ * the refresh itself — fetch through main, write the rows, and grow or shrink
+ * the range the query loads to so that every fetched row lands.
+ */
+import type { ICellData } from '@univerjs/core'
+import {
+  a1RangeToTarget,
+  planTableRefresh,
+  type RefreshTarget,
+} from '@genoffice/xlsx-gateway/gateway/xlsx-connection-refresh'
+import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
+
+import type { WorkbookConnection, WorkbookQueriesResult } from '../shared/desktop-api'
+import { resizeTable, type TableDesignContext } from './table-design-actions'
+import { univerDefinedNames } from './univer-sync'
+import type { UniverWorksheet } from './univer-state'
+
+export type Query = WorkbookQueriesResult[number]
+
+export type QueryFailure =
+  | 'blocked'
+  | 'unreachable'
+  | 'tooLarge'
+  | 'status'
+  | 'notTable'
+  | 'missing'
+  | 'empty'
+  | 'target'
+  | 'table'
+
+export type QueryState =
+  | { readonly phase: 'idle' }
+  | { readonly phase: 'refreshing' }
+  | { readonly phase: 'failed'; readonly reason: QueryFailure; readonly status?: number }
+  | { readonly phase: 'done'; readonly at: number; readonly rows: number; readonly range: string }
+
+type Listener = () => void
+
+/// One pane per editor frame: the ribbon's Refresh menu and the pane read and
+/// write the same states.
+class QueriesStore {
+  private open = false
+  private states = new Map<string, QueryState>()
+  private ranges = new Map<string, string>()
+  private version = 0
+  private listeners = new Set<Listener>()
+
+  subscribe = (listener: Listener): (() => void) => {
+    this.listeners.add(listener)
+    return () => void this.listeners.delete(listener)
+  }
+
+  getVersion = (): number => this.version
+
+  isOpen(): boolean {
+    return this.open
+  }
+
+  toggle(): void {
+    this.open = !this.open
+    this.emit()
+  }
+
+  show(): void {
+    this.open = true
+    this.emit()
+  }
+
+  close(): void {
+    this.open = false
+    this.emit()
+  }
+
+  state(id: string): QueryState {
+    const state = this.states.get(id)
+    return state ? state : { phase: 'idle' }
+  }
+
+  set(id: string, state: QueryState): void {
+    this.states.set(id, state)
+    if (state.phase === 'done') this.ranges.set(id, state.range)
+    this.emit()
+  }
+
+  /// The range a query fills now: a refresh this session may have grown it.
+  range(id: string, stored: string): string {
+    const range = this.ranges.get(id)
+    return range ? range : stored
+  }
+
+  /// A new workbook starts with no session states.
+  reset(): void {
+    this.states.clear()
+    this.ranges.clear()
+    this.open = false
+    this.emit()
+  }
+
+  private emit(): void {
+    this.version += 1
+    for (const listener of this.listeners) listener()
+  }
+}
+
+export const queriesStore = new QueriesStore()
+
+/// `'My Sheet'!A1:C21`, the form Go To resolves.
+export function qualifiedRange(sheet: string, range: string): string {
+  return `'${sheet.replaceAll("'", "''")}'!${range}`
+}
+
+/// The refreshable connection behind a listed query, if it is one.
+export function connectionOf(
+  query: Query,
+  connections: readonly WorkbookConnection[],
+): WorkbookConnection | undefined {
+  return connections.find((c) => c.id === query.id)
+}
+
+export interface RefreshContext {
+  readonly sessionId: string
+  readonly tables: TableDesignContext
+}
+
+function a1(target: RefreshTarget): string {
+  const start = formatAddress(target.startRow, target.startColumn)
+  const end = formatAddress(target.startRow + target.height - 1, target.startColumn + target.width - 1)
+  return `${start}:${end}`
+}
+
+function emptyRows(worksheet: UniverWorksheet, row: number, count: number, target: RefreshTarget): boolean {
+  const values = worksheet.getRange(row, target.startColumn, count, target.width).getValues()
+  return values.every((cells) => cells.every((value) => value === null || value === undefined || value === ''))
+}
+
+/// Points the query's `ExternalData_N` name at its new range, so the next
+/// refresh and the saved file find every row.
+function moveName(tables: TableDesignContext, sheet: string, from: string, to: string): void {
+  const names = univerDefinedNames(tables.univerRef.current)
+  const old = from.replaceAll('$', '').toUpperCase()
+  const name = names.find((defined) => {
+    const ref = defined.getFormulaOrRefString().replace(/^=/, '')
+    const bang = ref.lastIndexOf('!')
+    return /^ExternalData_/i.test(defined.getName()) && ref.slice(bang + 1).replaceAll('$', '').toUpperCase() === old
+  })
+  if (!name) return
+  const absolute = to
+    .split(':')
+    .map((cell) => cell.replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2'))
+    .join(':')
+  name.setRef(`${qualifiedRange(sheet, absolute)}`)
+}
+
+/**
+ * Refreshes one web query. Main resolves the address from the workbook and
+ * fetches it; the rows replace the query's range, which grows when more rows
+ * come back (rows are inserted when the cells below are taken, as Excel does)
+ * and shrinks when fewer do, so no fetched row is dropped and no stale row
+ * stays. A ListObject keeps its header cells and its totals row.
+ */
+export async function refreshQuery(
+  ctx: RefreshContext,
+  connection: WorkbookConnection,
+): Promise<QueryState> {
+  const result = await window.desktopApi.refreshWorkbookConnection({
+    sessionId: ctx.sessionId,
+    connectionId: connection.id,
+  })
+  if (!result.ok) {
+    return result.status === undefined
+      ? { phase: 'failed', reason: result.reason }
+      : { phase: 'failed', reason: result.reason, status: result.status }
+  }
+  if (result.headers.length === 0 && result.rows.length === 0) return { phase: 'failed', reason: 'empty' }
+  const runtime = ctx.tables.univerRef.current
+  const workbook = runtime?.univerAPI.getActiveWorkbook()
+  const worksheet = workbook?.getSheetByName(connection.sheetName)
+  const target = a1RangeToTarget(connection.range, connection.sheetName)
+  if (!workbook || !worksheet || !target) return { phase: 'failed', reason: 'target' }
+  const preserve = connection.hasTable && connection.headerRows > 0
+  const top = preserve ? Math.min(connection.headerRows, target.height) : 0
+  const totals = Math.max(0, connection.totalsRows)
+  const body = preserve ? result.rows.length : result.rows.length + 1
+  // A table keeps at least one data row; a range keeps at least its first row.
+  const height = Math.max(top + Math.max(body, 1) + totals, totals > 0 ? target.height : 1)
+  const grown: RefreshTarget = { ...target, height }
+  const extra = height - target.height
+  if (extra > 0) {
+    // New rows go above a totals row; below the range they are inserted only
+    // when the cells there hold something.
+    const at = target.startRow + target.height - totals
+    if (totals > 0 || !emptyRows(worksheet, target.startRow + target.height, extra, target)) {
+      worksheet.insertRowsBefore(at, extra)
+    }
+  }
+  const plan = planTableRefresh(grown, result, {
+    headerRows: connection.headerRows,
+    totalsRows: connection.totalsRows,
+    hasTable: connection.hasTable,
+  })
+  if (plan.values.length > 0) {
+    const matrix: ICellData[][] = plan.values.map((row) =>
+      row.map((value) => ({ v: value, f: null, si: null, p: null })),
+    )
+    worksheet.getRange(plan.startRow, target.startColumn, plan.values.length, target.width).setValues(matrix)
+  }
+  if (extra < 0) {
+    worksheet
+      .getRange(target.startRow + height, target.startColumn, -extra, target.width)
+      .clearContent()
+  }
+  const range = a1(grown)
+  if (extra !== 0 && connection.hasTable) {
+    workbook.setActiveSheet(worksheet)
+    worksheet.getRange(target.startRow, target.startColumn, 1, 1).activate()
+    const failure = await resizeTable(ctx.tables, range).then(
+      () => null,
+      (err: unknown) => err,
+    )
+    if (failure) return { phase: 'failed', reason: 'table' }
+  }
+  if (extra !== 0 && !connection.hasTable) moveName(ctx.tables, connection.sheetName, connection.range, range)
+  return { phase: 'done', at: Date.now(), rows: result.rows.length, range }
+}

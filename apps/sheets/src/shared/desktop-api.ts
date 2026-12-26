@@ -2741,6 +2741,7 @@ export const workbookQueriesResultSchema = z
   .array(
     z
       .object({
+        id: z.string().max(200),
         name: z.string().max(1_000),
         kind: z.enum(['powerQuery', 'web', 'text', 'database', 'other']),
         source: z.string().max(4_000).optional(),
@@ -3876,12 +3877,23 @@ export const workbookRefreshRequestSchema = z
   })
   .strict()
 
-export const workbookRefreshResultSchema = z
-  .object({
-    headers: z.array(z.string()),
-    rows: z.array(z.array(z.string())),
-  })
-  .strict()
+/** The fetched table, or why there is none (shown on the query's row). */
+export const workbookRefreshResultSchema = z.discriminatedUnion('ok', [
+  z
+    .object({
+      ok: z.literal(true),
+      headers: z.array(z.string()),
+      rows: z.array(z.array(z.string())),
+    })
+    .strict(),
+  z
+    .object({
+      ok: z.literal(false),
+      reason: z.enum(['blocked', 'unreachable', 'tooLarge', 'status', 'notTable', 'missing']),
+      status: z.number().int().optional(),
+    })
+    .strict(),
+])
 
 export type WorkbookConnection = z.infer<typeof workbookConnectionSchema>
 export type WorkbookConnectionsRequest = z.infer<typeof workbookConnectionsRequestSchema>
