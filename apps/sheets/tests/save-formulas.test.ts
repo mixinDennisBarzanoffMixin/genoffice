@@ -166,3 +166,12 @@ test('the save reads the rest while the host is still indexing, and only then as
   await refresh({ formulas: async () => { order.push('formulas'); return { ...inventory, cells: [], indexingComplete: ++asks > 1 } }, recalc: unused }, session, request(), async () => { order.push('meanwhile') })
   expect(order).toEqual(['formulas', 'meanwhile', 'formulas'])
 })
+
+test('a kept spill that reads a running total is followed to the end', async () => {
+  const total = Array.from({ length: 6 }, (_, row) => ({ row, column: 1, formula: row ? `=B${row}+A${row + 1}` : '=A1', value: 1 }))
+  const cells = [...total, { row: 0, column: 4, formula: '=SORT(B1:B6)', arrayRef: 'E1:E6', value: 1 }]
+  const cfg = request()
+  cfg.edits = [{ sheetId: 'sheet', row: 9, column: 9, writeValue: true, value: 9 }]
+  cfg.formulaValues = total.map(({ row, column, value }) => ({ sheetId: 'sheet', row, column, value }))
+  expect((await refresh({ formulas: async () => ({ ...inventory, unsupported: true, cells }), recalc: unused }, session, cfg, idle)).status.kind).toBe('refreshed')
+})

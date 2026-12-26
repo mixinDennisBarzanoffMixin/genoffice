@@ -126,7 +126,11 @@ function filed<T>(entries: readonly (readonly [Cell, T])[]) {
   const free = (skip: number[], at: number): number => {
     let found = at
     while (skip[found] !== undefined) found = skip[found]
-    for (let next = at; next !== found;) [next, skip[next]] = [skip[next], found]
+    for (let next = at; next !== found;) {
+      const after = skip[next]
+      skip[next] = found
+      next = after
+    }
     return found
   }
   const within = ({ sheet, left, right }: Area) => {
