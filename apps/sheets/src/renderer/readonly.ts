@@ -19,7 +19,7 @@ export function viewing(command: string): boolean {
   return percent >= 50 && percent <= 400
 }
 
-/** Navigation operations plus the existing facade commands for zoom and Go To. */
+/** Operations, plus the commands that move the selection or filter rows in this frame only: nothing is saved. */
 export function navigation(id: string, operation: boolean): boolean {
   if (id === 'ui.operation.open-replace-dialog') return false
   return operation || [
@@ -32,5 +32,26 @@ export function navigation(id: string, operation: boolean): boolean {
     'sheet.command.move-selection-enter-tab',
     'sheet.command.expand-selection',
     'doc.command-replace-snapshot',
+    // Excel's jumps: Ctrl+arrows, Home, Ctrl+Home/End and their Shift forms.
+    'genoffice.command.move-selection-excel-jump',
+    'genoffice.command.expand-selection-excel-jump',
+    'genoffice.command.select-sheet-home',
+    'genoffice.command.select-sheet-end',
+    'genoffice.command.select-row-home',
+    'genoffice.command.expand-row-home',
+    'genoffice.command.expand-sheet-home',
+    'genoffice.command.expand-sheet-end',
+    'genoffice.command.select-whole-column',
+    'genoffice.command.select-whole-row',
+    'genoffice.command.select-current-region',
+    'genoffice.command.activate-adjacent-sheet',
+    // The file's own filter buttons; adding, moving or removing a filter stays refused.
+    'sheet.command.set-filter-criteria',
+    'sheet.command.clear-filter-criteria',
+    'sheet.command.re-calc-filter',
+    'sheet.mutation.set-filter-criteria',
+    'sheet.mutation.re-calc-filter',
+    'sheet.command.set-table-filter',
+    'sheet.mutation.set-table-filter',
   ].includes(id)
 }

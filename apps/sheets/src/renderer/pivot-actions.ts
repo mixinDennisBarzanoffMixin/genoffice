@@ -40,7 +40,12 @@ import {
 import type { SlicerMember, SlicerUiState } from './SlicerPanel'
 import type { TimelineUiState } from './TimelinePanel'
 import { resolvePivotSource } from './pivot-source'
-import type { LazyWorkbookState, UniverRuntime, UniverWorksheet } from './univer-state'
+import {
+  journalSuppression,
+  type LazyWorkbookState,
+  type UniverRuntime,
+  type UniverWorksheet,
+} from './univer-state'
 import {
   applyAiPivotAdd,
   applyGrownPivotOutput,
@@ -107,6 +112,8 @@ export interface PivotActionContext {
   recordSlicerRemoval: (control: SlicerUiState) => void
   setMessage: (message: string) => void
   setPendingEdits: (count: number) => void
+  /** A viewer's slicer filters this frame only. */
+  readonly: boolean
 }
 
 type FilePivotMeta = WorkbookFile['sheets'][number]['pivotTables'][number]
@@ -902,7 +909,8 @@ export function applySlicerSelection(
   const state = ctx.lazyWorkbookRef.current
   const runtime = ctx.univerRef.current
   if (!state || !runtime) return t('appOpenXlsxFirst')
-  if (!state.formulaMode || !state.flags.preloadComplete) {
+  // A viewer's editor runs no formulas: the file's own results are the pivot's source.
+  if (!(state.formulaMode || ctx.readonly) || !state.flags.preloadComplete) {
     return t('appSlicerNeedsFullLoad')
   }
   const workbook = runtime.univerAPI.getActiveWorkbook()
@@ -927,8 +935,10 @@ export function applySlicerSelection(
     if (next === definition) return null
     const { data } = recomputePivotData(next, sourceValues)
     const bounds = parseRange(definition.outputRef)
+    // The view-only editor refuses writes; these are the filter's own and are never saved.
+    journalSuppression.active = ctx.readonly
     const newOutputRef = applyGrownPivotOutput(target, next, data, bounds)
-    if (pivot.cachePath !== null) {
+    if (pivot.cachePath !== null && !ctx.readonly) {
       // On save, the location ref is widened/shrunk to the new area; OOXML
       // write-back of the hidden entries themselves relies on refreshOnLoad
       // letting Excel rebuild (same strategy as the refresh growth path).
@@ -956,6 +966,8 @@ export function applySlicerSelection(
     return null
   } catch (error) {
     return error instanceof Error ? error.message : t('appSlicerFilterFailed')
+  } finally {
+    journalSuppression.active = false
   }
 }
 
