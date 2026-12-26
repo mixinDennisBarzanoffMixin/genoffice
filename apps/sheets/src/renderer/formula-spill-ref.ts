@@ -113,6 +113,9 @@ interface Change {
   unitId: string
   subUnitId?: string
   from?: { subUnitId: string }
+  to?: {
+    value: Record<number, Record<number, { custom?: { [SPILL_KEY]?: unknown } | null } | null>>
+  }
   range?: { startRow: number; endRow: number; startColumn: number; endColumn: number }
 }
 
@@ -125,6 +128,9 @@ function forget(univer: Univer, id: string, change: Change) {
   const inserted = id === InsertRowMutation.id || id === InsertColMutation.id
   const moved = [MoveRowsMutation.id, MoveColsMutation.id, MoveRangeMutation.id].includes(id)
   if (!rows && !moved && !inserted && id !== RemoveColMutation.id) return
+  // a moved range arrives as a copy made before this runs, size and all
+  for (const row of Object.values(change.to?.value || {}))
+    for (const cell of Object.values(row)) delete cell?.custom?.[SPILL_KEY]
   const name = change.subUnitId ? change.subUnitId : change.from?.subUnitId
   if (!name) return
   const sheet = univer

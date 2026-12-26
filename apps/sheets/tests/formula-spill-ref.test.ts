@@ -57,6 +57,20 @@ async function open(
       sheet.deleteRow(row)
       await settle()
     },
+    move: async (from: string, to: string) => {
+      await book.api.executeCommand('sheet.command.move-range', {
+        fromRange: sheet.getRange(from).getRange(),
+        toRange: sheet.getRange(to).getRange(),
+      })
+      await settle()
+    },
+    shift: async (at: string) => {
+      await sheet.getRange(at).activate()
+      await book.api.executeCommand('sheet.command.insert-range-move-right', {
+        range: sheet.getRange(at).getRange(),
+      })
+      await settle()
+    },
     read: (at: string) => sheet.getRange(at).getCellData()?.v,
   }
 }
@@ -142,7 +156,17 @@ describe('a spill reference', () => {
     await cut.remove(2)
     expect(cut.read('C1')).toBe('#REF!')
     cut.dispose()
-  }, 15_000)
+    const moved = await open('moved', structuredClone(stored))
+    await moved.set('D5', '=SUM(A1#)')
+    await moved.move('A1', 'F1')
+    expect(moved.read('D5')).toBe('#REF!')
+    moved.dispose()
+    const pushed = await open('pushed', structuredClone(stored))
+    await pushed.set('D5', '=SUM(A1#)')
+    await pushed.shift('A1')
+    expect(pushed.read('D5')).toBe('#REF!')
+    pushed.dispose()
+  }, 20_000)
 
   it('keeps the size of any array formula the file stored with its spill', () => {
     const cell = { row: 0, column: 0, value: 1, formula: '=TRANSPOSE(D1:F1)', arrayRef: 'A1:A3' }
