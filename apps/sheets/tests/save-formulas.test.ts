@@ -173,5 +173,14 @@ test('a kept spill that reads a running total is followed to the end', async () 
   const cfg = request()
   cfg.edits = [{ sheetId: 'sheet', row: 9, column: 9, writeValue: true, value: 9 }]
   cfg.formulaValues = total.map(({ row, column, value }) => ({ sheetId: 'sheet', row, column, value }))
-  expect((await refresh({ formulas: async () => ({ ...inventory, unsupported: true, cells }), recalc: unused }, session, cfg, idle)).status.kind).toBe('refreshed')
+  const run = async () => (await refresh({ formulas: async () => ({ ...inventory, unsupported: true, cells }), recalc: unused }, session, cfg, idle)).status.kind
+  expect(await run()).toBe('refreshed')
+  // a formula that only reads a spill writes one cell; one that spills may fill what E1 sorts
+  const typed = async (formula: string) => {
+    cfg.edits = [{ sheetId: 'sheet', row: 0, column: 3, writeValue: true, value: null, formula }]
+    cfg.formulaValues.push({ sheetId: 'sheet', row: 0, column: 3, value: 1 })
+    return run()
+  }
+  expect(await typed('=SUM($A$9#)')).toBe('refreshed')
+  expect(await typed('=SEQUENCE(9,9)')).toBe('not_refreshed')
 })

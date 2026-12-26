@@ -38,6 +38,11 @@ type Reference = ReturnType<typeof parseFormulaReferences>[number]
 
 // names and computed addresses may point anywhere
 const anywhere = (formula: string) => containsUnresolvedNames(formula) || /(?:INDIRECT|OFFSET)\s*\(/i.test(formula)
+// A formula typed to spill: its outermost call can, or it is a bare `A1#`. `SUM(A1#)` only reads a spill.
+const spills = (formula: string) => {
+  const call = /^=?\s*[\w.]+\(/.exec(formula)
+  return call ? spillsDynamicArray(`${call[0]})`) : /^=?[^(]*#/.test(formula)
+}
 // more cells than this in spill areas are not listed one by one
 const SPILLED = 100_000
 
@@ -270,7 +275,7 @@ export async function refresh(
     edits.push({ sheet, row, column, input: input(value, formula) })
     const old = formulas.get(key(sheet, row, column))
     if (old) cleared.push(...spilled(old))
-    if (formula !== undefined && spillsDynamicArray(formula)) spilling.push({ sheet, row, column })
+    if (formula !== undefined && spills(formula)) spilling.push({ sheet, row, column })
     if (formula !== undefined && formula !== '') formulas.set(key(sheet, row, column), { sheet, row, column, formula })
     else formulas.delete(key(sheet, row, column))
   }
