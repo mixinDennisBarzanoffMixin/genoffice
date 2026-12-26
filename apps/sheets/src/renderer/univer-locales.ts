@@ -270,6 +270,46 @@ export function insertRowsBelowLocale(pack: LocalePack): LocalePack {
   }
 }
 
+// [parameter key, shown name, help]
+const LET_PARAMETERS = [
+  [
+    'name1',
+    'name1',
+    'The first name to assign. Must start with a letter. Cannot be the output of a formula or conflict with range syntax.',
+  ],
+  ['nameValue1', 'name_value1', 'The value that is assigned to name1.'],
+  [
+    'calculationOrName2',
+    'calculation_or_name2',
+    'A calculation that uses the names before it, as the last argument, or a second name, which then needs its value and a calculation.',
+  ],
+  ['nameValue2', 'name_value2', 'The value that is assigned to calculation_or_name2.'],
+  [
+    'calculationOrName3',
+    'calculation_or_name3',
+    'The calculation that uses all the names, as the last argument, or a third name.',
+  ],
+] as const
+
+/**
+ * The help for a typed LET. Every sheets-formula pack defines LET twice and the
+ * second, without these parameters, wins, so the help showed the keys. English
+ * in every language, as the packs' own placeholder parameters mostly are.
+ */
+export function letParametersLocale(pack: LocalePack): LocalePack {
+  const formula = (pack['sheets-formula'] ?? {}) as Record<string, unknown>
+  const list = (formula.functionList ?? {}) as Record<string, object>
+  const parameters = Object.fromEntries(
+    LET_PARAMETERS.map(([key, name, detail]) => [key, { name, detail }]),
+  )
+  return {
+    'sheets-formula': {
+      ...formula,
+      functionList: { ...list, LET: { ...list.LET, functionParameter: parameters } },
+    },
+  }
+}
+
 /**
  * The right-click item that withholds the selected cells from the AI.
  *
@@ -310,6 +350,7 @@ export async function applyUniverLocale(runtime: UniverRuntime, lang: Lang): Pro
   const merged = mergeLocales(...packs) as LocalePack
   Object.assign(merged, numberAsTextAlertLocale(merged))
   Object.assign(merged, insertRowsBelowLocale(merged))
+  Object.assign(merged, letParametersLocale(merged))
   Object.assign(merged, hideFromAiLocale(merged, lang))
   const localeService = runtime.univer.__getInjector().get(LocaleService)
   localeService.load({ [entry.type]: merged } as unknown as ILocales)
