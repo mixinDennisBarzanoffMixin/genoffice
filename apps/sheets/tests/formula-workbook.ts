@@ -17,6 +17,7 @@ export function workbook(data: Partial<IWorkbookData>) {
   const runtime = installFormulaRuntime(univer)
   const api = FUniver.newAPI(univer)
   return {
+    univer,
     api,
     runtime,
     recalc: (edit: () => void) =>
