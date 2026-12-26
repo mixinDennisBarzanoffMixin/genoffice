@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  adoptSession,
   applyRangeInLoadedChunks,
   ensureLazyRangeLoaded,
   lazyCellEditable,
@@ -445,6 +446,64 @@ describe('ensureLazyRangeLoaded', () => {
       { row: 0, column: 5, data: { v: 'Owner' } },
       { row: 1, column: 5, data: { v: 'merrick' } },
     ])
+  })
+})
+
+describe('a range read on a session a save replaced', () => {
+  const worksheet = {
+    getSheetId: () => 'sheet-1',
+    getSheet: () => ({ getRowManager: () => ({ getRow: () => undefined }) }),
+  }
+  const runtime = { univerAPI: { getActiveWorkbook: () => ({ getActiveSheet: () => worksheet }) } }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /// Reads a range twice over, the second asked while the first is still on its way.
+  async function read(saved: boolean) {
+    const state = streamedState({})
+    const messages: string[] = []
+    const sessions: string[] = []
+    let fail = (_: Error): void => {}
+    const answer = new Promise<never>((_, reject) => (fail = reject))
+    vi.stubGlobal('window', {
+      desktopApi: {
+        readWorkbookRange: ({ sessionId }: { sessionId: string }) => {
+          sessions.push(sessionId)
+          if (sessions.length === 1) return answer
+          return Promise.reject(new Error('second read'))
+        },
+      },
+    })
+    const load = () =>
+      ensureLazyRangeLoaded(
+        runtime as never,
+        { current: state },
+        worksheet as never,
+        { startRow: 0, endRow: 3, startColumn: 0, endColumn: 3 },
+        (message) => messages.push(message),
+      )
+    const first = load()
+    if (saved) adoptSession(state, { ...state.file, sessionId: 'session-2' })
+    const second = load()
+    fail(new Error('Unknown workbook session'))
+    await Promise.all([first, second])
+    return { messages, sessions }
+  }
+
+  it('is not reported, and the read queued behind it asks the new session', async () => {
+    await expect(read(true)).resolves.toEqual({
+      messages: ['second read'],
+      sessions: ['session-1', 'session-2'],
+    })
+  })
+
+  it('is reported when the session is still the open one', async () => {
+    await expect(read(false)).resolves.toEqual({
+      messages: ['Unknown workbook session', 'second read'],
+      sessions: ['session-1', 'session-1'],
+    })
   })
 })
 
