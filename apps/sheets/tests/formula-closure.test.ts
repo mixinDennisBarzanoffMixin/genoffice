@@ -9,6 +9,7 @@ import {
   type ClosureSheetInput,
 } from '../src/renderer/formula-closure'
 import { formulaKeepsCache, usesLocaleDependentFunction } from '../src/renderer/univer-sync'
+import { containsUnresolvedNames, parseFormulaReferences } from '../src/shared/formula-references'
 
 const sheet = (
   id: string,
@@ -17,7 +18,6 @@ const sheet = (
   rowCount = 100,
   columnCount = 20,
 ): ClosureSheetInput => ({ id, name, rowCount, columnCount, formulas })
-import { containsUnresolvedNames, parseFormulaReferences } from '../src/shared/formula-references'
 
 describe('parseFormulaReferences', () => {
   it('parses cells, ranges, absolutes, and qualified references', () => {
