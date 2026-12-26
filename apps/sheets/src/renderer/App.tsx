@@ -5401,7 +5401,6 @@ export function App({
     // in the engine and in the menu alike.
     if (!readonly) resetCalculationMode(univerRef.current)
     setCalcManual(false)
-    // Values verified against the previous workbook mean nothing for this one.
     const previous = lazyWorkbookRef.current
     if (previous) {
       clearLazyState(previous)

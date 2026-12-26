@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { containsUnresolvedNames } from '../src/renderer/formula-closure'
+import { containsUnresolvedNames } from '../src/shared/formula-references'
 import { formulaCellKeepsCache } from '../src/renderer/univer-sync'
 
 describe('a stored result and whether the grid calculates again', () => {

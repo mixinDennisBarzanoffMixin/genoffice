@@ -125,9 +125,10 @@ export interface CachedFormulaValue {
 }
 
 /**
- * What the grid's engine holds for every formula cell, for a save to store: the
- * server's engine does not know every function the grid does. Only for a fully
- * loaded workbook, whose engine computes from every cell. A cell this engine
+ * What the grid's engine holds for every formula cell it calculates, for a save
+ * to store: the server's engine does not know every function the grid does. Only
+ * for a fully loaded workbook. A cell installed from the file's stored result has
+ * no formula here, and the save asks the server about it and what reads it. A cell this engine
  * could not compute either (`#NAME?`, or the file's cached result shown over its
  * error) is left out, so the save reports it instead of storing it.
  */
@@ -160,6 +161,8 @@ export function engineFormulaValues(
       if (isErrorResult(value) && cell?.value !== value) return []
       if (engineResultKeepsCache(String(value), at.formula)) return []
       if (typeof value === 'number' && !Number.isFinite(value)) return []
+      // the save request refuses a longer string, and with it the whole save
+      if (typeof value === 'string' && value.length > 10_000) return []
       return [
         {
           sheetId,

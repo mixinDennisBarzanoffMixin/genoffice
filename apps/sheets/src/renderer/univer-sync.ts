@@ -114,7 +114,6 @@ import {
 } from './edit-journal'
 import { sharedFormulaResolverFor } from './shared-formula-journal'
 import {
-  containsUnresolvedNames,
   cellKey,
   closureFetchRanges,
   computeFormulaClosure,
@@ -124,6 +123,7 @@ import {
   recalcReadRanges,
   type ClosureSheetInput,
 } from './formula-closure'
+import { containsUnresolvedNames } from '../shared/formula-references'
 import { isPlainArithmeticFormula } from './formula-cached-fallback'
 import { degradeQuadraticFormulaCells } from './formula-cost'
 import { spillsDynamicArray } from '@genoffice/xlsx-gateway/gateway/future-functions'

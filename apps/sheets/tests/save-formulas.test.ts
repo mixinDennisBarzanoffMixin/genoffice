@@ -108,3 +108,16 @@ test('a formula neither engine can calculate is reported, and the others are sti
   expect(result.values).toEqual([{ sheetName: 'Data', cells: [{ row: 0, column: 1, value: 10 }] }])
   expect(result.status).toEqual({ kind: 'not_refreshed', reason: 'unsupported', count: 1 })
 })
+test('a result the editor calculated from a kept one is asked of the server with it', async () => {
+  const cfg = request()
+  // B1 (=Rate*A1) is installed from the file's cache, so only C1 (=B1+1) comes from the editor, stale
+  cfg.formulaValues.push({ sheetId: 'sheet', row: 0, column: 2, value: 11 })
+  const chain = { ...inventory, cells: [{ row: 0, column: 1, formula: '=Rate*A1', value: 10 }, { row: 0, column: 2, formula: '=B1+1', value: 11 }] }
+  const answer = (column: number, value: number) => ({ ...cell, column, formatted: String(value), number: value, value: { kind: 'number' as const, value } })
+  const result = await refresh({ formulas: async () => chain, recalc: async args => {
+    expect(args.reads).toHaveLength(2)
+    return { cells: [answer(1, 20), answer(2, 21)], cached: false }
+  } }, session, cfg)
+  expect(result.values[0]?.cells).toEqual([{ row: 0, column: 1, value: 20 }, { row: 0, column: 2, value: 21 }])
+  expect(result.status.kind).toBe('refreshed')
+})

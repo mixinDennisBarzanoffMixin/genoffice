@@ -4,8 +4,6 @@ import {
   cellKey,
   closureFetchRanges,
   computeFormulaClosure,
-  containsUnresolvedNames,
-  parseFormulaReferences,
   recalcReadRanges,
   shiftPinnedCells,
   type ClosureSheetInput,
@@ -19,6 +17,7 @@ const sheet = (
   rowCount = 100,
   columnCount = 20,
 ): ClosureSheetInput => ({ id, name, rowCount, columnCount, formulas })
+import { containsUnresolvedNames, parseFormulaReferences } from '../src/shared/formula-references'
 
 describe('parseFormulaReferences', () => {
   it('parses cells, ranges, absolutes, and qualified references', () => {

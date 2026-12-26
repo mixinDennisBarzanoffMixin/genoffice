@@ -1,4 +1,5 @@
 import { input } from '../shared/recalc-input'
+import { containsUnresolvedNames, parseFormulaReferences, unquote } from '../shared/formula-references'
 export { input } from '../shared/recalc-input'
 import { z } from 'zod'
 import { workbookFormulaCellsResultSchema, type WorkbookSaveRequest } from '../shared/desktop-api'
@@ -26,7 +27,43 @@ const key = (sheet: string, row: number, column: number) => JSON.stringify([shee
 const INDEX_POLLS = 50
 const INDEX_POLL_MS = 20
 
-/** A complete, bounded snapshot inventory; never renderer viewport/overlay values. */
+// The existing canonical command permits 128 read rectangles; no cap expansion.
+const READS = 128
+type Formula = { sheet: string; row: number; column: number; formula: string }
+
+/**
+ * The formulas to ask the server about: those the editor sent no value for, and
+ * those that read one of them, since the editor calculated these from a result
+ * it kept from the file. Stops once there are more than the server can answer.
+ */
+function unsettled(formulas: ReadonlyMap<string, Formula>, held: ReadonlyMap<string, unknown>) {
+  const asked = new Map([...formulas].filter(([id]) => !held.has(id)))
+  // names and computed addresses may point anywhere
+  const rest = new Map([...formulas].filter(([id]) => held.has(id)).map(([id, cell]) => [id, {
+    cell,
+    anywhere: containsUnresolvedNames(cell.formula) || /(?:INDIRECT|OFFSET)\s*\(/i.test(cell.formula),
+    references: parseFormulaReferences(cell.formula),
+  }]))
+  // a Map is walked in the order of insertion, so the cells added here are walked too
+  for (const source of asked.values()) {
+    if (asked.size > READS) break
+    for (const [id, { cell, anywhere, references }] of rest) {
+      const reads = anywhere || references.some(({ qualifier, token }) =>
+        (qualifier === undefined ? cell.sheet : unquote(qualifier)).toLowerCase() === source.sheet.toLowerCase() &&
+        (token.startRow === null || token.endRow === null || (source.row >= token.startRow && source.row <= token.endRow)) &&
+        (token.startColumn === null || token.endColumn === null || (source.column >= token.startColumn && source.column <= token.endColumn)))
+      if (!reads) continue
+      rest.delete(id)
+      asked.set(id, cell)
+    }
+  }
+  return asked
+}
+
+/**
+ * The results a save stores, over the complete formula inventory of the
+ * snapshot: the editor's own where it has them, the server's for the rest.
+ */
 export async function refresh(
   access: ReturnType<XlsxSidecarClient['forSave']>,
   session: { snapshotPath: string; sheetNames: ReadonlyMap<string, string> },
@@ -83,7 +120,7 @@ export async function refresh(
       status: { kind: reason === 'complete' ? 'refreshed' as const : 'not_refreshed' as const, reason, count },
     }
   }
-  const formulas = new Map<string, { sheet: string; row: number; column: number; formula: string }>()
+  const formulas = new Map<string, Formula>()
   for (const { sheet, result } of inventory) {
     if (!result.indexingComplete || result.truncated) return save('inventory')
     for (const cell of result.cells) {
@@ -108,13 +145,12 @@ export async function refresh(
       edit(name(fill.sheetId), row, column, fill.value)
     }
   }
-  const missing = new Map([...formulas].filter(([id]) => !held.has(id)))
+  const missing = unsettled(formulas, held)
   if (!missing.size) return save('complete')
   if (size > 10_000) return save('limit', missing.size)
   // Shared, array and data-table formulas need coverage beyond ordinary formula coordinates.
   if (inventory.some(({ result }) => result.unsupported)) return save('unsupported', missing.size)
-  // The existing canonical command permits 128 read rectangles; no cap expansion.
-  if (missing.size > 128) return save('limit', missing.size)
+  if (missing.size > READS) return save('limit', missing.size)
   // A workbook the engine cannot recalculate is still saved: its cached values stay and the person is told.
   const answer = await access.recalc({
     path: session.snapshotPath, edits,
@@ -135,6 +171,8 @@ export async function refresh(
     seen.add(id)
     const locale = formula.formula.split('"').some((text, index) => index % 2 === 0 && /(?:^|[^A-Z0-9_.])(?:NUMBERSTRING|DOLLAR)\s*\(/.test(text.toUpperCase()))
     if (!cell.isFormula || cell.value === null || cell.reason !== null || (cell.isError && (cell.formatted === '#NAME?' || cell.formatted === '#ERROR!')) || locale) { count++; continue }
+    // the server's answer replaces what the editor calculated from a kept result
+    held.delete(id)
     found.push({ sheet: cell.sheet, row: cell.row, column: cell.column, value: cell.value.kind === 'error' ? { error: cell.value.value } : cell.value.value })
   }
   if (seen.size !== missing.size) throw new Error('Formula result coordinates missing')

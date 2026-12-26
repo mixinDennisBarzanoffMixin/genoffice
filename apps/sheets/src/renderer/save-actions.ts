@@ -35,14 +35,14 @@ import {
   handleExportCsv,
   serializeActiveSheetCsv,
 } from './csv-export'
-import { settleFormulas } from './formula-settle'
+import { FORMULA_SETTLE_TIMEOUT_MS, settleFormulas } from './formula-settle'
+import { isManualCalculation } from './calc-options'
 import type { WorkbookTransition } from './formula-runtime'
-import type { CellScalar, CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
+import type { CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
 /// The slicerState member of a save request (zod: non-strict object shape).
 type WorkbookSlicerSaveState = NonNullable<WorkbookSaveRequest['slicerState']>
 import type { ExternalLinkOps } from '../shared/desktop-api'
-import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 import { engineFormulaValues, type CachedFormulaValue } from './formula-values'
 import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
 import { t } from './i18n/locale'
@@ -61,8 +61,6 @@ import {
   collectDvStates,
   collectFilterStates,
   collectNoteStates,
-  modelCellValue,
-  recalcResultKeepsCache,
 } from './univer-sync'
 import type { LazyWorkbookState, PinnedClosureCell, UniverRuntime } from './univer-state'
 
@@ -206,12 +204,14 @@ export async function handleSave(
   const state = ctx.lazyWorkbookRef.current
   // The engine calculates after an edit lands: a save that reads it without
   // waiting would store the results from before the last edit.
+  // In manual calculation an edit calculates nothing, so the server answers.
   const calculated =
     state?.formulaMode === true &&
     state.flags.preloadComplete &&
+    !isManualCalculation(ctx.univerRef.current) &&
     (await ctx.univerRef.current?.univerAPI
       .getFormula()
-      .onCalculationResultApplied()
+      .onCalculationResultApplied(FORMULA_SETTLE_TIMEOUT_MS)
       .then(
         () => true,
         (error: unknown) => {
