@@ -21,6 +21,7 @@ export type Query = WorkbookQueriesResult[number]
 
 export type QueryFailure =
   | 'blocked'
+  | 'room'
   | 'insecure'
   | 'unreachable'
   | 'tooLarge'
