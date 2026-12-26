@@ -8510,13 +8510,18 @@ function applyDxfFormat(
   return styled
 }
 
-/** The size of the spill a cell shows from the file's values, for `A1#` to read. */
-function keptSpill(cell: WorkbookRangeResult['cells'][number]) {
-  if (!cell.arrayRef || !cell.formula || !spillsDynamicArray(cell.formula)) return {}
-  if (!formulaCellKeepsCache(cell)) return {}
+/** The spill a cell shows from the file's values, for `A1#` to read. */
+export function keptSpill(cell: WorkbookRangeResult['cells'][number]) {
+  // any array formula can have spilled in Excel: TRANSPOSE and =A1:A3*2 as well as SEQUENCE
+  if (!cell.arrayRef?.includes(':') || !formulaCellKeepsCache(cell)) return {}
   const bounds = parseRange(cell.arrayRef)
   return {
-    [SPILL_KEY]: [bounds.endRow - bounds.startRow, bounds.endColumn - bounds.startColumn],
+    [SPILL_KEY]: [
+      bounds.endRow - bounds.startRow,
+      bounds.endColumn - bounds.startColumn,
+      // a write keeps `custom`, so the size holds only while the cell still shows this
+      typeof cell.value === 'boolean' ? Number(cell.value) : cell.value,
+    ],
   }
 }
 
@@ -8524,7 +8529,7 @@ function installCustom(
   shrink: boolean,
   style: WorkbookCellStyle | undefined,
   spill: ReturnType<typeof keptSpill>,
-): { custom?: Record<string, boolean | number[]> } {
+): { custom?: Record<string, unknown> } {
   const custom = {
     ...spill,
     ...(shrink ? { [SHRINK_TO_FIT_KEY]: true } : {}),

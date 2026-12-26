@@ -6,6 +6,8 @@ import {
   withFutureFunctionMarkers,
 } from '../../../packages/xlsx-gateway/src/gateway/future-functions'
 import { installExcel365Functions } from '../src/renderer/excel-365-functions'
+import { computeFormulaClosure } from '../src/renderer/formula-closure'
+import { keptSpill } from '../src/renderer/univer-sync'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 import { workbook } from './formula-workbook'
 
@@ -98,14 +100,41 @@ describe('a spill reference', () => {
   it('reads a spill the file stored', async () => {
     // Excel's values with no formula: the anchor carries the size
     const book = await open('kept', {
-      0: { 0: { v: 1, custom: { spill: [2, 0] } } },
+      0: { 0: { v: 1, custom: { spill: [2, 0, 1] } } },
       1: { 0: { v: 2 } },
       2: { 0: { v: 3 } },
     })
     await book.set('B1', '=SUM(A1#)')
     expect(book.read('B1')).toBe(6)
+    // typed over, the cell is a constant and spills nothing
+    await book.value('A1', 7)
+    expect(book.read('B1')).toBe('#REF!')
     book.dispose()
   }, 5_000)
+
+  it('keeps the size of any array formula the file stored with its spill', () => {
+    const cell = { row: 0, column: 0, value: 1, formula: '=TRANSPOSE(D1:F1)', arrayRef: 'A1:A3' }
+    expect(keptSpill(cell)).toEqual({ spill: [2, 0, 1] })
+    expect(keptSpill({ ...cell, arrayRef: 'A1' })).toEqual({})
+  })
+
+  it('gives up the streamed-workbook closure for a formula that reads a spill', () => {
+    for (const formula of ['=SUM(A1#)', '=SUM(ANCHORARRAY(Data!A1))'])
+      expect(
+        computeFormulaClosure(
+          [
+            {
+              id: 's',
+              name: 'Data',
+              rowCount: 9,
+              columnCount: 9,
+              formulas: [{ row: 0, column: 1, formula }],
+            },
+          ],
+          100,
+        ),
+      ).toEqual({ ok: false, reason: 'formula reads a whole spill' })
+  })
 
   it('is stored the way Excel spells it', () => {
     const stored = (typed: string) => withFutureFunctionMarkers(typed)

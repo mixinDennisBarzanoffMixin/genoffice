@@ -18,7 +18,8 @@ type Sheets<T> = Record<string, Record<string, T | undefined> | undefined>
 
 /**
  * A spill Excel stored is shown from the file's values, so its first cell has no
- * formula: `ICellData.custom` keeps its size, `[rows, columns]` past that cell.
+ * formula: `ICellData.custom` keeps `[rows, columns, value]`, the size past that
+ * cell and what the file showed in it.
  */
 export const SPILL_KEY = 'spill'
 
@@ -83,11 +84,12 @@ function spilled(value: FunctionVariantType): FunctionVariantType {
   }
   if (area) return spill(area)
   const cell = anchor.getUnitData()[unit]?.[sheet]?.cellData.getValue(row, column) as
-    { f?: string; si?: string; custom?: { [SPILL_KEY]?: [number, number] } } | undefined
+    | { f?: string; si?: string; v?: unknown; custom?: { [SPILL_KEY]?: [number, number, unknown] } }
+    | undefined
   // a one-cell result has no area
   if (cell?.f || cell?.si) return value
   const kept = cell?.custom?.[SPILL_KEY]
-  if (kept)
+  if (kept && String(cell.v) === String(kept[2]))
     return spill({
       startRow: row,
       startColumn: column,
