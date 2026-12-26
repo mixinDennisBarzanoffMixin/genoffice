@@ -1192,6 +1192,7 @@ export const th = {
   appQueriesFailEmpty: '{host} returned no rows',
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
+  appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appErrorCheckingDetail: 'สแกนหาค่าผิดพลาดในชีต',
   appErrorsFound: 'พบข้อผิดพลาด {count} รายการ — ที่ {cell}: {value}',
   appCheckingErrors: 'กำลังสแกนหาข้อผิดพลาดทั่วทั้งชีต…',

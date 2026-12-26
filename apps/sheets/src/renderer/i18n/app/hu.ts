@@ -1251,6 +1251,7 @@ export const hu = {
   appQueriesFailEmpty: '{host} returned no rows',
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
+  appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appErrorCheckingDetail: 'Hibaértékek keresése a munkalapon',
   appErrorsFound: '{count} hiba — {cell}: {value}',
   appCheckingErrors: 'Hibák keresése a teljes munkalapon…',

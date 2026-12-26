@@ -1268,6 +1268,7 @@ export const it = {
   appQueriesFailEmpty: '{host} returned no rows',
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
+  appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appErrorCheckingDetail: 'Cerca valori di errore nel foglio',
   appErrorsFound: '{count} errori — in {cell}: {value}',
   appCheckingErrors: 'Ricerca errori in corso su tutto il foglio…',

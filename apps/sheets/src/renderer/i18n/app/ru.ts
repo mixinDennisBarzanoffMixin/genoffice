@@ -1247,6 +1247,7 @@ export const ru = {
   appQueriesFailEmpty: '{host} returned no rows',
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
+  appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appErrorCheckingDetail: 'Найти значения ошибок на листе',
   appErrorsFound: 'Ошибок: {count} — в {cell}: {value}',
   appCheckingErrors: 'Идёт поиск ошибок по всему листу…',

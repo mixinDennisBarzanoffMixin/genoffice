@@ -53,6 +53,7 @@ const FAILURE_KEY = {
   empty: 'appQueriesFailEmpty',
   target: 'appQueriesFailTarget',
   table: 'appQueriesFailTable',
+  room: 'appQueriesFailRoom',
 } as const satisfies Record<QueryFailure, string>
 
 /// Rows a preview reads from the grid.

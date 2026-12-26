@@ -1269,6 +1269,7 @@ export const pt = {
   appQueriesFailEmpty: '{host} returned no rows',
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
+  appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appErrorCheckingDetail: 'Verificar valores de erro na planilha',
   appErrorsFound: '{count} erros — em {cell}: {value}',
   appCheckingErrors: 'Procurando erros na planilha inteira…',

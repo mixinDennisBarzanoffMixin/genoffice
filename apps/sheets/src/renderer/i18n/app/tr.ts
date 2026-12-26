@@ -1259,6 +1259,7 @@ export const tr = {
   appQueriesFailEmpty: '{host} returned no rows',
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
+  appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appErrorCheckingDetail: 'Sayfayı hata değerleri için tara',
   appErrorsFound: '{count} hata — {cell} konumunda: {value}',
   appCheckingErrors: 'Tüm sayfa hatalar için taranıyor…',

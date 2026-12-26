@@ -1170,6 +1170,7 @@ export const he = {
   appQueriesFailEmpty: '{host} returned no rows',
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
+  appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appErrorCheckingDetail: 'סריקת הגיליון לערכי שגיאה',
   appErrorsFound: '{count} שגיאות — ב-{cell}: {value}',
   appCheckingErrors: 'סורקים את הגיליון כולו לאיתור שגיאות…',

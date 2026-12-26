@@ -1248,6 +1248,7 @@ export const ko = {
   appQueriesFailEmpty: '{host} returned no rows',
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
+  appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appErrorCheckingDetail: '시트의 오류 값 검사',
   appErrorsFound: '오류 {count}개 — {cell}: {value}',
   appCheckingErrors: '시트 전체의 오류를 검사하는 중…',

@@ -260,7 +260,14 @@ async function land(
       if (!loaded) return { phase: 'failed', reason: 'target' }
     }
     if (connection.hasTable || !emptyRows(worksheet, below, extra, target)) {
+      // A resize waiting for the save names its table's area by address, which rows inserted now would not move.
+      if ([...state.editJournal.tableEdits.values()].some((edit) => edit.sheetId === sheetId && edit.area)) {
+        return { phase: 'failed', reason: 'room' }
+      }
+      const rows = worksheet.getMaxRows()
       worksheet.insertRowsBefore(at, extra)
+      // A protected sheet or a PivotTable cancels the insert without throwing.
+      if (worksheet.getMaxRows() === rows) return { phase: 'failed', reason: 'room' }
       for (const other of ctx.connections) {
         if (other.id === connection.id || other.sheetName !== connection.sheetName) continue
         const id = `connection:${other.id}`
