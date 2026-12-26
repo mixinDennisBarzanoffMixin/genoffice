@@ -334,6 +334,11 @@ export const cs = {
   appFullLoadRunning: 'Načítá se celý sešit — řazení a filtrování se odemknou po dokončení…',
   appFullLoadTooLarge:
     'Tento sešit je příliš velký na úplné načtení do paměti; řazení a přesouvání oblastí nejsou pro tento soubor k dispozici. Filtrování běží přímo nad souborem.',
+  appViewFullLoadBody:
+    'Tento sešit je velký a je načtený jen zčásti. Filtrování potřebuje celý sešit. Chcete ho teď načíst celý? Změní se jen vaše zobrazení.',
+  appViewFullLoadRunning: 'Načítá se celý sešit — filtrování bude dostupné po dokončení…',
+  appViewFullLoadTooLarge:
+    'Tento sešit je příliš velký na úplné načtení do paměti, takže ho s přístupem jen pro čtení nelze filtrovat.',
   appLargeFilterLoading: 'Čtení sloupce filtru ze souboru…',
   appLargeFilterApplying: 'Použití filtru na soubor…',
   appSortValueModeFormulas:

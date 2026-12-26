@@ -332,6 +332,11 @@ export const id = {
   appFullLoadRunning: 'Memuat seluruh buku kerja — pengurutan dan filter tersedia setelah selesai…',
   appFullLoadTooLarge:
     'Buku kerja ini terlalu besar untuk dimuat sepenuhnya ke memori; pengurutan dan pemindahan rentang tidak tersedia untuk file ini. Filter dijalankan langsung pada file.',
+  appViewFullLoadBody:
+    'Buku kerja ini besar dan baru dimuat sebagian. Pemfilteran memerlukan seluruhnya. Muat seluruh buku kerja sekarang? Hanya tampilan Anda yang berubah.',
+  appViewFullLoadRunning: 'Memuat seluruh buku kerja — pemfilteran tersedia setelah selesai…',
+  appViewFullLoadTooLarge:
+    'Buku kerja ini terlalu besar untuk dimuat seluruhnya ke memori, sehingga tidak dapat difilter dengan akses lihat saja.',
   appLargeFilterLoading: 'Membaca kolom filter dari file…',
   appLargeFilterApplying: 'Menerapkan filter pada file…',
   appSortValueModeFormulas:

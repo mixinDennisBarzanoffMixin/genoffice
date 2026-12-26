@@ -306,6 +306,7 @@ import {
 } from './app-constants'
 import {
   fullLoadGate,
+  type FullLoadGateVerdict,
   largestRangeCells,
   rangeHasStreamedFormulas,
   reorderCommandRanges,
@@ -1153,6 +1154,34 @@ export function App({
   }
 
   /** App-scope refs/state bundle for the extracted pivot actions (pivot-actions.ts). */
+  /** Answers a filter on a partly loaded workbook: it is loading, load it, or it cannot be. */
+  function showFilterGate(verdict: FullLoadGateVerdict): void {
+    if (verdict !== 'loading') {
+      setFullLoadPrompt(verdict === 'offerFullLoad' ? 'ask' : 'tooLarge')
+      return
+    }
+    // The footer note alone read as "filtering is broken" (a user clicked Filter
+    // during the silent print load and saw nothing happen) — surface it where
+    // the click landed too.
+    const note = t(readonly ? 'appViewFullLoadRunning' : 'appFullLoadRunning')
+    setMessage(note)
+    showToast(note, 'info')
+  }
+
+  /** A viewer's slicer on a partly loaded workbook is answered like a filter. */
+  function slicerGated(): boolean {
+    const state = lazyWorkbookRef.current
+    if (!readonly || !state || state.flags.preloadComplete) return false
+    showFilterGate(
+      fullLoadGate({
+        formulaMode: state.formulaMode,
+        preloadRunning: state.flags.preloadRunning,
+        cellCounts: workbookCellCounts(state.file.sheets),
+      }),
+    )
+    return true
+  }
+
   function pivotContext(): PivotActionContext {
     return {
       univerRef,
@@ -3819,13 +3848,7 @@ export function App({
                 .catch((error: unknown) => setMessage(String(error)))
               return
             }
-            if (verdict === 'loading') {
-              // The footer note alone read as "filtering is broken" (a user
-              // clicked Filter during the silent print load and saw nothing
-              // happen) — surface it where the click landed too.
-              setMessage(t('appFullLoadRunning'))
-              showToast(t('appFullLoadRunning'), 'info')
-            } else setFullLoadPrompt(verdict === 'offerFullLoad' ? 'ask' : 'tooLarge')
+            showFilterGate(verdict)
             return
           }
           if (!isFilter) {
@@ -6448,7 +6471,15 @@ export function App({
                 <h2>{t('appFullLoadFilterTitle')}</h2>
               </div>
               <p className="recovery-body">
-                {t(fullLoadPrompt === 'ask' ? 'appFullLoadFilterBody' : 'appFullLoadTooLarge')}
+                {t(
+                  readonly
+                    ? fullLoadPrompt === 'ask'
+                      ? 'appViewFullLoadBody'
+                      : 'appViewFullLoadTooLarge'
+                    : fullLoadPrompt === 'ask'
+                      ? 'appFullLoadFilterBody'
+                      : 'appFullLoadTooLarge',
+                )}
               </p>
             </section>
             <div className="dialog-actions">
@@ -6463,10 +6494,15 @@ export function App({
                     setFullLoadPrompt(null)
                     const runtime = univerRef.current
                     if (!runtime) return
-                    setMessage(t('appFullLoadRunning'))
+                    setMessage(t(readonly ? 'appViewFullLoadRunning' : 'appFullLoadRunning'))
                     // Joins a load that is already running (e.g. from Print).
-                    // The finished load's text says rows are editable, so a viewer's status clears.
-                    void startFullLoad(runtime, lazyWorkbookRef, readonly ? () => setMessage('') : setMessage)
+                    // The load's own messages speak of editing, so a viewer's status says only that it runs.
+                    const load = startFullLoad(runtime, lazyWorkbookRef, readonly ? () => {} : setMessage)
+                    if (!readonly) return void load
+                    void load.then(
+                      () => setMessage(''),
+                      () => setMessage(t('appLoadRangeFailed')),
+                    )
                   }}
                 >
                   {t('appFullLoadStart')}
@@ -6854,8 +6890,12 @@ export function App({
       )}
       <SlicerPanels
         slicers={slicers}
-        onToggle={(slicerId, member) => handleSlicerToggleImpl(pivotContext(), slicerId, member)}
-        onSelectAll={(slicerId) => handleSlicerSelectAllImpl(pivotContext(), slicerId)}
+        onToggle={(slicerId, member) => {
+          if (!slicerGated()) handleSlicerToggleImpl(pivotContext(), slicerId, member)
+        }}
+        onSelectAll={(slicerId) => {
+          if (!slicerGated()) handleSlicerSelectAllImpl(pivotContext(), slicerId)
+        }}
         onRemove={(slicerId) => handleRemoveSlicerImpl(pivotContext(), slicerId)}
       />
       {timelinePicker !== null && (

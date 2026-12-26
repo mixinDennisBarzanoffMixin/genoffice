@@ -349,6 +349,11 @@ export const nl = {
     'De hele werkmap wordt geladen — sorteren en filteren zijn beschikbaar zodra dit klaar is…',
   appFullLoadTooLarge:
     'Deze werkmap is te groot om volledig in het geheugen te laden; sorteren en bereiken verplaatsen zijn voor dit bestand niet beschikbaar. Filteren gebeurt rechtstreeks op het bestand.',
+  appViewFullLoadBody:
+    'Deze werkmap is groot en maar gedeeltelijk geladen. Filteren heeft alles nodig. De hele werkmap nu laden? Alleen uw eigen weergave verandert.',
+  appViewFullLoadRunning: 'De hele werkmap wordt geladen — filteren kan zodra dit klaar is…',
+  appViewFullLoadTooLarge:
+    'Deze werkmap is te groot om volledig in het geheugen te laden en kan daarom niet worden gefilterd met alleen-lezentoegang.',
   appLargeFilterLoading: 'Filterkolom wordt uit het bestand gelezen…',
   appLargeFilterApplying: 'Filter wordt op het bestand toegepast…',
   appSortValueModeFormulas:

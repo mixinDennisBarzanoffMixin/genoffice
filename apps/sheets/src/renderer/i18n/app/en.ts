@@ -324,6 +324,11 @@ export const en = {
     'Loading the entire workbook — sorting and filtering unlock when it finishes…',
   appFullLoadTooLarge:
     'This workbook is too large to load fully into memory; sorting and moving ranges are unavailable for this file. Filtering runs directly on the file.',
+  appViewFullLoadBody:
+    'This workbook is large and only partly loaded. Filtering needs all of it. Load the entire workbook now? Only your own view changes.',
+  appViewFullLoadRunning: 'Loading the entire workbook — filtering unlocks when it finishes…',
+  appViewFullLoadTooLarge:
+    'This workbook is too large to load fully into memory, so it cannot be filtered with view-only access.',
   appLargeFilterLoading: 'Reading the filter column from the file…',
   appLargeFilterApplying: 'Applying the filter on the file…',
   appSortValueModeFormulas:
