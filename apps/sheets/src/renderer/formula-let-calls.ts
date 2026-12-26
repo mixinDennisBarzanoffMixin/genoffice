@@ -208,7 +208,8 @@ function rewrite(root: LexerNode): boolean {
 
 /** Whether every call this formula makes of a name it binds is one the engine gets to compute. */
 export function computesNamedCalls(formula: string): boolean {
-  if (!/\bLET\s*\(/i.test(formula)) return true
+  // without a LET nothing is written out, so a called parameter stays a call
+  if (!/\bLET\s*\(/i.test(formula)) return false
   const tree = new LexerTreeBuilder().treeBuilder(`=${formula.replace(/^=/, '')}`)
   // the lexer hands the same tree to the engine, so the check rewrites a copy
   return tree instanceof LexerNode && rewrite(copy(tree, new Map()))
