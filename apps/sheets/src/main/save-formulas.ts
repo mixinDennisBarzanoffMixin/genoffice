@@ -38,10 +38,17 @@ type Reference = ReturnType<typeof parseFormulaReferences>[number]
 
 // names and computed addresses may point anywhere
 const anywhere = (formula: string) => containsUnresolvedNames(formula) || /(?:INDIRECT|OFFSET)\s*\(/i.test(formula)
-// A formula typed to spill: its outermost call can, or it is a bare `A1#`. `SUM(A1#)` only reads a spill.
+// these give one value whatever they are given
+const SINGLE = /^=?\s*(?:SUM|COUNT|COUNTA|AVERAGE|MIN|MAX)\s*\(/i
+/** Whether a typed formula may spill: `SUM(A1#)` only reads one, `IFERROR(FILTER(…))` may write one. */
 const spills = (formula: string) => {
-  const call = /^=?\s*[\w.]+\(/.exec(formula)
-  return call ? spillsDynamicArray(`${call[0]})`) : /^=?[^(]*#/.test(formula)
+  if (!spillsDynamicArray(formula)) return false
+  const call = SINGLE.exec(formula)
+  if (!call) return true
+  // text and quoted sheet names hide their brackets; the one call has to end the formula
+  const rest = formula.slice(call[0].length).replace(/"[^"]*"|'[^']*'/g, '').trimEnd()
+  let depth = 1
+  return [...rest].findIndex(char => (depth += char === '(' ? 1 : char === ')' ? -1 : 0) === 0) !== rest.length - 1
 }
 // more cells than this in spill areas are not listed one by one
 const SPILLED = 100_000

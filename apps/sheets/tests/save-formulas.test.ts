@@ -183,4 +183,6 @@ test('a kept spill that reads a running total is followed to the end', async () 
   }
   expect(await typed('=SUM($A$9#)')).toBe('refreshed')
   expect(await typed('=SEQUENCE(9,9)')).toBe('not_refreshed')
+  expect(await typed('=IFERROR(FILTER(A1:B9,A1:A9>0),"")')).toBe('not_refreshed')
+  expect(await typed('=SUM(A9#)*SEQUENCE(3)')).toBe('not_refreshed')
 })
