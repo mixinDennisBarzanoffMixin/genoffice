@@ -141,6 +141,25 @@ test('a spill the file keeps is reported only when the save wrote something it r
   expect((await refresh({ formulas: async () => spill('=SEQUENCE(3)'), recalc: unused }, session, cfg, idle)).status.kind).toBe('refreshed')
 })
 
+test('a kept result is reported when it lost its source through a spill or a shared formula', async () => {
+  const run = async (inventory_: object, row: number, column: number) => {
+    const cfg = request()
+    cfg.edits = [{ sheetId: 'sheet', row, column, writeValue: true, value: 9 }]
+    return (await refresh({ formulas: async () => ({ ...inventory, unsupported: true, ...inventory_ }), recalc: unused }, session, cfg, idle)).status.kind
+  }
+  const cells = [
+    { row: 0, column: 2, formula: '=SEQUENCE(3)', arrayRef: 'C1:C3', value: 1 },
+    { row: 0, column: 4, formula: '=SORT(C2:C3)', arrayRef: 'E1:E2', value: 2 },
+  ]
+  // a constant over the anchor empties the cells the other formula reads
+  expect(await run({ cells }, 0, 2)).toBe('not_refreshed')
+  // B1:B100 share =A1*2: the follower in B50 reads A50
+  const sharedGroups = [{ si: 0, row: 0, column: 1, formula: '=A1*2', range: { startRow: 0, endRow: 99, startColumn: 1, endColumn: 1 } }]
+  const shared = { cells: [{ row: 0, column: 1, formula: '=A1*2', value: 2 }], sharedGroups }
+  expect(await run(shared, 49, 0)).toBe('not_refreshed')
+  expect(await run(shared, 0, 5)).toBe('refreshed')
+})
+
 test('the save reads the rest while the host is still indexing, and only then asks again', async () => {
   const order: string[] = []
   let asks = 0

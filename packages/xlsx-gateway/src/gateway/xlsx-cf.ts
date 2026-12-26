@@ -561,7 +561,7 @@ function serializeCfvo(value: unknown, extra = ''): string {
   }
   const raw = config?.value
   if (type === 'formula') {
-    return `<cfvo type="formula" val="${escapeXmlAttribute(String(raw ?? '0'))}"${extra}/>`
+    return `<cfvo type="formula" val="${escapeXmlAttribute(withFutureFunctionMarkers(String(raw ?? '0')))}"${extra}/>`
   }
   // CT_Cfvo/@val is xsd:string, so val="NaN" passes schema but the rule never applies.
   const numeric = Number(raw ?? 0)

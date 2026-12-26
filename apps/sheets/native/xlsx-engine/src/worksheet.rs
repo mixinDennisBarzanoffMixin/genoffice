@@ -1178,6 +1178,11 @@ fn index_worksheet_xml<R: std::io::BufRead>(
     {
         *formula = strip_future_function_markers(formula);
     }
+    for cfvo in conditional_rules.iter_mut().flat_map(|rule| &mut rule.cfvos) {
+        if cfvo.kind == "formula" {
+            cfvo.value = cfvo.value.as_deref().map(strip_future_function_markers);
+        }
+    }
     let decorations = SheetDecorations {
         merges,
         hyperlinks,
