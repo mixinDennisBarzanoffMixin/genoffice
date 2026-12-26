@@ -297,15 +297,17 @@ const LET_PARAMETERS = [
  * in every language, as the packs' own placeholder parameters mostly are.
  */
 export function letParametersLocale(pack: LocalePack): LocalePack {
-  const formula = (pack['sheets-formula'] ?? {}) as Record<string, unknown>
-  const list = (formula.functionList ?? {}) as Record<string, object>
+  const formula = pack['sheets-formula'] as { functionList: Record<string, object> }
   const parameters = Object.fromEntries(
     LET_PARAMETERS.map(([key, name, detail]) => [key, { name, detail }]),
   )
   return {
     'sheets-formula': {
       ...formula,
-      functionList: { ...list, LET: { ...list.LET, functionParameter: parameters } },
+      functionList: {
+        ...formula.functionList,
+        LET: { ...formula.functionList.LET, functionParameter: parameters },
+      },
     },
   }
 }
