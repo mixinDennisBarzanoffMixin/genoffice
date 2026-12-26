@@ -192,6 +192,7 @@ const SPILL_FUNCTIONS = new Set([
   'FILTER',
   'GROUPBY',
   'HSTACK',
+  'ANCHORARRAY',
   'LAMBDA',
   'MAKEARRAY',
   'MAP',
@@ -282,14 +283,28 @@ function functionCalls(formula: string): FormulaCall[] {
 }
 
 export function spillsDynamicArray(formula: string): boolean {
-  return functionCalls(formula).some((call) => SPILL_FUNCTIONS.has(call.name.toUpperCase()))
+  return functionCalls(withAnchorArrays(formula)).some((call) =>
+    SPILL_FUNCTIONS.has(call.name.toUpperCase()),
+  )
+}
+
+/// Text literals, bracketed names, whole quoted names and whole words, so that
+/// only a `#` right after a complete reference or name is taken: the first group.
+const SPILL_REFERENCES =
+  /"(?:[^"]|"")*"?|\[(?:[^[\]]|\[[^\]]*\])*\]|((?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.\\$]+)!)?[\p{L}\p{N}_.\\$]+)#|'(?:[^']|'')*'|[\p{L}\p{N}_.\\$]+/gu
+
+/// Excel stores `A1#` as `ANCHORARRAY(A1)`.
+function withAnchorArrays(typed: string): string {
+  return typed.replace(SPILL_REFERENCES, (found: string, anchor?: string) =>
+    anchor === undefined ? found : `ANCHORARRAY(${anchor})`,
+  )
 }
 
 /// Prefixes future-function calls and the names LET and LAMBDA bind with
 /// their storage markers, outside string literals. Marked calls store the
 /// canonical uppercase name.
 export function withFutureFunctionMarkers(typed: string): string {
-  const formula = withParameterMarkers(typed)
+  const formula = withParameterMarkers(withAnchorArrays(typed))
   let out = ''
   let cursor = 0
   for (const call of functionCalls(formula)) {
