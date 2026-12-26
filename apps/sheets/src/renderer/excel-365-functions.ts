@@ -394,7 +394,7 @@ export function installExcel365Functions(runtime: UniverRuntime): { dispose(): v
   }
   const lambda = installLambdaFix()
   const named = installLetCalls()
-  const spills = installSpillReference()
+  const spills = installSpillReference(runtime.univer)
   register()
   // The engine registers its builtins (and the sheets-formula plugin its
   // descriptions) at onReady, which can run after this installer.

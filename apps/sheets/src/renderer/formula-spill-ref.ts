@@ -2,6 +2,7 @@
  * `A1#` is the range the formula in A1 spills into. Univer parses it and then
  * answers #VALUE! for every one. Excel stores it as ANCHORARRAY(A1).
  */
+import { ICommandService, IUniverInstanceService, type Univer, type Workbook } from '@univerjs/core'
 import {
   AstTreeBuilder,
   BaseFunction,
@@ -12,6 +13,15 @@ import {
   type BaseValueObject,
   type FunctionVariantType,
 } from '@univerjs/engine-formula'
+import {
+  InsertColMutation,
+  InsertRowMutation,
+  MoveColsMutation,
+  MoveRangeMutation,
+  MoveRowsMutation,
+  RemoveColMutation,
+  RemoveRowMutation,
+} from '@univerjs/sheets'
 
 type Areas<T> = Record<string, Record<string, Record<number, Record<number, T>>> | undefined>
 type Sheets<T> = Record<string, Record<string, T | undefined> | undefined>
@@ -99,6 +109,46 @@ function spilled(value: FunctionVariantType): FunctionVariantType {
   return missing()
 }
 
+interface Change {
+  unitId: string
+  subUnitId?: string
+  from?: { subUnitId: string }
+  range?: { startRow: number; endRow: number; startColumn: number; endColumn: number }
+}
+
+/**
+ * A kept size cannot follow rows or columns that come or go inside its spill, so
+ * it is dropped and `A1#` reads #REF!. A move drops every size on the sheet.
+ */
+function forget(univer: Univer, id: string, change: Change) {
+  const rows = id === InsertRowMutation.id || id === RemoveRowMutation.id
+  const inserted = id === InsertRowMutation.id || id === InsertColMutation.id
+  const moved = [MoveRowsMutation.id, MoveColsMutation.id, MoveRangeMutation.id].includes(id)
+  if (!rows && !moved && !inserted && id !== RemoveColMutation.id) return
+  const name = change.subUnitId ? change.subUnitId : change.from?.subUnitId
+  if (!name) return
+  const sheet = univer
+    .__getInjector()
+    .get(IUniverInstanceService)
+    .getUnit<Workbook>(change.unitId)
+    ?.getSheetBySheetId(name)
+  sheet?.getCellMatrix().forValue((row, column, cell) => {
+    const custom = cell?.custom as { [SPILL_KEY]?: [number, number, unknown] } | undefined
+    const kept = custom?.[SPILL_KEY]
+    if (!kept) return
+    const first = rows ? row : column
+    const last = first + kept[rows ? 0 : 1]
+    const start = rows ? change.range?.startRow : change.range?.startColumn
+    const end = rows ? change.range?.endRow : change.range?.endColumn
+    const crossed =
+      moved ||
+      start === undefined ||
+      end === undefined ||
+      (inserted ? first < start && start <= last : start <= last && end >= first)
+    if (crossed) delete custom[SPILL_KEY]
+  })
+}
+
 export class AnchorArray extends BaseFunction {
   override minParams = 1
   override maxParams = 1
@@ -109,7 +159,11 @@ export class AnchorArray extends BaseFunction {
   }
 }
 
-export function installSpillReference(): { dispose(): void } {
+export function installSpillReference(univer: Univer): { dispose(): void } {
+  const watch = univer
+    .__getInjector()
+    .get(ICommandService)
+    .beforeCommandExecuted((command) => forget(univer, command.id, command.params as Change))
   const factory = SuffixNodeFactory.prototype as unknown as Factory
   const original = factory.checkAndCreateNodeType
   if (!original) throw new Error('Univer no longer has the suffix nodes patched here')
@@ -130,6 +184,7 @@ export function installSpillReference(): { dispose(): void } {
   factory.checkAndCreateNodeType = create
   return {
     dispose() {
+      watch.dispose()
       if (builder.parse === whole) builder.parse = parse
       if (factory.checkAndCreateNodeType === create) factory.checkAndCreateNodeType = original
     },
