@@ -1231,6 +1231,7 @@ export const id = {
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appQueriesFailLocked: 'The sheet is protected',
+  appQueriesColumnsLeft: 'New columns left out: {count}',
   appErrorCheckingDetail: 'Pindai nilai kesalahan di lembar',
   appErrorsFound: '{count} kesalahan — di {cell}: {value}',
   appCheckingErrors: 'Memindai kesalahan di seluruh lembar…',

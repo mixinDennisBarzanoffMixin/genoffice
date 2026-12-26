@@ -1253,6 +1253,7 @@ export const hu = {
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appQueriesFailLocked: 'The sheet is protected',
+  appQueriesColumnsLeft: 'New columns left out: {count}',
   appErrorCheckingDetail: 'Hibaértékek keresése a munkalapon',
   appErrorsFound: '{count} hiba — {cell}: {value}',
   appCheckingErrors: 'Hibák keresése a teljes munkalapon…',

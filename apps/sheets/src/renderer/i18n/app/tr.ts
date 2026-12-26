@@ -1261,6 +1261,7 @@ export const tr = {
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appQueriesFailLocked: 'The sheet is protected',
+  appQueriesColumnsLeft: 'New columns left out: {count}',
   appErrorCheckingDetail: 'Sayfayı hata değerleri için tara',
   appErrorsFound: '{count} hata — {cell} konumunda: {value}',
   appCheckingErrors: 'Tüm sayfa hatalar için taranıyor…',

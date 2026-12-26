@@ -1257,6 +1257,7 @@ export const pl = {
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appQueriesFailLocked: 'The sheet is protected',
+  appQueriesColumnsLeft: 'New columns left out: {count}',
   appErrorCheckingDetail: 'Skanuj arkusz w poszukiwaniu błędów',
   appErrorsFound: 'Błędy: {count} — w {cell}: {value}',
   appCheckingErrors: 'Skanowanie całego arkusza w poszukiwaniu błędów…',

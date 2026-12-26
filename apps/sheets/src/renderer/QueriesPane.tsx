@@ -22,6 +22,7 @@ import {
   connectionOf,
   qualifiedRange,
   queriesStore,
+  type QueryPlace,
   type QueryFailure,
   type QueryState,
 } from './queries'
@@ -57,6 +58,12 @@ const FAILURE_KEY = {
   locked: 'appQueriesFailLocked',
 } as const satisfies Record<QueryFailure, string>
 
+/// Data rows of an A1 range such as `A1:D21`, without its header and totals rows.
+function dataRows(range: string, header: number, totals: number): number {
+  const [first, last] = [...range.matchAll(/\d+/g)].map((match) => Number(match[0]))
+  return first === undefined || last === undefined ? 0 : Math.max(0, last - first + 1 - header - totals)
+}
+
 /// Rows a preview reads from the grid.
 const PREVIEW_ROWS = 6
 const PREVIEW_COLUMNS = 4
@@ -77,6 +84,7 @@ export function QueriesPane({
   connections,
   reload,
   onRefresh,
+  onLocate,
   onGo,
   onRead,
   onDelete,
@@ -89,6 +97,8 @@ export function QueriesPane({
   readonly reload: unknown
   readonly onRefresh: (id: string, connection: WorkbookConnection) => Promise<void>
   /// Returns an error message, or null on success (Go To's resolver).
+  /// The A1 range a query's rows fill now; null when the sheet no longer holds them.
+  readonly onLocate: (place: QueryPlace) => string | null
   readonly onGo: (ref: string) => string | null
   /// The first cells of a range, as the grid shows them.
   readonly onRead: (sheet: string, range: string, rows: number, columns: number) => string[][]
@@ -128,10 +138,10 @@ export function QueriesPane({
     // the ribbon's Refresh menu keys its states the same way
     const id = `connection:${query.id}`
     const state = queriesStore.state(id)
-    const range = query.destination
-      ? queriesStore.range(id, query.destination.range)
-      : undefined
-    return { id, index, query, connection, state, range }
+    const found = query.destination ? onLocate(query.destination) : null
+    // What the file says, when the sheet no longer holds the query.
+    const range = query.destination ? (found === null ? query.destination.range : found) : undefined
+    return { id, index, query, connection, state, range, found }
   })
   const refreshable = readonly ? [] : rows.filter((row) => row.connection)
   const busy = rows.some((row) => row.state.phase === 'refreshing')
@@ -144,7 +154,8 @@ export function QueriesPane({
   const meta = (row: (typeof rows)[number]): string => {
     const destination = row.query.destination
     if (!destination || !row.range) return t('appQueriesConnectionOnly')
-    const count = row.state.phase === 'done' ? row.state.rows : destination.rows
+    const count =
+      row.found === null ? destination.rows : dataRows(row.found, destination.headerRows, destination.totalsRows)
     const parts = [
       place(destination.sheet, row.range),
       count === 0 ? t('appQueriesNotLoaded') : t(count === 1 ? 'appQueriesRow' : 'appQueriesRows', { rows: count }),
@@ -152,6 +163,7 @@ export function QueriesPane({
     if (row.state.phase === 'done') {
       const time = new Date(row.state.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
       parts.push(t('appQueriesRefreshedAt', { time }))
+      if (row.state.dropped > 0) parts.push(t('appQueriesColumnsLeft', { count: row.state.dropped }))
     }
     // wraps between the parts, never inside one
     return parts.map((part) => part.replaceAll(' ', '\u00a0')).join(' · ')

@@ -2753,6 +2753,7 @@ export const workbookQueriesResultSchema = z
           .object({
             sheet: z.string().max(1_000),
             table: z.string().max(1_000).optional(),
+            defined: z.string().max(1_000).optional(),
             hasTable: z.boolean(),
             range: z.string().max(100),
             headerRows: z.number().int().min(0),
@@ -3849,6 +3850,9 @@ export const workbookConnectionSchema = z
     source: z.string(),
     /** the sheet the query's rows land on */
     sheetName: z.string(),
+    /** the table, or else the defined name, that holds the rows */
+    table: z.string().optional(),
+    defined: z.string().optional(),
     /** the A1 range the query fills, header row included */
     range: z.string(),
     /** rows at the top of the range that are the query's header (0 or 1) */

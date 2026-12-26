@@ -1141,6 +1141,7 @@ export const zhTW = {
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appQueriesFailLocked: 'The sheet is protected',
+  appQueriesColumnsLeft: 'New columns left out: {count}',
   appErrorCheckingDetail: '掃描目前工作表中的錯誤值',
   appErrorsFound: '發現 {count} 個錯誤,已定位 {cell}:{value}',
   appCheckingErrors: '正在掃描整個工作表的錯誤…',

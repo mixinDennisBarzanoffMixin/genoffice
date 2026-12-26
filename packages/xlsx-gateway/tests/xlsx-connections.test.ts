@@ -98,6 +98,7 @@ describe('listWorkbookQueries', () => {
     }
     expect((await listWorkbookQueries(reader(legacy)))[2]?.destination).toEqual({
       sheet: 'Notes',
+      defined: 'ExternalData_1',
       hasTable: false,
       range: 'D2:E12',
       headerRows: 1,

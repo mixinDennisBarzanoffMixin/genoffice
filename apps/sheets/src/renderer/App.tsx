@@ -498,7 +498,7 @@ import { installThreadedCommentAffordances, type ThreadHover } from './threaded-
 import { threadPane, threadStore } from './threaded-comments'
 import { ThreadHoverCard, ThreadedCommentsPane } from './ThreadedCommentsPane'
 import { QueriesPane } from './QueriesPane'
-import { queriesStore, refreshQuery } from './queries'
+import { a1, presentRange, queriesStore, refreshQuery } from './queries'
 import { NotePictureHoverCard, NotePicturesPane } from './NotePicturesPane'
 import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
@@ -5018,7 +5018,7 @@ export function App({
     if (!sessionId) return
     queriesStore.set(id, { phase: 'refreshing' })
     const state = await refreshQuery(
-      { sessionId, tables: tableDesignContext(), connections: queryConnections },
+      { sessionId, tables: tableDesignContext() },
       connection,
     ).catch((err: unknown) => {
       // The row stops spinning; the error itself still surfaces.
@@ -6650,6 +6650,10 @@ export function App({
             connections={queryConnections}
             reload={workbookFile?.sessionId}
             onRefresh={refreshConnection}
+            onLocate={(place) => {
+              const found = presentRange(tableDesignContext(), place)
+              return found ? a1(found) : null
+            }}
             onDelete={(id) => {
               const lazy = lazyWorkbookRef.current
               if (!lazy) return

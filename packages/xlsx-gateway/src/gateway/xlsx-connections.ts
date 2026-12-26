@@ -32,6 +32,8 @@ export interface WorkbookQuery {
   readonly destination?: {
     readonly sheet: string
     readonly table?: string
+    /// The query table's defined name (`ExternalData_1`), which marks the range of a query with no table.
+    readonly defined?: string
     /// True when the rows live in a ListObject (a table part), not a bare
     /// range: its header cells must keep matching `tableColumn/@name`.
     readonly hasTable: boolean
@@ -206,6 +208,7 @@ export async function listWorkbookQueries(read: PartReader): Promise<WorkbookQue
     destinations.set(connectionId, {
       sheet,
       ...(table?.name ? { table: table.name } : {}),
+      ...(table === undefined && name ? { defined: name } : {}),
       hasTable: table !== undefined,
       range: ref,
       headerRows,

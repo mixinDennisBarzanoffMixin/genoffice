@@ -1231,6 +1231,7 @@ export const cs = {
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
   appQueriesFailLocked: 'The sheet is protected',
+  appQueriesColumnsLeft: 'New columns left out: {count}',
   appErrorCheckingDetail: 'Prohledat list na chybové hodnoty',
   appErrorsFound: '{count} chyb — v {cell}: {value}',
   appCheckingErrors: 'Prohledává se celý list na chyby…',
