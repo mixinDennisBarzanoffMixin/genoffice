@@ -9,7 +9,6 @@ import {
 } from '@univerjs/engine-formula'
 
 import { installFormulaCycles } from './formula-cycle'
-import './formula-shared-arrays'
 
 // Coerce empty final values like Excel while preserving blanks during evaluation.
 function coerce(value: FunctionVariantType) {

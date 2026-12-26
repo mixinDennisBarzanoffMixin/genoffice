@@ -21,7 +21,7 @@ import {
 } from '@univerjs/engine-formula'
 import type { BaseValueObject, IFunctionInfo } from '@univerjs/engine-formula'
 
-import { IsOmitted } from './formula-lambda'
+import { installLambdaFix, IsOmitted } from './formula-lambda'
 import type { UniverRuntime } from './univer-state'
 
 const LEADING_CASE_FLAG = /^\(\?i\)/
@@ -389,6 +389,7 @@ export function installExcel365Functions(runtime: UniverRuntime): { dispose(): v
     if (stale.length > 0) functionService.registerExecutors(...stale)
     functionService.registerDescriptions(...EXCEL_365_DESCRIPTIONS)
   }
+  const lambda = installLambdaFix()
   register()
   // The engine registers its builtins (and the sheets-formula plugin its
   // descriptions) at onReady, which can run after this installer.
@@ -396,6 +397,7 @@ export function installExcel365Functions(runtime: UniverRuntime): { dispose(): v
   return {
     dispose() {
       clearTimeout(timer)
+      lambda.dispose()
       originals.forEach((original, at) => {
         if (original) functionService.registerExecutors(original)
         else functionService.unregisterExecutors(executors[at]!.name)
