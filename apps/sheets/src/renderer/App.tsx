@@ -1180,6 +1180,7 @@ export function App({
       },
       setMessage,
       setPendingEdits,
+      readonly,
     }
   }
 
@@ -3719,7 +3720,10 @@ export function App({
           }
           return
         }
+        // A viewer's table filter must not judge rows that have not arrived.
+        const tabled = readonly && event.id === 'sheet.command.set-table-filter'
         if (
+          tabled ||
           SORT_COMMAND_PATTERN.test(event.id) ||
           FILTER_COMMAND_PATTERN.test(event.id) ||
           event.id === OPEN_FILTER_PANEL_OPERATION ||
@@ -3733,7 +3737,7 @@ export function App({
           const isAddedSheet =
             subUnitId !== undefined && state.editJournal.sheets.added.has(subUnitId)
           const isFilter =
-            FILTER_COMMAND_PATTERN.test(event.id) || event.id === OPEN_FILTER_PANEL_OPERATION
+            tabled || FILTER_COMMAND_PATTERN.test(event.id) || event.id === OPEN_FILTER_PANEL_OPERATION
           // Filtering only hides rows, so it is safe on the complete data
           // even without live formulas — after a full preload it unlocks.
           // The panel itself is also gated: opened mid-stream it builds its
@@ -3752,7 +3756,8 @@ export function App({
               preloadRunning: state.flags.preloadRunning,
               cellCounts: workbookCellCounts(state.file.sheets),
             })
-            if (verdict === 'workbookTooLarge' && subUnitId !== undefined) {
+            // The large filter runs in the desktop's own engine, which a viewer cannot reach.
+            if (verdict === 'workbookTooLarge' && subUnitId !== undefined && !readonly) {
               const workbook = runtime.univerAPI.getActiveWorkbook()
               const worksheet = workbook?.getSheetBySheetId(subUnitId)
               const current = () => lazyWorkbookRef.current === state
@@ -5352,7 +5357,6 @@ export function App({
     const progressive = selected.sheets.some((sheet) => sheet.progressive)
     let initialViewportReady = false
     function scheduleProgressiveFullLoad(): void {
-      if (readonly) return
       if (!initialViewportReady || !progressiveFullLoadMode(state.file.sheets)) return
       const load = (): void => {
         const runtime = univerRef.current
@@ -5361,7 +5365,9 @@ export function App({
           setTimeout(load, AUTO_FULL_LOAD_DELAY_MS)
           return
         }
-        void startProgressiveFullLoad(runtime, lazyWorkbookRef, state, setMessage)
+        // A viewer loads the values to filter them, and runs no formulas.
+        if (readonly) void startFullLoad(runtime, lazyWorkbookRef, () => {})
+        else void startProgressiveFullLoad(runtime, lazyWorkbookRef, state, setMessage)
       }
       setTimeout(load, AUTO_FULL_LOAD_DELAY_MS)
     }
@@ -5800,6 +5806,10 @@ export function App({
           // after the first read, so a viewport covering the sheet is not read twice
           if (!readonly && state.formulaMode && lazyWorkbookRef.current === state)
             void startFullLoad(runtime, lazyWorkbookRef, setMessage)
+          // A viewer's filter needs every value; past the automatic limits it offers the load on first use.
+          // The load's status text is the editor's ("rows editable"), so a viewer's stays quiet.
+          if (readonly && !progressive && progressiveFullLoadMode(state.file.sheets))
+            void startFullLoad(runtime, lazyWorkbookRef, () => {})
           if (progressive) {
             initialViewportReady = true
             scheduleProgressiveFullLoad()
@@ -6418,7 +6428,8 @@ export function App({
                     if (!runtime) return
                     setMessage(t('appFullLoadRunning'))
                     // Joins a load that is already running (e.g. from Print).
-                    void startFullLoad(runtime, lazyWorkbookRef, setMessage)
+                    // The finished load's text says rows are editable, so a viewer's status clears.
+                    void startFullLoad(runtime, lazyWorkbookRef, readonly ? () => setMessage('') : setMessage)
                   }}
                 >
                   {t('appFullLoadStart')}
