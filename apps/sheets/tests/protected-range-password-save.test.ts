@@ -40,7 +40,7 @@ function requestWithRanges(ranges: readonly RangeInput[]) {
     pivotRefreshUpdates: [],
     sheetProtections: [],
     sparklineAdditions: [],
-    definedNamesState: null,
+    definedNamesState: null, removedConnections: [],
     protectedRangeStates: [{ sheetId: 'sheet-1', ranges }],
   }
 }

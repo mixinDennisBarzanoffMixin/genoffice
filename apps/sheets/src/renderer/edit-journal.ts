@@ -246,6 +246,8 @@ export interface EditJournal {
   /// pivotCacheDefinition part paths whose pivots were recomputed this
   /// session; the save flags them refreshOnLoad so Excel rebuilds its cache.
   readonly pivotCacheRefresh: Set<string>
+  /// Ids of the workbook's connections the next save removes.
+  readonly removedConnections: Set<string>
   /// Pivots whose layout grew during refresh: cachePath → new output area. On
   /// save, the pivotTableDefinition's location ref is widened to the new area
   /// (multiple refreshes of the same pivot keep only the last one). When relayout
@@ -353,12 +355,17 @@ export function createEditJournal(): EditJournal {
     noteDirty: new Set(),
     notePictures: [],
     pivotCacheRefresh: new Set(),
+    removedConnections: new Set(),
     pivotRefreshUpdates: new Map(),
   }
 }
 
 export function recordNoteChange(journal: EditJournal, sheetId: string): void {
   journal.noteDirty.add(sheetId)
+}
+
+export function recordConnectionRemoval(journal: EditJournal, id: string): void {
+  journal.removedConnections.add(id)
 }
 
 export function recordPivotCacheRefresh(journal: EditJournal, cachePath: string): void {
@@ -2674,7 +2681,7 @@ export function journalSize(journal: EditJournal): number {
   for (const picture of journal.notePictures) {
     if (!isSheetRemoved(journal, picture.sheetId)) total += 1
   }
-  total += journal.pivotCacheRefresh.size
+  total += journal.pivotCacheRefresh.size + journal.removedConnections.size
   for (const [sheetId, links] of journal.hyperlinks) {
     if (!isSheetRemoved(journal, sheetId)) total += links.size
   }

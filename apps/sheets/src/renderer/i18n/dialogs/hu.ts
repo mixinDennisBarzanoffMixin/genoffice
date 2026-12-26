@@ -77,18 +77,11 @@ export const hu = {
   dlgGoToNote:
     'Írj be egy cellahivatkozást, vagy válassz ki egy elnevezett tartományt; az Ugrás odalép, és kijelöli a célt. Egy névre kattintva az bekerül a mezőbe, dupla kattintással pedig közvetlenül odaugrik.',
   dlgGoToGo: 'Ugrás',
-  dlgQueriesTitle: 'Lekérdezések és kapcsolatok',
-  dlgQueriesEmpty: 'Ez a munkafüzet nem tartalmaz lekérdezést vagy adatkapcsolatot.',
   dlgQueriesKindPowerQuery: 'Power Query',
   dlgQueriesKindWeb: 'Webes lekérdezés',
   dlgQueriesKindText: 'Szöveg/CSV importálás',
   dlgQueriesKindDatabase: 'Adatbázis-kapcsolat',
   dlgQueriesKindOther: 'Adatkapcsolat',
-  dlgQueriesLoaded: '{rows} sor → {target}',
-  dlgQueriesConnectionOnly: 'Csak kapcsolat',
-  dlgQueriesNote:
-    'A lekérdezések frissítése egyelőre nem támogatott. A fájlban megmaradnak, így az Excel továbbra is frissítheti őket; a megjelenített sorok az utolsó mentett eredmények.',
-  dlgQueriesGoHint: 'Kattints a betöltött sorok kijelöléséhez',
   dlgQueriesError: 'Nem sikerült beolvasni a munkafüzet kapcsolatait: {error}',
   dlgPasteSpecialTitle: 'Irányított beillesztés',
   dlgPasteSpecialPaste: 'Beillesztés',

@@ -273,6 +273,7 @@ async function save(
   const pageSetupStates = toSavePageSetupStates(state.editJournal)
   const noteStates = collectNoteStates(ctx.univerRef.current, state)
   const pivotCacheRefreshPaths = [...state.editJournal.pivotCacheRefresh]
+  const removedConnections = [...state.editJournal.removedConnections]
   // Output-area expansion after layout growth (location ref write-back); the
   // count folds into cacheRefresh.
   const pivotRefreshUpdates = [...state.editJournal.pivotRefreshUpdates].map(
@@ -386,6 +387,7 @@ async function save(
     pageSetupStates.length +
     noteStates.length +
     pivotCacheRefreshPaths.length +
+    removedConnections.length +
     sheetProtections.length +
     (definedNamesState === null ? 0 : 1) +
     (workbookProtectionState === null ? 0 : 1) +
@@ -530,6 +532,7 @@ async function save(
     pageSetupStates,
     noteStates,
     pivotCacheRefreshPaths,
+    removedConnections,
     pivotRefreshUpdates,
     sheetProtections,
     sparklineAdditions,
@@ -589,6 +592,7 @@ async function save(
       pageSetupStates,
       noteStates,
       pivotCacheRefreshPaths,
+      removedConnections,
       pivotRefreshUpdates,
       sheetProtections,
       sparklineAdditions,
@@ -722,6 +726,7 @@ async function save(
         pageSetupStates: [],
         noteStates: [],
         pivotCacheRefreshPaths: [],
+        removedConnections: [],
         pivotRefreshUpdates: [],
         sheetProtections: [],
         sparklineAdditions: [],

@@ -21,7 +21,7 @@ export interface FormulaCostSheet {
 
 /// Excel grid maximums — the clamp when a whole-axis reference targets a
 /// sheet we know nothing about (conservative: unknown big beats unknown ok).
-const MAX_SHEET_ROWS = 1_048_576
+export const MAX_SHEET_ROWS = 1_048_576
 const MAX_SHEET_COLUMNS = 16_384
 
 /// Above this many element operations for one formula, evaluation visibly

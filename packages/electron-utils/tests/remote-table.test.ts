@@ -7,6 +7,7 @@ import {
   parseDelimitedTable,
   parseHtmlTable,
   REMOTE_TABLE_TIMEOUT_MS,
+  MAX_REMOTE_TABLE_BYTES,
 } from '../src/remote-table'
 
 vi.mock('node:dns/promises', () => ({
@@ -94,6 +95,11 @@ describe('delimited parsing', () => {
   })
 })
 
+async function read(url: string, fetchImpl: typeof fetch) {
+  const result = await fetchRemoteTable(url, { fetchImpl })
+  return result.ok ? result.table : undefined
+}
+
 describe('fetchRemoteTable', () => {
   it('fetches and reads an HTML table', async () => {
     const fetchImpl = vi
@@ -101,7 +107,7 @@ describe('fetchRemoteTable', () => {
       .mockResolvedValue(
         htmlResponse('<table><tr><th>Currency</th></tr><tr><td>EUR</td></tr></table>'),
       )
-    const table = await fetchRemoteTable('https://example.com/rates.html', { fetchImpl })
+    const table = await read('https://example.com/rates.html', fetchImpl)
     expect(table?.headers).toEqual(['Currency'])
     expect(table?.rows).toEqual([['EUR']])
     expect(table?.url).toBe('https://example.com/rates.html')
@@ -109,7 +115,7 @@ describe('fetchRemoteTable', () => {
 
   it('reads a CSV answer', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(htmlResponse('Currency,Rate\nEUR,1.09', 'text/csv'))
-    const table = await fetchRemoteTable('https://example.com/rates.csv', { fetchImpl })
+    const table = await read('https://example.com/rates.csv', fetchImpl)
     expect(table?.source).toBe('csv')
     expect(table?.headers).toEqual(['Currency', 'Rate'])
   })
@@ -129,21 +135,45 @@ describe('fetchRemoteTable', () => {
     }
   })
 
-  it('gives up on a refused address instead of retrying', async () => {
+  it('says which status the server answered', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response('nope', { status: 404 }))
-    expect(await fetchRemoteTable('https://example.com/missing', { fetchImpl })).toBeNull()
+    expect(await fetchRemoteTable('https://example.com/missing', { fetchImpl })).toEqual({
+      ok: false,
+      reason: 'status',
+      status: 404,
+    })
+  })
+
+  it('says that a refused address is blocked', async () => {
+    const fetchImpl = vi.fn()
+    expect(await fetchRemoteTable('https://127.0.0.1/rates', { fetchImpl })).toEqual({
+      ok: false,
+      reason: 'blocked',
+    })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('refuses an answer larger than the cap', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(htmlResponse('x'.repeat(MAX_REMOTE_TABLE_BYTES + 1), 'text/csv'))
+    expect(await fetchRemoteTable('https://example.com/huge.csv', { fetchImpl })).toEqual({
+      ok: false,
+      reason: 'tooLarge',
+    })
   })
 
   it('gives up when the answer is not a table', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(htmlResponse('<p>hello</p>'))
-    expect(await fetchRemoteTable('https://example.com/page', { fetchImpl })).toBeNull()
+    expect(await fetchRemoteTable('https://example.com/page', { fetchImpl })).toEqual({
+      ok: false,
+      reason: 'notTable',
+    })
   })
 
   it('still reads a CSV answer that arrives as text/html', async () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValue(htmlResponse('Currency,Rate\nEUR,1.09', 'text/html'))
-    const table = await fetchRemoteTable('https://example.com/rates.csv', { fetchImpl })
+    const table = await read('https://example.com/rates.csv', fetchImpl)
     expect(table?.headers).toEqual(['Currency', 'Rate'])
   })
 })
