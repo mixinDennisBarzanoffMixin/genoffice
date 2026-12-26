@@ -127,13 +127,18 @@ test('a spill the file keeps is reported only when the save wrote something it r
   const run = async (formula: string, row: number, column: number) => {
     const cfg = request()
     cfg.edits = [{ sheetId: 'sheet', row, column, writeValue: true, value: 9 }]
-    return (await refresh({ formulas: async () => spill(formula), recalc: unused }, session, cfg)).status.kind
+    return (await refresh({ formulas: async () => spill(formula), recalc: unused }, session, cfg, idle)).status.kind
   }
   expect(await run('=SEQUENCE(3)', 5, 5)).toBe('refreshed')
   // typed into the spill itself, and into the cell the spill takes its size from
   expect(await run('=SEQUENCE(3)', 1, 2)).toBe('not_refreshed')
   expect(await run('=SEQUENCE(B1)', 0, 1)).toBe('not_refreshed')
   expect(await run('=SEQUENCE(B1)', 1, 1)).toBe('refreshed')
+  // a formula typed to read the spill: the editor sends its result, which is what gets stored
+  const cfg = request()
+  cfg.edits = [{ sheetId: 'sheet', row: 0, column: 4, writeValue: true, value: null, formula: '=SUM(C1:C3)' }]
+  cfg.formulaValues = [{ sheetId: 'sheet', row: 0, column: 4, value: 6 }]
+  expect((await refresh({ formulas: async () => spill('=SEQUENCE(3)'), recalc: unused }, session, cfg, idle)).status.kind).toBe('refreshed')
 })
 
 test('the save reads the rest while the host is still indexing, and only then asks again', async () => {

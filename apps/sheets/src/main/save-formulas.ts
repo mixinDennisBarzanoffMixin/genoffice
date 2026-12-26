@@ -196,11 +196,13 @@ export async function refresh(
   const reshaped = request.definedNamesState !== null || request.externalLinkOps !== null || [
     request.filterStates, request.tableAdditions, request.tableEdits, request.pivotAdditions, request.pivotRefreshUpdates,
   ].some(changes => changes !== undefined && changes.length > 0)
-  // What was not calculated keeps the file's result, which only a change it reads makes wrong.
+  // What was not calculated keeps the file's result, which only a change it reads makes wrong. A result the editor
+  // sent is stored as shown, so it is wrong only through one of those.
   const settle = (reason: Status['reason'], failed: Formula[], found: Value[] = []) => {
     const followers = inventory.flatMap(({ sheet, result }) =>
       indexedFormulas([], new SharedFormulaLookup(result.sharedGroups)).map(cell => ({ sheet, ...cell })))
-    const stale = failed.length > 0 && (reshaped || outdated([...followers, ...formulas.values()], edits, failed))
+    const kept = failed.filter(cell => !held.has(key(cell.sheet, cell.row, cell.column)))
+    const stale = kept.length > 0 && (reshaped || outdated([...followers, ...formulas.values()], edits, kept))
     return stale ? save(reason, failed.length, found) : save('complete', 0, found)
   }
   // Shared, array and data-table formulas need coverage beyond ordinary formula coordinates.
