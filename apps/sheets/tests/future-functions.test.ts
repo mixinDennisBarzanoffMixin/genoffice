@@ -91,3 +91,31 @@ describe('dynamicArrayCellMetaIndex', () => {
     expect(dynamicArrayCellMetaIndex(part(['XLRICHVALUE', 'XLDAPR'], [1]))).toBeNull()
   })
 })
+
+describe('the names LET and LAMBDA bind', () => {
+  // Formulas as Microsoft Excel saved them, from the workbooks under
+  // xlsx/tests/calc_tests of github.com/ironcalc/IronCalc (MIT OR Apache-2.0):
+  // LOGICAL/LET, LOGICAL/LAMBDA, INFORMATION/ISOMITTED. The same list holds
+  // the Rust writer in format-xlsx/src/xlpm.rs.
+  it.each([
+    '_xlfn.LET(_xlpm.x,A1,_xlpm.y,34, _xlpm.x+_xlpm.y)',
+    '2+_xlfn.LET(_xlpm.x,8,_xlfn.LET(_xlpm.x,2, _xlpm.x+_xlpm.x)*_xlpm.x)',
+    '_xlfn.LAMBDA(_xlpm.x,_xlpm.y, SQRT(_xlpm.x*_xlpm.x+_xlpm.y*_xlpm.y))(3,4)',
+    '_xlfn.LET(_xlpm.area, _xlfn.LAMBDA(_xlpm.x,_xlpm.y,_xlpm.x*_xlpm.y), _xlpm.area(D1,E1))',
+    '_xlfn.LAMBDA(_xlpm.a,_xlop.b,IF(_xlfn.ISOMITTED(_xlpm.b),_xlpm.a/2,_xlpm.a*_xlpm.b))(A5)',
+  ])('are marked as Excel marks them: %s', (stored) => {
+    const typed = stored.replace(/_xlfn\.|_xlpm\./g, '').replace('_xlop.b', '[b]')
+    expect(withFutureFunctionMarkers(typed)).toBe(stored)
+    expect(withFutureFunctionMarkers(stored)).toBe(stored)
+  })
+
+  it('leaves text, sheet names, column ranges and unreadable calls alone', () => {
+    expect(withFutureFunctionMarkers('LET(x,x!A1,"x"&x)')).toBe(
+      '_xlfn.LET(_xlpm.x,x!A1,"x"&_xlpm.x)',
+    )
+    expect(withFutureFunctionMarkers('LAMBDA(a,SUM(A:A)+a)')).toBe(
+      '_xlfn.LAMBDA(_xlpm.a,SUM(A:A)+_xlpm.a)',
+    )
+    expect(withFutureFunctionMarkers('LET(x,1)')).toBe('_xlfn.LET(x,1)')
+  })
+})

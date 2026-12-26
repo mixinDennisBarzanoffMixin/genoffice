@@ -1,3 +1,5 @@
+import { withParameterMarkers } from './parameter-markers'
+
 /// Excel stores post-2007 function names in file formulas behind an
 /// `_xlfn.` marker (worksheet-scope dynamic-array functions behind
 /// `_xlfn._xlws.`) and shows the plain name in the UI. The sidecar strips
@@ -190,10 +192,12 @@ const SPILL_FUNCTIONS = new Set([
   'FILTER',
   'GROUPBY',
   'HSTACK',
+  'LAMBDA',
   'MAKEARRAY',
   'MAP',
   'PIVOTBY',
   'RANDARRAY',
+  'REDUCE',
   'REGEXEXTRACT',
   'SCAN',
   'SEQUENCE',
@@ -281,9 +285,11 @@ export function spillsDynamicArray(formula: string): boolean {
   return functionCalls(formula).some((call) => SPILL_FUNCTIONS.has(call.name.toUpperCase()))
 }
 
-/// Prefixes future-function calls with their storage markers, outside
-/// string literals. Marked calls store the canonical uppercase name.
-export function withFutureFunctionMarkers(formula: string): string {
+/// Prefixes future-function calls and the names LET and LAMBDA bind with
+/// their storage markers, outside string literals. Marked calls store the
+/// canonical uppercase name.
+export function withFutureFunctionMarkers(typed: string): string {
+  const formula = withParameterMarkers(typed)
   let out = ''
   let cursor = 0
   for (const call of functionCalls(formula)) {
