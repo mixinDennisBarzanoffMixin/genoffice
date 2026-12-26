@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  adoptSession,
   applyRangeInLoadedChunks,
   ensureLazyRangeLoaded,
   lazyCellEditable,
@@ -445,6 +446,48 @@ describe('ensureLazyRangeLoaded', () => {
       { row: 0, column: 5, data: { v: 'Owner' } },
       { row: 1, column: 5, data: { v: 'merrick' } },
     ])
+  })
+})
+
+describe('a range read on a session a save replaced', () => {
+  const worksheet = {
+    getSheetId: () => 'sheet-1',
+    getSheet: () => ({ getRowManager: () => ({ getRow: () => undefined }) }),
+  }
+  const runtime = { univerAPI: { getActiveWorkbook: () => ({ getActiveSheet: () => worksheet }) } }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  async function read(saved: boolean): Promise<string[]> {
+    const state = streamedState({})
+    const messages: string[] = []
+    vi.stubGlobal('window', {
+      desktopApi: {
+        // What the closed session answers, after the save took the new one.
+        readWorkbookRange: async () => {
+          if (saved) adoptSession(state, { ...state.file, sessionId: 'session-2' })
+          throw new Error('Unknown workbook session')
+        },
+      },
+    })
+    await ensureLazyRangeLoaded(
+      runtime as never,
+      { current: state },
+      worksheet as never,
+      { startRow: 0, endRow: 3, startColumn: 0, endColumn: 3 },
+      (message) => messages.push(message),
+    )
+    return messages
+  }
+
+  it('is not reported', async () => {
+    await expect(read(true)).resolves.toEqual([])
+  })
+
+  it('is reported when the session is still the open one', async () => {
+    await expect(read(false)).resolves.toEqual(['Unknown workbook session'])
   })
 })
 
