@@ -23,6 +23,7 @@ import type { BaseValueObject, IFunctionInfo } from '@univerjs/engine-formula'
 
 import { installLambdaFix, IsOmitted } from './formula-lambda'
 import { installLetCalls } from './formula-let-calls'
+import { AnchorArray, installSpillReference } from './formula-spill-ref'
 import type { UniverRuntime } from './univer-state'
 
 const LEADING_CASE_FLAG = /^\(\?i\)/
@@ -371,6 +372,7 @@ export function createExcel365Executors(): BaseFunction[] {
     new RegexReplace('REGEXREPLACE'),
     new PercentOf('PERCENTOF'),
     new IsOmitted('ISOMITTED'),
+    new AnchorArray('ANCHORARRAY'),
   ]
 }
 
@@ -392,6 +394,7 @@ export function installExcel365Functions(runtime: UniverRuntime): { dispose(): v
   }
   const lambda = installLambdaFix()
   const named = installLetCalls()
+  const spills = installSpillReference()
   register()
   // The engine registers its builtins (and the sheets-formula plugin its
   // descriptions) at onReady, which can run after this installer.
@@ -400,6 +403,7 @@ export function installExcel365Functions(runtime: UniverRuntime): { dispose(): v
     dispose() {
       clearTimeout(timer)
       lambda.dispose()
+      spills.dispose()
       named.dispose()
       originals.forEach((original, at) => {
         if (original) functionService.registerExecutors(original)

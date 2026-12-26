@@ -192,6 +192,7 @@ const SPILL_FUNCTIONS = new Set([
   'FILTER',
   'GROUPBY',
   'HSTACK',
+  'ANCHORARRAY',
   'LAMBDA',
   'MAKEARRAY',
   'MAP',
@@ -285,11 +286,22 @@ export function spillsDynamicArray(formula: string): boolean {
   return functionCalls(formula).some((call) => SPILL_FUNCTIONS.has(call.name.toUpperCase()))
 }
 
+/// Text literals and bracketed names, or a reference followed by the spill operator.
+const SPILL_REFERENCES =
+  /"(?:[^"]|"")*"|\[(?:[^[\]]|\[[^\]]*\])*\]|((?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.]+)!)?\$?[A-Za-z]{1,3}\$?\d+)#/gu
+
+/// Excel stores `A1#` as `ANCHORARRAY(A1)`.
+function withAnchorArrays(typed: string): string {
+  return typed.replace(SPILL_REFERENCES, (found: string, anchor?: string) =>
+    anchor === undefined ? found : `ANCHORARRAY(${anchor})`,
+  )
+}
+
 /// Prefixes future-function calls and the names LET and LAMBDA bind with
 /// their storage markers, outside string literals. Marked calls store the
 /// canonical uppercase name.
 export function withFutureFunctionMarkers(typed: string): string {
-  const formula = withParameterMarkers(typed)
+  const formula = withParameterMarkers(withAnchorArrays(typed))
   let out = ''
   let cursor = 0
   for (const call of functionCalls(formula)) {

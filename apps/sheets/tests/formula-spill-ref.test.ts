@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  spillsDynamicArray,
+  withFutureFunctionMarkers,
+} from '../../../packages/xlsx-gateway/src/gateway/future-functions'
+import { installExcel365Functions } from '../src/renderer/excel-365-functions'
+import type { UniverRuntime } from '../src/renderer/univer-state'
+import { workbook } from './formula-workbook'
+
+async function open(id: string) {
+  const book = workbook({
+    id: 'wb',
+    sheetOrder: ['s1'],
+    sheets: {
+      s1: {
+        id: 's1',
+        name: 'Sheet1',
+        rowCount: 20,
+        columnCount: 10,
+        cellData: { 0: { 6: { v: 3 }, 7: { v: 5 } } },
+      },
+    },
+  })
+  const installed = installExcel365Functions({ univer: book.univer } as unknown as UniverRuntime)
+  const sheet = book.api.getActiveWorkbook()!.getActiveSheet()
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 500))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  return {
+    dispose: () => {
+      installed.dispose()
+      book.dispose()
+    },
+    set: async (at: string, formula: string) => {
+      sheet.getRange(at).setFormula(formula)
+      await settle()
+    },
+    value: async (at: string, next: number) => {
+      sheet.getRange(at).setValue(next)
+      await settle()
+    },
+    read: (at: string) => sheet.getRange(at).getCellData()?.v,
+  }
+}
+
+describe('a spill reference', () => {
+  it('reads the whole spill and follows its size', async () => {
+    const book = await open('spill')
+    // G1 = 3 is the length of the spill
+    await book.set('A1', '=SEQUENCE(G1)')
+    await book.set('B1', '=SUM(A1#)')
+    await book.set('C1', '=SUM(ANCHORARRAY(A1))')
+    await book.set('D1', '=A1#')
+    expect(['B1', 'C1', 'D1', 'D3'].map(book.read)).toEqual([6, 6, 1, 3])
+    // a formula that is the reference alone reaches the parser in one piece
+    await book.set('E1', '=Sheet1!A1#')
+    await book.set('F1', '=-A1#')
+    expect(['E3', 'F3'].map(book.read)).toEqual([3, -3])
+    await book.value('G1', 4)
+    expect(['B1', 'C1', 'D4'].map(book.read)).toEqual([10, 10, 4])
+    await book.value('G1', 2)
+    expect(['B1', 'C1', 'D3'].map(book.read)).toEqual([3, 3, undefined])
+    await book.value('G1', 1)
+    expect(['B1', 'C1'].map(book.read)).toEqual([1, 1])
+    book.dispose()
+  }, 10_000)
+
+  it('is #REF! for a cell without a formula, and computes once it gets one', async () => {
+    const book = await open('plain')
+    await book.set('B1', '=SUM(A1#)')
+    await book.set('C1', '=SUM(H1#)')
+    expect(['B1', 'C1'].map(book.read)).toEqual(['#REF!', '#REF!'])
+    await book.set('A1', '=SEQUENCE(3)')
+    expect(book.read('B1')).toBe(6)
+    book.dispose()
+  }, 5_000)
+
+  it('is stored the way Excel spells it', () => {
+    const stored = (typed: string) => withFutureFunctionMarkers(typed)
+    expect(stored('SUM(A1#)')).toBe('SUM(_xlfn.ANCHORARRAY(A1))')
+    expect(stored("'My sheet'!$B$2#&Other!C3#")).toBe(
+      "_xlfn.ANCHORARRAY('My sheet'!$B$2)&_xlfn.ANCHORARRAY(Other!C3)",
+    )
+    expect(stored('IF(A1="B2#",#N/A,Table1[Col A1#])')).toBe('IF(A1="B2#",#N/A,Table1[Col A1#])')
+    expect(spillsDynamicArray(stored('A1#'))).toBe(true)
+  })
+})
