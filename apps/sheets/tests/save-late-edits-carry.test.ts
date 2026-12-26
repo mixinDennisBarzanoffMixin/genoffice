@@ -160,7 +160,7 @@ describe('handleSave after a save that wrote only cells', () => {
     }
     await expect(handleSave(ctx, 'save')).resolves.toMatchObject({ ok: true })
     expect(openLazyWorkbook).not.toHaveBeenCalled()
-    expect(adoptSavedSession).toHaveBeenCalledWith(file)
+    expect(adoptSavedSession).toHaveBeenCalledWith(file, undefined)
     // The saved cell keeps overriding the file as it was opened; only the late one is pending.
     expect([...journal.cells.get('sheet-1')!.keys()]).toEqual(['0:0', '1:0'])
     expect(toSaveEdits(journal).map((edit) => edit.row)).toEqual([1])
@@ -225,7 +225,7 @@ describe("handleSave preserves late structural and sheet ops made during an ordi
           univerAPI: {
             getActiveWorkbook: () => ({
               getActiveSheet: () => null,
-              getSheets: () => [{ getSheetId: () => "sheet-1" }],
+              getSheets: () => [{ getSheetId: () => "sheet-1", getSheetName: () => "Sheet 1" }],
             }),
           },
         } as never,

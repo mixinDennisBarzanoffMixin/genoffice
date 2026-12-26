@@ -178,6 +178,9 @@ export interface EditJournal {
   readonly bulkConstantFills: Map<string, JournalBulkConstantFill[]>
   /// Ordered per sheet; cell entries are kept in post-operation coordinates.
   readonly structuralOps: Map<string, StructuralJournalOp[]>
+  /// Ops a save in progress is writing. Their undo is recorded as an inverse
+  /// op instead of taking them back out: the file is about to hold them.
+  readonly sending: Set<StructuralJournalOp>
   /// Keyed by chart part path; successive edits to one chart merge.
   readonly chartEdits: Map<string, Omit<WorkbookChartEdit, 'chartPath'>>
   /// Floating visuals created this session; the save writes each as a new
@@ -320,6 +323,7 @@ export function createEditJournal(): EditJournal {
     saved: new WeakSet(),
     bulkConstantFills: new Map(),
     structuralOps: new Map(),
+    sending: new Set(),
     chartEdits: new Map(),
     visualAdds: [],
     visualEdits: new Map(),
@@ -1591,6 +1595,7 @@ export function recordStructuralOp(
     'index' in op &&
     last !== undefined &&
     'index' in last &&
+    !journal.sending.has(last) &&
     ((op.kind === 'remove-rows' || op.kind === 'remove-cols') &&
     last.kind === (op.kind === 'remove-rows' ? 'insert-rows' : 'insert-cols') &&
     last.index === op.index &&
@@ -1634,6 +1639,7 @@ export function recordStructuralOp(
       const moved = movePosition(axis === 'row' ? entry.row : entry.column)
       if (moved === null) continue
       const next = axis === 'row' ? { ...entry, row: moved } : { ...entry, column: moved }
+      if (journal.saved.has(entry)) journal.saved.add(next)
       shifted.set(`${next.row}:${next.column}`, next)
     }
     journal.cells.set(sheetId, shifted)
@@ -2557,27 +2563,30 @@ export function hasLateStructuralChanges(
 /// object, so identity against the snapshot is the change test. A sheet
 /// whose rows/columns shifted since the snapshot is skipped: its entries
 /// were re-keyed to coordinates the unshifted reopened file does not have,
-/// and the shift itself is not carried; sheets added this session have no
-/// part in the reopened file either.
+/// and the shift itself is not carried.
 export function carryLateJournalCells(
   journal: EditJournal,
   snapshot: JournalCellSnapshot,
   into: EditJournal,
+  /// The id a sheet has in `into`, if it is there.
+  target: (sheetId: string) => string | undefined = (sheetId) =>
+    journal.sheets.added.has(sheetId) ? undefined : sheetId,
 ): number {
   let carried = 0
   for (const [sheetId, entries] of journal.cells) {
-    if (journal.sheets.added.has(sheetId)) continue
+    const id = target(sheetId)
+    if (id === undefined) continue
     const opsBefore = snapshot.structuralOps.get(sheetId)?.length ?? 0
     if ((journal.structuralOps.get(sheetId)?.length ?? 0) !== opsBefore) continue
     const before = snapshot.cells.get(sheetId)
     for (const [key, entry] of entries) {
       if (before?.get(key) === entry) continue
-      let target = into.cells.get(sheetId)
-      if (!target) {
-        target = new Map()
-        into.cells.set(sheetId, target)
+      let held = into.cells.get(id)
+      if (!held) {
+        held = new Map()
+        into.cells.set(id, held)
       }
-      target.set(key, entry)
+      held.set(key, entry)
       carried += 1
     }
   }
@@ -2585,9 +2594,11 @@ export function carryLateJournalCells(
 }
 
 /// Settles what a stored save has written while the workbook stays installed.
-/// Cell entries are marked. Structural ops, which must not include any that
-/// renumbers cells, leave the journal: the saved file states them itself. What
-/// was recorded (or merged) since `snapshot` stays pending.
+/// Cell entries are marked. Structural ops and sheet changes leave the journal:
+/// the saved file states them itself, and the caller moves what it read from the
+/// file into the saved coordinates. What was recorded (or merged) since
+/// `snapshot` stays pending. The snapshot's sheet changes are only order,
+/// visibility or tab colour, and stay pending too if any was made since.
 export function markSaved(journal: EditJournal, snapshot: JournalCellSnapshot): void {
   for (const [sheetId, ops] of journal.structuralOps) {
     const before = new Set(snapshot.structuralOps.get(sheetId))
@@ -2601,6 +2612,11 @@ export function markSaved(journal: EditJournal, snapshot: JournalCellSnapshot): 
       if (before?.get(key) === entry) journal.saved.add(entry)
     }
   }
+  // A tab hidden or coloured while the save ran is in no request yet.
+  if (JSON.stringify(toSaveSheetOps(journal)) !== snapshot.sheetOps) return
+  journal.sheets.hidden.clear()
+  journal.sheets.tabColor.clear()
+  journal.sheets.orderDirty = false
 }
 
 /// Counts what a save would actually write, so entries on removed sheets

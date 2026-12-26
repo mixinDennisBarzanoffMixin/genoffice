@@ -93,6 +93,7 @@ import {
   type StreamedCellLike,
   type StreamedChartGrid,
 } from './chart-sync-pending'
+import { untilCellDone } from './cell-done'
 import {
   escapeCssLeadingDigit,
   fromNeutralStyle,
@@ -110,8 +111,10 @@ import {
   toRecalcUserInput,
   type CellImageAdd,
   type EditJournal,
+  type StructuralJournalOp,
   type VisualEditEntry,
 } from './edit-journal'
+import { takeSavedShape } from './saved-shift'
 import { sharedFormulaResolverFor } from './shared-formula-journal'
 import {
   cellKey,
@@ -2262,8 +2265,16 @@ function switchSession(state: LazyWorkbookState, sessionId: string): void {
 /// Takes the session of a save that left the grid as the file has it. A save can
 /// add styles and change column layout, so reads on the new session need both.
 /// The workbook keeps the hash it was opened with: its unit is named after it.
-export function adoptSession(state: LazyWorkbookState, file: WorkbookFile): void {
+export function adoptSession(
+  state: LazyWorkbookState,
+  file: WorkbookFile,
+  reshaped?: ReadonlyMap<string, readonly StructuralJournalOp[]>,
+): void {
   switchSession(state, file.sessionId)
+  if (reshaped) {
+    takeSavedShape(state, file, reshaped)
+    return
+  }
   state.file = { ...state.file, styles: file.styles }
   for (const sheet of state.file.sheets) {
     const saved = file.sheets.find((candidate) => candidate.id === sheet.id)
@@ -3774,6 +3785,8 @@ async function stream(
       waitForRequestedRange || (!loaded && !sheetMeta.progressive) ? undefined : 'viewport',
       foreground && isActiveSheet(runtime, sheetId),
     )
+    // What follows installs cells, which resets an open cell editor.
+    await untilCellDone(runtime, () => isCurrent())
     if (!isCurrent()) return
     if (!loaded && mapped && !state.editJournal.structuralOps.get(sheetId)?.length)
       keepFirstRead(state, sheetId, range, { ...mapped.raw, ...mapped.screen })
@@ -6689,6 +6702,8 @@ async function preloadEntireWorkbookInner(
       } catch {
         return
       }
+      // What follows installs cells, which resets an open cell editor.
+      await untilCellDone(runtime, () => lazyWorkbookRef.current === state)
       if (lazyWorkbookRef.current !== state) return
       // Merges come with the metadata, which can arrive after the last rows.
       if (!(result.metadataReady ?? result.indexingComplete)) whole = false

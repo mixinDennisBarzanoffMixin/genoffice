@@ -1,7 +1,7 @@
 import { IRenderManagerService } from '@univerjs/engine-render'
 import { SheetSkeletonManagerService } from '@univerjs/sheets-ui'
 
-import type { UniverRuntime } from './univer-state'
+import type { UniverRuntime, UniverWorksheet } from './univer-state'
 
 /// Grows a worksheet's grid as the viewport approaches its edge.
 ///
@@ -224,6 +224,37 @@ function visibleEnd(worksheet: unknown): { endColumn?: number; endRow?: number }
   }
 }
 
+/// Grows a sheet to at least this many rows and columns. Dispatches the
+/// mutations directly. The facade's setColumnCount/setRowCount run
+/// SetWorksheetColumnCountCommand / SetWorksheetRowCountCommand, and both
+/// handlers call undoRedoService.pushUndoRedo, so every lookahead step would
+/// otherwise leave an undo step behind. The mutation handlers call
+/// worksheet.setColumnCount / setRowCount and stop there, so the grid grows
+/// with the undo stack untouched.
+export function growGridTo(
+  runtime: UniverRuntime,
+  worksheet: UniverWorksheet,
+  rowCount: number,
+  columnCount: number,
+): void {
+  const unitId = worksheet.getSheet().getUnitId()
+  const subUnitId = worksheet.getSheetId()
+  if (columnCount > worksheet.getMaxColumns()) {
+    runtime.univerAPI.syncExecuteCommand('sheet.mutation.set-worksheet-column-count', {
+      unitId,
+      subUnitId,
+      columnCount,
+    })
+  }
+  if (rowCount > worksheet.getMaxRows()) {
+    runtime.univerAPI.syncExecuteCommand('sheet.mutation.set-worksheet-row-count', {
+      unitId,
+      subUnitId,
+      rowCount,
+    })
+  }
+}
+
 export function installGridGrowth(runtime: UniverRuntime): () => void {
   let disposed = false
   // The render unit appears after install, so resolve it per use and cache only
@@ -265,28 +296,7 @@ export function installGridGrowth(runtime: UniverRuntime): () => void {
       isRowVisible: (row) => sheet.getRowVisible(row),
     })
     if (!growth) return false
-    // Dispatch the mutations directly. The facade's setColumnCount/setRowCount
-    // run SetWorksheetColumnCountCommand / SetWorksheetRowCountCommand, and both
-    // handlers call undoRedoService.pushUndoRedo, so every lookahead step would
-    // otherwise leave an undo step behind. The mutation handlers call
-    // worksheet.setColumnCount / setRowCount and stop there, so the grid grows
-    // with the undo stack untouched.
-    const unitId = sheet.getUnitId()
-    const subUnitId = worksheet.getSheetId()
-    if (growth.columnCount !== worksheet.getMaxColumns()) {
-      runtime.univerAPI.syncExecuteCommand('sheet.mutation.set-worksheet-column-count', {
-        unitId,
-        subUnitId,
-        columnCount: growth.columnCount,
-      })
-    }
-    if (growth.rowCount !== worksheet.getMaxRows()) {
-      runtime.univerAPI.syncExecuteCommand('sheet.mutation.set-worksheet-row-count', {
-        unitId,
-        subUnitId,
-        rowCount: growth.rowCount,
-      })
-    }
+    growGridTo(runtime, worksheet, growth.rowCount, growth.columnCount)
     // the skeleton caches the row/column sizes it was built with
     currentSkeletonManager()?.reCalculate()
     return true

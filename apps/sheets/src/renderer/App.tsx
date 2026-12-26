@@ -52,6 +52,7 @@ import {
   commitActiveCellEditor,
   installJournalSuppressionUndoFilter,
   installLoadAutoHeightGate,
+  isCellEditing as isEditingCell,
   journalSuppression,
   lazySheetMeta,
   lazySheetScreenExtent,
@@ -536,6 +537,12 @@ import {
   type WorkbookOpen,
 } from './save-actions'
 import {
+  restoreSelection,
+  seenBeforeSave,
+  typedAfterSave,
+  type ViewRestore,
+} from './save-handover'
+import {
   applyChartEdit as applyChartEditImpl,
   applyShapeEdit as applyShapeEditImpl,
   flushPendingChartDataSync,
@@ -582,6 +589,7 @@ import {
   shiftVisualForStructuralOp,
 } from './edit-journal'
 import { shiftPinnedCells } from './formula-closure'
+import { shiftScreenState } from './saved-shift'
 import { getLang, t, aiLangDirective } from './i18n/locale'
 import { planStillMatches } from './lazy-plan'
 import { lastSurvivingScreenLine, netAxisDelta, screenToFile } from './view-transform'
@@ -1098,13 +1106,7 @@ export function App({
   /// Where the user was when a save started: the post-save session swap
   /// reinstalls the workbook, and the install consumes this instead of
   /// resetting the view to the first sheet's A1.
-  const viewRestoreRef = useRef<{
-    sheetId: string
-    row: number
-    column: number
-    viewRow: number
-    viewColumn: number
-  } | null>(null)
+  const viewRestoreRef = useRef<ViewRestore | null>(null)
   /// Set by a save's reopen: the next session-id change continues the same
   /// AI conversation instead of rehydrating it (which would show the live
   /// turn a second time under "Earlier conversation").
@@ -1290,7 +1292,10 @@ export function App({
     }
   }
 
-  function adoptSavedSession(file: WorkbookFile): void {
+  function adoptSavedSession(
+    file: WorkbookFile,
+    reshaped?: ReadonlyMap<string, readonly StructuralJournalOp[]>,
+  ): void {
     const state = lazyWorkbookRef.current
     const runtime = univerRef.current
     if (!state) return
@@ -1298,7 +1303,7 @@ export function App({
     const loading = state.flags.preloadRunning
     // The same document goes on, and so does its AI conversation.
     chatContinuesRef.current = true
-    adoptSession(state, file)
+    adoptSession(state, file, reshaped)
     setWorkbookFile(state.file)
     void window.desktopApi.closeWorkbook(previous).catch(() => undefined)
     if (!runtime) return
@@ -2958,7 +2963,8 @@ export function App({
           loaded !== undefined &&
           (event.row < (sheet.freeze?.frozenRows ?? 0) ||
             event.column < (sheet.freeze?.frozenColumns ?? 0))
-        if (!beyondData && !journalOwned && !inLoaded && !inFrozen) {
+        const seen = typedAfterSave(state, sheetId, event)
+        if (!beyondData && !journalOwned && !inLoaded && !inFrozen && !seen) {
           event.cancel = true
           setMessage(t('appAreaStreaming'))
         }
@@ -3457,6 +3463,7 @@ export function App({
             outline.version += 1
           }
           threadStore.applyStructuralOp(structuralSheetId, structuralOp)
+          shiftScreenState(state, structuralSheetId, structuralOp)
           // File visuals shift on-screen too (the save shifts the file's own
           // anchors and c:f refs independently); keeping the in-memory copy in
           // the new space keeps the preview and the live data sync honest.
@@ -4926,11 +4933,7 @@ export function App({
       ),
     [],
   )
-  const isCellEditing = useCallback((): boolean => {
-    const workbook = univerRef.current?.univerAPI.getActiveWorkbook() as
-      { isCellEditing?(): boolean } | null | undefined
-    return workbook?.isCellEditing?.() === true
-  }, [])
+  const isCellEditing = useCallback(() => isEditingCell(univerRef.current), [])
 
   async function readPasteSpecialSourceFromRuntime(): Promise<PasteSpecialSource> {
     const runtime = univerRef.current
@@ -5499,7 +5502,11 @@ export function App({
       ),
       formulaMode: !readonly && !progressive && opensInFormulaMode(cellCounts),
       editJournal: createEditJournal(),
-      flags: { preloadComplete: false, preloadRunning: false },
+      flags: {
+        preloadComplete: false,
+        preloadRunning: false,
+        seen: seenBeforeSave(lazyWorkbookRef.current, opts.reason),
+      },
       closure: {
         status: 'idle',
         pinned: new Map(),
@@ -5705,6 +5712,9 @@ export function App({
     applyDefinedNames(univerRef.current, selected, state)
     const runtime = univerRef.current
     if (runtime) {
+      const restore = viewRestoreRef.current
+      viewRestoreRef.current = null
+      const restoredSheet = restoreSelection(runtime, restore)
       requestAnimationFrame(() => {
         const workbook = runtime.univerAPI.getActiveWorkbook()
         if (!workbook) {
@@ -5793,13 +5803,8 @@ export function App({
         // A post-save reinstall lands back where the user was; anything else
         // (fresh opens) starts at the active sheet's origin. Falls back to the
         // origin when the stashed sheet no longer exists.
-        const restore = viewRestoreRef.current
-        viewRestoreRef.current = null
-        const restoredSheet = restore ? workbook.getSheetBySheetId(restore.sheetId) : null
         try {
           if (restore && restoredSheet) {
-            workbook.setActiveSheet(restoredSheet)
-            restoredSheet.getRange(restore.row, restore.column, 1, 1).activate()
             // scrollToCell puts its target at the viewport's top-left, so
             // scroll to the captured viewport origin — not the selection —
             // to reproduce the exact pre-save view.
