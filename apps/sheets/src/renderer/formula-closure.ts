@@ -3,6 +3,7 @@
 /// referenced precedents) so a large, formula-light workbook can recalculate
 /// live without a full preload.
 
+import { withFutureFunctionMarkers } from '@genoffice/xlsx-gateway/gateway/future-functions'
 import {
   FORMULA_REFERENCE_PATTERN,
   qualifierMatches,
@@ -110,6 +111,10 @@ export function computeFormulaClosure(
   }
   for (const sheet of sheets) {
     for (const cell of sheet.formulas) {
+      // the reference names only a spill's first cell; the rest may never be fetched
+      if (withFutureFunctionMarkers(cell.formula).includes('ANCHORARRAY(')) {
+        return { ok: false, reason: 'formula reads a whole spill' }
+      }
       if (containsUnresolvedNames(cell.formula)) {
         return { ok: false, reason: 'formula uses a defined name or external reference' }
       }

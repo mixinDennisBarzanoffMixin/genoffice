@@ -5088,8 +5088,12 @@ async function writeWorkbookTo(
           })),
           removals: [...request.slicerState.removals],
         }
-  const cache = await refresh(client.forSave(), session, request)
-  const formulaValues = cache.values
+  let formulaCache: Awaited<ReturnType<typeof refresh>>['status'] | undefined
+  const formulaValues = async (meanwhile: () => Promise<unknown>) => {
+    const cache = await refresh(client.forSave(), session, request, meanwhile)
+    formulaCache = cache.status
+    return cache.values
+  }
   // The redaction part is keyed by sheet NAME, so there is nothing to resolve
   // here: the marks arrive under the names the session loaded, which is what
   // the gateway's re-keying against this save's renames and removals expects.
@@ -5181,7 +5185,8 @@ async function writeWorkbookTo(
       await rm(encryptedSaveTempDir, { recursive: true, force: true }).catch(() => undefined)
     }
   }
-  return { ...mutation, formulaCache: cache.status }
+  if (!formulaCache) throw new Error('The save did not look at the formulas.')
+  return { ...mutation, formulaCache }
 }
 
 let sessionSnapshotDirectoryPromise: Promise<string> | undefined
