@@ -265,5 +265,7 @@ async function land(
     if (!resized) return { phase: 'failed', reason: 'table' }
   }
   if (extra !== 0 && !connection.hasTable) moveName(ctx.tables, connection.sheetName, connection.range, range)
+  // Before the next one in the queue reads it.
+  queriesStore.move(`connection:${connection.id}`, range)
   return { phase: 'done', at: Date.now(), rows: result.rows.length, range }
 }
