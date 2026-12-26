@@ -78,6 +78,7 @@ import {
 import { normalizeOoxmlPartPrefix } from './xlsx-namespace'
 import { resolvedStyleEntries } from './xlsx-style-entries'
 import { escapeRegExp } from './xlsx-sheets'
+import { removeConnections } from './xlsx-connection-remove'
 import { cloneSheetParts, renameTablesInWorksheet } from './xlsx-sheet-clone'
 import type { SheetAllocation, SheetEditPlan, SheetElement } from './xlsx-sheets'
 import {
@@ -1117,6 +1118,7 @@ export async function planCellEditsToXlsx(
   // Truly last (same positional hazard): a nullable object after two array
   // defaults would silently swallow an older caller's array.
   slicerState: SheetSlicerState | null = null,
+  removedConnections: readonly string[] = [],
 ): Promise<MutationPlan> {
   // A pending pivot pins final coordinates for its source and output; shifts
   // on either sheet, and sheet renames (worksheetSource@sheet), would desync
@@ -1853,6 +1855,11 @@ export async function planCellEditsToXlsx(
 
   if (definedNamesState !== null) {
     workbookXml = applyDefinedNamesState(workbookXml, definedNamesState)
+  }
+
+  // After the defined names, whose snapshot still holds a removed query's name.
+  if (removedConnections.length > 0) {
+    workbookXml = await removeConnections(pkg, removedConnections, workbookXml, touchedEntries)
   }
 
   if (workbookProtectionState !== null) {

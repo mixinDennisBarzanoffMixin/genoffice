@@ -16,6 +16,8 @@ import {
 export type WorkbookQueryKind = 'powerQuery' | 'web' | 'text' | 'database' | 'other'
 
 export interface WorkbookQuery {
+  /// The `<connection>`'s id, which the query's refresh and removal name.
+  readonly id: string
   /// The Power Query query name, or the connection name for other kinds.
   readonly name: string
   readonly kind: WorkbookQueryKind
@@ -24,6 +26,8 @@ export interface WorkbookQuery {
   /// connection string can carry credentials).
   readonly source?: string
   readonly description?: string
+  /// A PivotTable or the data model reads this connection, so it cannot be removed.
+  readonly bound?: true
   /// Where the query's rows are loaded; absent for a connection-only query.
   readonly destination?: {
     readonly sheet: string
@@ -65,7 +69,7 @@ interface QueryTableHost {
 
 interface ParsedConnection {
   readonly id: string
-  readonly query: Omit<WorkbookQuery, 'destination'>
+  readonly query: Omit<WorkbookQuery, 'destination' | 'id'>
 }
 
 function attribute(xml: string, name: string): string | undefined {
@@ -248,7 +252,20 @@ export async function listWorkbookQueries(read: PartReader): Promise<WorkbookQue
       }
     }
   }
-  return withDestinations(connections, destinations)
+  const bound = new Set<string>()
+  for (const [, id, body] of connectionsXml.matchAll(/<connection\b[^>]*\bid="(\d+)"[^>]*(?<!\/)>([\s\S]*?)<\/connection>/g)) {
+    if (id && body && /<x15:connection\b[^>]*\bmodel="1"/.test(body)) bound.add(id)
+  }
+  for (const rel of workbookRels) {
+    if (rel.external || !/\/pivotCacheDefinition$/.test(rel.type)) continue
+    const part = resolve(WORKBOOK_PART, rel.target)
+    const xml = part && (await read(part))
+    const id = xml ? readAttribute(/<cacheSource\b[^>]*>/.exec(xml)?.[0] ?? '', 'connectionId') : undefined
+    if (id !== undefined) bound.add(id)
+  }
+  return withDestinations(connections, destinations).map((query) =>
+    bound.has(query.id) || query.name === 'ThisWorkbookDataModel' ? { ...query, bound: true } : query,
+  )
 }
 
 function withDestinations(
@@ -257,6 +274,6 @@ function withDestinations(
 ): WorkbookQuery[] {
   return connections.map(({ id, query }) => {
     const destination = destinations.get(id)
-    return destination ? { ...query, destination } : query
+    return destination ? { id, ...query, destination } : { id, ...query }
   })
 }

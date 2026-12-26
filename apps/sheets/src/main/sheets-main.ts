@@ -2098,6 +2098,7 @@ function isConnectionWalkPart(name: string): boolean {
     name === 'xl/_rels/workbook.xml.rels' ||
     name.startsWith('xl/tables/') ||
     name.startsWith('xl/queryTables/') ||
+    name.startsWith('xl/pivotCache/pivotCacheDefinition') ||
     /^xl\/worksheets\/_rels\/[^/]+\.rels$/.test(name)
   )
 }
@@ -3834,12 +3835,13 @@ export function registerSheetsIpc(): void {
     const read: PartReader = async (path) =>
       path === 'xl/connections.xml' ? connectionsXml : undefined
     const source = await connectionSourceOf(read, request.connectionId)
-    if (!source) throw new Error('This workbook has no refreshable web query with that id.')
-    const table = await fetchRemoteTable(source)
-    if (!table) throw new Error('Could not read a table from that address.')
+    if (!source) return workbookRefreshResultSchema.parse({ ok: false, reason: 'missing' })
+    const result = await fetchRemoteTable(source)
+    if (!result.ok) return workbookRefreshResultSchema.parse(result)
     return workbookRefreshResultSchema.parse({
-      headers: [...table.headers],
-      rows: table.rows.map((row) => [...row]),
+      ok: true,
+      headers: [...result.table.headers],
+      rows: result.table.rows.map((row) => [...row]),
     })
   })
 
@@ -3860,18 +3862,8 @@ export function registerSheetsIpc(): void {
     const request = workbookQueriesRequestSchema.parse(input)
     const session = entry.sessions.get(request.sessionId)
     if (!session) throw new Error('Unknown workbook session.')
-    // existence from the manifest, so a missing part reads as absent rather than as a sidecar error
-    const manifest = z
-      .object({ entries: z.array(z.object({ name: z.string() })) })
-      .parse(await entry.client.archiveManifest(session.snapshotPath))
-    const names = new Set(manifest.entries.map((e) => e.name))
-    return workbookQueriesResultSchema.parse(
-      await listWorkbookQueries((path) =>
-        names.has(path)
-          ? readArchiveEntryText(entry.client, session.snapshotPath, path)
-          : Promise.resolve(undefined),
-      ),
-    )
+    const read = await connectionPartReader(entry.client, session.snapshotPath)
+    return workbookQueriesResultSchema.parse(await listWorkbookQueries(read))
   })
 
   ipcMain.handle(IPC_CHANNELS.exportPdf, async (event, input: unknown) => {
@@ -5158,6 +5150,7 @@ async function writeWorkbookTo(
       slicerState,
       formulaValues,
       pivotCacheRefreshPaths: request.pivotCacheRefreshPaths,
+      removedConnections: request.removedConnections,
       // Output-area expansion from layout growth: sheetId → sheet name; the part
       // path is resolved by the gateway.
       pivotRefreshUpdates: request.pivotRefreshUpdates.map((update) => ({

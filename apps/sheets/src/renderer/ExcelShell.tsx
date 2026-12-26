@@ -41,7 +41,7 @@ import { AllowEditRangesDialog } from './AllowEditRangesDialog'
 import { ProtectSheetDialog } from './ProtectSheetDialog'
 import type { SheetProtectionAllow } from '@genoffice/xlsx-gateway/gateway/xlsx-protection'
 import { GoToDialog } from './GoToDialog'
-import { QueriesDialog } from './QueriesDialog'
+import { queriesStore } from './queries'
 import { SheetTabContextMenu } from './SheetTabContextMenu'
 import type { SheetTabActions } from './sheet-tab-actions'
 import { PasteSpecialDialog } from './PasteSpecialDialog'
@@ -83,7 +83,6 @@ import type { ChangePlan } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import type {
   AttachmentMeta,
   WorkbookConnection as QueryConnection,
-  WorkbookQueriesResult,
 } from '../shared/desktop-api'
 import { AiChatPanel, type AiChatMessage } from './ai/AiChatPanel'
 import { AiSelectionAsk } from './ai/AiSelectionAsk'
@@ -245,6 +244,8 @@ function ToolSymbol({ symbol }: { readonly symbol: string }): React.JSX.Element 
 interface ExcelShellProps {
   readonly readonly?: boolean
   readonly openingWorkbook: boolean
+  /// A task pane docked beside the grid, which narrows for it.
+  readonly dock?: React.ReactNode
   readonly prompt: string
   readonly preview: ChangePlan | null
   readonly selectionFormat: SelectionFormat | null
@@ -405,8 +406,6 @@ interface ExcelShellProps {
   /// Name Box / Go To jump; returns an error message, or null on success.
   readonly onGoToReference: (ref: string) => string | null
   readonly onListDefinedNames: () => readonly { name: string; ref: string }[]
-  /// Data › Queries & Connections: the open workbook's connections (read-only).
-  readonly onReadWorkbookQueries: () => Promise<WorkbookQueriesResult>
   readonly onReadPasteSpecialSource: () => Promise<PasteSpecialSource>
   /// Resolves to an error message, or null on success.
   readonly onPasteSpecial: (
@@ -490,6 +489,7 @@ const PIVOT_MODEL_ERRORS: Record<PivotModelError, StringKey> = {
 
 export function ExcelShell({
   readonly = false,
+  dock,
   prompt,
   preview,
   selectionFormat,
@@ -535,7 +535,6 @@ export function ExcelShell({
   activeCellA1,
   onGoToReference,
   onListDefinedNames,
-  onReadWorkbookQueries,
   onReadPasteSpecialSource,
   onPasteSpecial,
   functionArguments,
@@ -696,7 +695,6 @@ export function ExcelShell({
   const [showFillSeries, setShowFillSeries] = useState(false)
   const [showConsolidateDialog, setShowConsolidateDialog] = useState(false)
   const [showGoTo, setShowGoTo] = useState(false)
-  const [showQueries, setShowQueries] = useState(false)
   const [pasteSpecialSource, setPasteSpecialSource] = useState<PasteSpecialSource | null>(null)
   const [showZoomDialog, setShowZoomDialog] = useState(false)
   const [statsMenuAt, setStatsMenuAt] = useState<{ x: number; y: number } | null>(null)
@@ -751,7 +749,7 @@ export function ExcelShell({
     else if (command === 'subtotal-open') setShowSubtotalDialog(true)
     else if (command === 'consolidate-open') setShowConsolidateDialog(true)
     else if (command === 'goto-open') setShowGoTo(true)
-    else if (command === 'queries-open') setShowQueries(true)
+    else if (command === 'queries-open') queriesStore.toggle()
     else if (command === PASTE_SPECIAL_OPEN_SHELL_COMMAND) {
       void onReadPasteSpecialSource().then((source) => setPasteSpecialSource(source))
     } else if (command === 'header-footer-open') setShowHeaderFooter(true)
@@ -1115,6 +1113,7 @@ export function ExcelShell({
               </div>
             )}
           </section>
+          {dock}
           {!readonly && aiSelectionAskAnchor && aiScopeRange && !aiBusy && (
             <AiSelectionAsk
               anchor={aiSelectionAskAnchor}
@@ -1136,7 +1135,7 @@ export function ExcelShell({
                   type="button"
                   className="status-flag"
                   data-tip={t('appQueriesConnectionsTitle')}
-                  onClick={() => setShowQueries(true)}
+                  onClick={() => queriesStore.toggle()}
                 >
                   {t('appQueriesConnections')}
                 </button>
@@ -1409,13 +1408,6 @@ export function ExcelShell({
           source={pasteSpecialSource}
           onApply={(options) => onPasteSpecial(pasteSpecialSource, options)}
           onClose={() => setPasteSpecialSource(null)}
-        />
-      )}
-      {showQueries && (
-        <QueriesDialog
-          load={onReadWorkbookQueries}
-          onGo={onGoToReference}
-          onClose={() => setShowQueries(false)}
         />
       )}
       {showGoTo && (
@@ -3186,15 +3178,14 @@ function Ribbon({
                 />
               </span>
             ) : null}
-            <button
-              className="styles-row as-button"
-              data-tip={t('appQueriesConnectionsTitle')}
-              onClick={() => onCommand('queries-open')}
-            >
-              <ToolSymbol symbol="⇄" />
-              {t('appQueriesConnections')}
-            </button>
           </div>
+          <RibbonButton
+            large
+            label={t('appQueriesConnections')}
+            detail={t('appQueriesConnectionsTitle')}
+            symbol="⇄"
+            onClick={() => onCommand('queries-open')}
+          />
         </RibbonGroup>
         <RibbonGroup label={t('appGroupSortFilter')}>
           {largeMenu(t('appSort'), '⇅', t('appSortSelectionTitle'), [

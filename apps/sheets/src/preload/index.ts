@@ -1600,18 +1600,27 @@ function parseWorkbookConnectionsResult(input: unknown): WorkbookConnectionsResu
   return { connections: input.connections.map(parseWorkbookConnection) }
 }
 
+const REFRESH_FAILURES = ['blocked', 'insecure', 'unreachable', 'tooLarge', 'status', 'notTable', 'missing'] as const
+
 function parseWorkbookRefreshResult(input: unknown): WorkbookRefreshResult {
   const isStringArray = (value: unknown): value is string[] =>
     Array.isArray(value) && value.every((cell) => typeof cell === 'string')
+  if (isRecord(input) && input.ok === false) {
+    const reason = REFRESH_FAILURES.find((known) => known === input.reason)
+    if (reason) {
+      return typeof input.status === 'number' ? { ok: false, reason, status: input.status } : { ok: false, reason }
+    }
+  }
   if (
     !isRecord(input) ||
+    input.ok !== true ||
     !isStringArray(input.headers) ||
     !Array.isArray(input.rows) ||
     !input.rows.every(isStringArray)
   ) {
     throw new Error('Invalid workbook-refresh response.')
   }
-  return { headers: input.headers, rows: input.rows }
+  return { ok: true, headers: input.headers, rows: input.rows }
 }
 
 function parseFormulaCellsRequest(input: unknown): WorkbookFormulaCellsRequest {
@@ -2770,6 +2779,9 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
   cappedArray('data-validation states', input.dvStates, 1_000)
   cappedArray('page-setup states', input.pageSetupStates, 1_000)
   cappedArray('note states', input.noteStates, 1_000)
+  cappedArray('removed connections', input.removedConnections, 1_000)
+  if (input.removedConnections.some((id) => typeof id !== 'string'))
+    invalid('removed connections: malformed entry')
   cappedArray('pivot cache refreshes', input.pivotCacheRefreshPaths, 100)
   if (input.pivotCacheRefreshPaths.some((path) => typeof path !== 'string'))
     invalid('pivot cache refreshes: non-string path')
@@ -2885,6 +2897,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
     input.pageSetupStates.length === 0 &&
     input.noteStates.length === 0 &&
     input.pivotCacheRefreshPaths.length === 0 &&
+    input.removedConnections.length === 0 &&
     input.pivotRefreshUpdates.length === 0 &&
     input.sheetProtections.length === 0 &&
     input.definedNamesState === null &&
