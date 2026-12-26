@@ -1220,6 +1220,7 @@ export const vi = {
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
+  appQueriesFailLocked: 'The sheet is protected',
   appErrorCheckingDetail: 'Quét trang tính để tìm các giá trị lỗi',
   appErrorsFound: '{count} lỗi — tại {cell}: {value}',
   appCheckingErrors: 'Đang quét toàn bộ trang tính để tìm lỗi…',

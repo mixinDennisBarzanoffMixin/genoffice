@@ -1206,6 +1206,7 @@ export const en = {
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
+  appQueriesFailLocked: 'The sheet is protected',
   appErrorCheckingDetail: 'Scan the sheet for error values',
   appErrorsFound: '{count} errors — at {cell}: {value}',
   appCheckingErrors: 'Scanning the whole sheet for errors…',

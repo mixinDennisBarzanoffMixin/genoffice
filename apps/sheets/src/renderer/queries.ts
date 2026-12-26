@@ -14,6 +14,7 @@ import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 
 import type { WorkbookConnection, WorkbookQueriesResult } from '../shared/desktop-api'
 import { ensureRowsLoaded, resizeTable, type TableDesignContext } from './table-design-actions'
+import { effectiveSheetProtection } from './sheet-protection'
 import { univerDefinedNames } from './univer-sync'
 import type { UniverWorksheet } from './univer-state'
 
@@ -22,6 +23,7 @@ export type Query = WorkbookQueriesResult[number]
 export type QueryFailure =
   | 'blocked'
   | 'room'
+  | 'locked'
   | 'insecure'
   | 'unreachable'
   | 'tooLarge'
@@ -231,6 +233,9 @@ async function land(
   const sheetId = worksheet.getSheetId()
   const state = ctx.tables.lazyWorkbookRef.current
   if (!state) return { phase: 'failed', reason: 'target' }
+  // Protection cancels cell writes without throwing, so a protected sheet takes no refresh.
+  const protection = effectiveSheetProtection(state, sheetId)
+  if (!protection || protection.protected) return { phase: 'failed', reason: 'locked' }
   // A table can only be resized where the file knows it to be, which unsaved row or column changes move.
   if (extra < 0 && connection.hasTable && state.editJournal.structuralOps.get(sheetId)?.length) {
     return { phase: 'failed', reason: 'table' }
@@ -261,10 +266,13 @@ async function land(
       if (!loaded) return { phase: 'failed', reason: 'target' }
     }
     if (connection.hasTable || !emptyRows(worksheet, below, extra, target)) {
-      // A resize waiting for the save names its table's area by address, which rows inserted now would not move.
-      if ([...state.editJournal.tableEdits.values()].some((edit) => edit.sheetId === sheetId && edit.area)) {
-        return { phase: 'failed', reason: 'room' }
-      }
+      // A table or PivotTable waiting for the save is named by address, which rows inserted now would not move.
+      const journal = state.editJournal
+      const waiting =
+        journal.pivotAdds.length > 0 ||
+        journal.tableAdds.some((add) => add.sheetId === sheetId) ||
+        [...journal.tableEdits.values()].some((edit) => edit.sheetId === sheetId && edit.area)
+      if (waiting) return { phase: 'failed', reason: 'room' }
       const rows = worksheet.getMaxRows()
       worksheet.insertRowsBefore(at, extra)
       // A protected sheet or a PivotTable cancels the insert without throwing.

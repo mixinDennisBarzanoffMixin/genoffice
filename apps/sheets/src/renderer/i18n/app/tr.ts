@@ -1260,6 +1260,7 @@ export const tr = {
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
+  appQueriesFailLocked: 'The sheet is protected',
   appErrorCheckingDetail: 'Sayfayı hata değerleri için tara',
   appErrorsFound: '{count} hata — {cell} konumunda: {value}',
   appCheckingErrors: 'Tüm sayfa hatalar için taranıyor…',

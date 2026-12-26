@@ -1229,6 +1229,7 @@ export const hi = {
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
+  appQueriesFailLocked: 'The sheet is protected',
   appErrorCheckingDetail: 'शीट में त्रुटि मान खोजें',
   appErrorsFound: '{count} त्रुटियाँ — {cell} पर: {value}',
   appCheckingErrors: 'पूरी शीट में त्रुटियों के लिए स्कैन हो रहा है…',

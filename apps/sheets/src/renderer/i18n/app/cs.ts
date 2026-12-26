@@ -1230,6 +1230,7 @@ export const cs = {
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
+  appQueriesFailLocked: 'The sheet is protected',
   appErrorCheckingDetail: 'Prohledat list na chybové hodnoty',
   appErrorsFound: '{count} chyb — v {cell}: {value}',
   appCheckingErrors: 'Prohledává se celý list na chyby…',

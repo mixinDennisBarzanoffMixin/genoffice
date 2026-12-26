@@ -1194,6 +1194,7 @@ export const ar = {
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
+  appQueriesFailLocked: 'The sheet is protected',
   appErrorCheckingDetail: 'فحص الورقة بحثًا عن قيم الخطأ',
   appErrorsFound: '{count} من الأخطاء — في {cell}: {value}',
   appCheckingErrors: 'جارٍ فحص الورقة بالكامل بحثًا عن أخطاء…',
