@@ -994,7 +994,8 @@ export function handleSlicerToggle(
     current.map((entry) => (entry.id === slicerId ? { ...entry, selected: next } : entry)),
   )
   ctx.markSlicersChanged()
-  ctx.setMessage(t('appSlicerApplied', { name: slicer.fieldName }))
+  // Both texts speak of saving and of the file, which a viewer's filter never touches.
+  ctx.setMessage(ctx.readonly ? '' : t('appSlicerApplied', { name: slicer.fieldName }))
 }
 
 export function handleSlicerSelectAll(ctx: PivotActionContext, slicerId: string): void {
@@ -1013,7 +1014,7 @@ export function handleSlicerSelectAll(ctx: PivotActionContext, slicerId: string)
     ),
   )
   ctx.markSlicersChanged()
-  ctx.setMessage(t('appSlicerCleared', { name: slicer.fieldName }))
+  ctx.setMessage(ctx.readonly ? '' : t('appSlicerCleared', { name: slicer.fieldName }))
 }
 
 export function handleRemoveSlicer(ctx: PivotActionContext, slicerId: string): void {

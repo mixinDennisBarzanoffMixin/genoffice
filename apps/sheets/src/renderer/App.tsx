@@ -6465,7 +6465,8 @@ export function App({
                     if (!runtime) return
                     setMessage(t('appFullLoadRunning'))
                     // Joins a load that is already running (e.g. from Print).
-                    void startFullLoad(runtime, lazyWorkbookRef, setMessage)
+                    // The finished load's text says rows are editable, so a viewer's status clears.
+                    void startFullLoad(runtime, lazyWorkbookRef, readonly ? () => setMessage('') : setMessage)
                   }}
                 >
                   {t('appFullLoadStart')}
