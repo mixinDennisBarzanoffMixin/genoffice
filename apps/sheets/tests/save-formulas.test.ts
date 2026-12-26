@@ -1,6 +1,7 @@
 import { test, expect } from 'vitest'
 import { refresh, input, recalculated } from '../src/main/save-formulas'
 import { workbookSaveRequestSchema } from '../src/shared/desktop-api'
+const idle = async () => {}
 const session = { snapshotPath: '/s/workbook.xlsx', sheetNames: new Map([['sheet', 'Data']]) }
 function request() {
   return workbookSaveRequestSchema.parse({
@@ -22,7 +23,7 @@ test('server results fill what the editor did not send; input text is never nume
     expect(args.edits).toEqual([{ sheet: 'Data', row: 0, column: 0, input: '8' }])
     expect(args.reads).toHaveLength(1)
     return { cells: [cell], cached: false }
-  } }, session, request())
+  } }, session, request(), idle)
   expect(result.values[0]?.cells[0]?.value).toBe(10)
   expect(result.status.kind).toBe('refreshed')
 })
@@ -33,13 +34,13 @@ test('formula replacement is inventoried and formula-to-constant is removed', as
   await refresh({ formulas: async () => inventory, recalc: async args => {
     expect(args.reads).toEqual([{ sheet: 'Data', range: { startRow: 99, endRow: 99, startColumn: 2, endColumn: 2 } }])
     return { cells: [{ ...cell, row: 99, column: 2 }], cached: false }
-  } }, session, cfg)
+  } }, session, cfg, idle)
 })
 for (const cells of [[], [cell, cell], [{ ...cell, column: 2 }]]) test('missing, duplicate or extra native coordinates abort', async () => {
-  await expect(refresh({ formulas: async () => inventory, recalc: async () => ({ cells, cached: false }) }, session, request())).rejects.toThrow('coordinates')
+  await expect(refresh({ formulas: async () => inventory, recalc: async () => ({ cells, cached: false }) }, session, request(), idle)).rejects.toThrow('coordinates')
 })
 for (const flag of ['truncated', 'unsupported'] as const) test(`${flag} inventory is explicitly partial without native work`, async () => {
-  const result = await refresh({ formulas: async () => ({ ...inventory, [flag]: true }), recalc: async () => { throw new Error('must not run') } }, session, request())
+  const result = await refresh({ formulas: async () => ({ ...inventory, [flag]: true }), recalc: async () => { throw new Error('must not run') } }, session, request(), idle)
   expect(result.status.kind).toBe('not_refreshed')
   expect(result.values).toEqual([])
 })
@@ -47,7 +48,7 @@ test('a failed recalculation leaves the save going and is tried again on the nex
   let calls = 0
   const access = { formulas: async () => inventory, recalc: async () => { calls++; throw new Error('timeout') } }
   for (let save = 0; save < 2; save++) {
-    const result = await refresh(access, session, request())
+    const result = await refresh(access, session, request(), idle)
     expect(result.values).toEqual([])
     expect(result.status.kind).toBe('not_refreshed')
   }
@@ -59,41 +60,41 @@ test('tagged values reject nonfinite numbers, extra keys and invented error code
   }
 })
 test('unsupported results preserve caches and report qualification', async () => {
-  const result = await refresh({ formulas: async () => inventory, recalc: async () => ({ cells: [{ ...cell, value: null, reason: 'engine_gap' }], cached: false }) }, session, request())
+  const result = await refresh({ formulas: async () => inventory, recalc: async () => ({ cells: [{ ...cell, value: null, reason: 'engine_gap' }], cached: false }) }, session, request(), idle)
   expect(result.values).toEqual([])
   expect(result.status).toEqual({ kind: 'not_refreshed', reason: 'unsupported', count: 1 })
 })
 
 test('incomplete inventory stops within its bounded preflight and never evaluates', async () => {
   const start = performance.now()
-  const result = await refresh({ formulas: async () => ({ ...inventory, indexingComplete: false }), recalc: async () => { throw new Error('must not run') } }, session, request())
+  const result = await refresh({ formulas: async () => ({ ...inventory, indexingComplete: false }), recalc: async () => { throw new Error('must not run') } }, session, request(), idle)
   expect(result.status.reason).toBe('inventory')
   expect(performance.now() - start).toBeLessThan(2000)
 })
 test('the existing 128-rectangle cap remains an explicit partial outcome', async () => {
   const cells = Array.from({ length: 129 }, (_, row) => ({ row, column: 1, formula: '=A1+2', value: 3 }))
-  const result = await refresh({ formulas: async () => ({ ...inventory, cells }), recalc: async () => { throw new Error('must not run') } }, session, request())
+  const result = await refresh({ formulas: async () => ({ ...inventory, cells }), recalc: async () => { throw new Error('must not run') } }, session, request(), idle)
   expect(result.status.reason).toBe('limit')
 })
 test('a workbook without formulas has nothing to refresh, whatever else the save changes', async () => {
   const cfg = request()
   cfg.sheetOps.push({ kind: 'add-sheet', sheetId: 'sheet-2', name: 'Sheet2' })
-  const result = await refresh({ formulas: async () => ({ ...inventory, cells: [] }), recalc: async () => { throw new Error('must not run') } }, session, cfg)
+  const result = await refresh({ formulas: async () => ({ ...inventory, cells: [] }), recalc: async () => { throw new Error('must not run') } }, session, cfg, idle)
   expect(result.status).toEqual({ kind: 'refreshed', reason: 'complete', count: 0 })
 })
 test('an unreadable inventory does not stop a save that moves sheets', async () => {
   const access = { formulas: async () => { throw new Error('parse') }, recalc: async () => { throw new Error('must not run') } }
   const cfg = request()
-  await expect(refresh(access, session, cfg)).rejects.toThrow('parse')
+  await expect(refresh(access, session, cfg, idle)).rejects.toThrow('parse')
   cfg.sheetOps.push({ kind: 'add-sheet', sheetId: 'sheet-2', name: 'Sheet2' })
-  expect((await refresh(access, session, cfg)).status.reason).toBe('structure')
+  expect((await refresh(access, session, cfg, idle)).status.reason).toBe('structure')
 })
 
 const unused = async () => { throw new Error('must not run') }
 test('what the editor holds is stored without asking the server, shared and array formulas included', async () => {
   const cfg = request()
   cfg.formulaValues.push({ sheetId: 'sheet', row: 0, column: 1, value: 'South' })
-  const result = await refresh({ formulas: async () => ({ ...inventory, unsupported: true }), recalc: unused }, session, cfg)
+  const result = await refresh({ formulas: async () => ({ ...inventory, unsupported: true }), recalc: unused }, session, cfg, idle)
   expect(result.values).toEqual([{ sheetName: 'Data', cells: [{ row: 0, column: 1, value: 'South' }] }])
   expect(result.status).toEqual({ kind: 'refreshed', reason: 'complete', count: 0 })
 })
@@ -104,7 +105,7 @@ test('a formula neither engine can calculate is reported, and the others are sti
   const result = await refresh({ formulas: async () => two, recalc: async args => {
     expect(args.reads).toHaveLength(1)
     return { cells: [{ ...cell, row: 1, formatted: '#NAME?', isError: true, value: { kind: 'error', value: '#NAME?' } }], cached: false }
-  } }, session, cfg)
+  } }, session, cfg, idle)
   expect(result.values).toEqual([{ sheetName: 'Data', cells: [{ row: 0, column: 1, value: 10 }] }])
   expect(result.status).toEqual({ kind: 'not_refreshed', reason: 'unsupported', count: 1 })
 })
@@ -117,7 +118,7 @@ test('a result the editor calculated from a kept one is asked of the server with
   const result = await refresh({ formulas: async () => chain, recalc: async args => {
     expect(args.reads).toHaveLength(2)
     return { cells: [answer(1, 20), answer(2, 21)], cached: false }
-  } }, session, cfg)
+  } }, session, cfg, idle)
   expect(result.values[0]?.cells).toEqual([{ row: 0, column: 1, value: 20 }, { row: 0, column: 2, value: 21 }])
   expect(result.status.kind).toBe('refreshed')
 })
@@ -133,4 +134,11 @@ test('a spill the file keeps is reported only when the save wrote something it r
   expect(await run('=SEQUENCE(3)', 1, 2)).toBe('not_refreshed')
   expect(await run('=SEQUENCE(B1)', 0, 1)).toBe('not_refreshed')
   expect(await run('=SEQUENCE(B1)', 1, 1)).toBe('refreshed')
+})
+
+test('the save reads the rest while the host is still indexing, and only then asks again', async () => {
+  const order: string[] = []
+  let asks = 0
+  await refresh({ formulas: async () => { order.push('formulas'); return { ...inventory, cells: [], indexingComplete: ++asks > 1 } }, recalc: unused }, session, request(), async () => { order.push('meanwhile') })
+  expect(order).toEqual(['formulas', 'meanwhile', 'formulas'])
 })

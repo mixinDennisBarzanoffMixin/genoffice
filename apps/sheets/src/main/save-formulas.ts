@@ -108,6 +108,7 @@ export async function refresh(
   access: ReturnType<XlsxSidecarClient['forSave']>,
   session: { snapshotPath: string; sheetNames: ReadonlyMap<string, string> },
   request: WorkbookSaveRequest,
+  meanwhile: () => Promise<unknown>,
 ): Promise<{ values: Cache[]; status: Status }> {
   const partial = (reason: Status['reason']) => ({ values: [], status: { kind: 'not_refreshed' as const, reason, count: 0 } })
   // The inventory is asked of the host, which may be a server, one sheet at a
@@ -118,6 +119,8 @@ export async function refresh(
       const read = async () =>
         workbookFormulaCellsResultSchema.parse(await access.formulas({ sessionId: request.sessionId, sheetId: id }))
       let result = await read()
+      // The host indexes on its own, so what else the save reads is read before asking again.
+      if (!result.indexingComplete) await meanwhile()
       for (let polls = 0; !result.indexingComplete && polls < INDEX_POLLS; polls++) {
         await new Promise(resolve => setTimeout(resolve, INDEX_POLL_MS))
         result = await read()
