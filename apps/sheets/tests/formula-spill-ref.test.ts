@@ -1,3 +1,4 @@
+import type { ICellData, IObjectMatrixPrimitiveType } from '@univerjs/core'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -8,7 +9,10 @@ import { installExcel365Functions } from '../src/renderer/excel-365-functions'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 import { workbook } from './formula-workbook'
 
-async function open(id: string) {
+async function open(
+  id: string,
+  cellData: IObjectMatrixPrimitiveType<ICellData> = { 0: { 6: { v: 3 }, 7: { v: 5 } } },
+) {
   const book = workbook({
     id: 'wb',
     sheetOrder: ['s1'],
@@ -18,7 +22,7 @@ async function open(id: string) {
         name: 'Sheet1',
         rowCount: 20,
         columnCount: 10,
-        cellData: { 0: { 6: { v: 3 }, 7: { v: 5 } } },
+        cellData,
       },
     },
   })
@@ -37,6 +41,10 @@ async function open(id: string) {
     },
     value: async (at: string, next: number) => {
       sheet.getRange(at).setValue(next)
+      await settle()
+    },
+    fill: async (from: string, to: string) => {
+      await sheet.getRange(from).autoFill(sheet.getRange(to))
       await settle()
     },
     read: (at: string) => sheet.getRange(at).getCellData()?.v,
@@ -75,6 +83,30 @@ describe('a spill reference', () => {
     book.dispose()
   }, 5_000)
 
+  it('follows a filled formula, and a range is no anchor', async () => {
+    const book = await open('filled')
+    await book.set('A1', '=SEQUENCE(3)')
+    await book.set('C1', '=SUM($A$1#)')
+    await book.fill('C1', 'C1:C4')
+    expect(['C1', 'C2', 'C3', 'C4'].map(book.read)).toEqual([6, 6, 6, 6])
+    await book.set('D1', '=SUM(A:A#)')
+    await book.set('E1', '=1+1')
+    expect(['D1', 'E1', 'A3'].map(book.read)).toEqual(['#REF!', 2, 3])
+    book.dispose()
+  }, 10_000)
+
+  it('reads a spill the file stored', async () => {
+    // Excel's values with no formula: the anchor carries the size
+    const book = await open('kept', {
+      0: { 0: { v: 1, custom: { spill: [2, 0] } } },
+      1: { 0: { v: 2 } },
+      2: { 0: { v: 3 } },
+    })
+    await book.set('B1', '=SUM(A1#)')
+    expect(book.read('B1')).toBe(6)
+    book.dispose()
+  }, 5_000)
+
   it('is stored the way Excel spells it', () => {
     const stored = (typed: string) => withFutureFunctionMarkers(typed)
     expect(stored('SUM(A1#)')).toBe('SUM(_xlfn.ANCHORARRAY(A1))')
@@ -82,6 +114,10 @@ describe('a spill reference', () => {
       "_xlfn.ANCHORARRAY('My sheet'!$B$2)&_xlfn.ANCHORARRAY(Other!C3)",
     )
     expect(stored('IF(A1="B2#",#N/A,Table1[Col A1#])')).toBe('IF(A1="B2#",#N/A,Table1[Col A1#])')
-    expect(spillsDynamicArray(stored('A1#'))).toBe(true)
+    expect(stored('SUM(DATA1#)+Sales2024#')).toBe(
+      'SUM(_xlfn.ANCHORARRAY(DATA1))+_xlfn.ANCHORARRAY(Sales2024)',
+    )
+    expect(stored("'Week1#'!B2+rate_a1")).toBe("'Week1#'!B2+rate_a1")
+    expect(spillsDynamicArray('A1#')).toBe(true)
   })
 })

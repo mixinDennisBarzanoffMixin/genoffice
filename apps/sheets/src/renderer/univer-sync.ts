@@ -124,6 +124,7 @@ import {
   type ClosureSheetInput,
 } from './formula-closure'
 import { containsUnresolvedNames } from '../shared/formula-references'
+import { SPILL_KEY } from './formula-spill-ref'
 import { isPlainArithmeticFormula } from './formula-cached-fallback'
 import { degradeQuadraticFormulaCells } from './formula-cost'
 import { spillsDynamicArray } from '@genoffice/xlsx-gateway/gateway/future-functions'
@@ -1941,7 +1942,7 @@ export async function activateFormulaClosure(
           `${cell.row}:${cell.column}`,
           cell.formula && !formulaCellKeepsCache(cell)
             ? { f: cell.formula, v: cell.value }
-            : { v: cell.value },
+            : { v: cell.value, ...installCustom(false, undefined, keptSpill(cell)) },
         )
       }
     }
@@ -5854,7 +5855,11 @@ export function patchWorksheetRangeInner(
               },
             }
           : {}),
-        ...installCustom(shrinks && typeof displayValue === 'number', effectiveStyle),
+        ...installCustom(
+          shrinks && typeof displayValue === 'number',
+          effectiveStyle,
+          useFormulas ? keptSpill(cell) : {},
+        ),
       }
       // Only cells with their own xf override row/col defaults.
       if (effectiveStyle && rowColStyleKeys?.size) {
@@ -8505,11 +8510,23 @@ function applyDxfFormat(
   return styled
 }
 
+/** The size of the spill a cell shows from the file's values, for `A1#` to read. */
+function keptSpill(cell: WorkbookRangeResult['cells'][number]) {
+  if (!cell.arrayRef || !cell.formula || !spillsDynamicArray(cell.formula)) return {}
+  if (!formulaCellKeepsCache(cell)) return {}
+  const bounds = parseRange(cell.arrayRef)
+  return {
+    [SPILL_KEY]: [bounds.endRow - bounds.startRow, bounds.endColumn - bounds.startColumn],
+  }
+}
+
 function installCustom(
   shrink: boolean,
   style: WorkbookCellStyle | undefined,
-): { custom?: Record<string, boolean> } {
+  spill: ReturnType<typeof keptSpill>,
+): { custom?: Record<string, boolean | number[]> } {
   const custom = {
+    ...spill,
     ...(shrink ? { [SHRINK_TO_FIT_KEY]: true } : {}),
     ...protectionCustom(style).custom,
   }

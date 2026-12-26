@@ -3461,8 +3461,7 @@ function formulaXml(address: string, formula: string, arrayRef?: string): string
   const text = escapeXmlText(withFutureFunctionMarkers(formula))
   // An existing array extent wins over the spill heuristic, which can only
   // guess the master's own address.
-  // `A1#` shows as the call it spills with only in the stored form
-  const ref = arrayRef ?? (spillsDynamicArray(text) ? address : undefined)
+  const ref = arrayRef ?? (spillsDynamicArray(formula) ? address : undefined)
   return ref === undefined ? `<f>${text}</f>` : `<f t="array" ref="${ref}">${text}</f>`
 }
 

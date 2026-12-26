@@ -16,7 +16,14 @@ import {
 type Areas<T> = Record<string, Record<string, Record<number, Record<number, T>>> | undefined>
 type Sheets<T> = Record<string, Record<string, T | undefined> | undefined>
 
+/**
+ * A spill Excel stored is shown from the file's values, so its first cell has no
+ * formula: `ICellData.custom` keeps its size, `[rows, columns]` past that cell.
+ */
+export const SPILL_KEY = 'spill'
+
 interface Anchor {
+  isCell(): boolean
   getRangePosition(): { startRow: number; startColumn: number }
   getUnitId(): string
   getSheetId(): string
@@ -24,7 +31,7 @@ interface Anchor {
   getRuntimeArrayFormulaRange(): Areas<object>
   getArrayFormulaRange(): Areas<object>
   getUnitData(): Sheets<{ cellData: { getValue(row: number, column: number): unknown } }>
-  _createRange(range: object): FunctionVariantType
+  _createRange(range: object): FunctionVariantType & { setRefOffset(x: number, y: number): void }
 }
 
 interface Factory {
@@ -53,6 +60,14 @@ function spilled(value: FunctionVariantType): FunctionVariantType {
   if (value.isError()) return value
   if (!value.isReferenceObject()) return ErrorValueObject.create(ErrorType.VALUE)
   const anchor = value as unknown as Anchor
+  // the error still names what was asked for, which the engine waits on
+  const missing = () => {
+    const error = ErrorValueObject.create(ErrorType.REF)
+    error.toUnitRange = () => value.toUnitRange()
+    return error
+  }
+  // `A:A#`, or a name for a range: only one cell spills
+  if (!anchor.isCell()) return missing()
   const { startRow: row, startColumn: column } = anchor.getRangePosition()
   const unit = anchor.getUnitId()
   const sheet = anchor.getSheetId()
@@ -60,15 +75,26 @@ function spilled(value: FunctionVariantType): FunctionVariantType {
   const fresh = anchor.getRuntimeData()[unit]?.[sheet]?.getValue(row, column)
   const areas = fresh ? anchor.getRuntimeArrayFormulaRange() : anchor.getArrayFormulaRange()
   const area = areas[unit]?.[sheet]?.[row]?.[column]
-  if (area) return anchor._createRange(area)
+  const spill = (range: object) => {
+    const found = anchor._createRange(range)
+    // the anchor already sits where a filled formula points, so the area must not shift again
+    found.setRefOffset(0, 0)
+    return found
+  }
+  if (area) return spill(area)
   const cell = anchor.getUnitData()[unit]?.[sheet]?.cellData.getValue(row, column) as
-    { f?: string; si?: string } | undefined
-  // a one-cell result has no area; a cell without a formula spills nothing
+    { f?: string; si?: string; custom?: { [SPILL_KEY]?: [number, number] } } | undefined
+  // a one-cell result has no area
   if (cell?.f || cell?.si) return value
-  // the engine asks the result for the cells to wait on, so the error still names the anchor
-  const missing = ErrorValueObject.create(ErrorType.REF)
-  missing.toUnitRange = () => value.toUnitRange()
-  return missing
+  const kept = cell?.custom?.[SPILL_KEY]
+  if (kept)
+    return spill({
+      startRow: row,
+      startColumn: column,
+      endRow: row + kept[0],
+      endColumn: column + kept[1],
+    })
+  return missing()
 }
 
 export class AnchorArray extends BaseFunction {

@@ -283,12 +283,15 @@ function functionCalls(formula: string): FormulaCall[] {
 }
 
 export function spillsDynamicArray(formula: string): boolean {
-  return functionCalls(formula).some((call) => SPILL_FUNCTIONS.has(call.name.toUpperCase()))
+  return functionCalls(withAnchorArrays(formula)).some((call) =>
+    SPILL_FUNCTIONS.has(call.name.toUpperCase()),
+  )
 }
 
-/// Text literals and bracketed names, or a reference followed by the spill operator.
+/// Text literals, bracketed names, whole quoted names and whole words, so that
+/// only a `#` right after a complete reference or name is taken: the first group.
 const SPILL_REFERENCES =
-  /"(?:[^"]|"")*"|\[(?:[^[\]]|\[[^\]]*\])*\]|((?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.]+)!)?\$?[A-Za-z]{1,3}\$?\d+)#/gu
+  /"(?:[^"]|"")*"?|\[(?:[^[\]]|\[[^\]]*\])*\]|((?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.\\$]+)!)?[\p{L}\p{N}_.\\$]+)#|'(?:[^']|'')*'|[\p{L}\p{N}_.\\$]+/gu
 
 /// Excel stores `A1#` as `ANCHORARRAY(A1)`.
 function withAnchorArrays(typed: string): string {
