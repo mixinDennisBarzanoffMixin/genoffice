@@ -127,6 +127,7 @@ import {
   type ClosureSheetInput,
 } from './formula-closure'
 import { containsUnresolvedNames } from '../shared/formula-references'
+import { SPILL_KEY } from './formula-spill-ref'
 import { isPlainArithmeticFormula } from './formula-cached-fallback'
 import { degradeQuadraticFormulaCells } from './formula-cost'
 import { spillsDynamicArray } from '@genoffice/xlsx-gateway/gateway/future-functions'
@@ -152,6 +153,7 @@ import {
   fileSheetProtection,
 } from './sheet-protection'
 import { INDENT_STEP_PX } from './selection-format'
+import type { StructuralOp } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 import {
   fileRangeToScreenRange,
   fileRangeToScreenRanges,
@@ -1944,7 +1946,7 @@ export async function activateFormulaClosure(
           `${cell.row}:${cell.column}`,
           cell.formula && !formulaCellKeepsCache(cell)
             ? { f: cell.formula, v: cell.value }
-            : { v: cell.value },
+            : { v: cell.value, ...installCustom(false, undefined, keptSpill(cell)) },
         )
       }
     }
@@ -4849,6 +4851,7 @@ function patchWorksheetRange(
           inheritedWrap,
           pinned?.size ? new Set(pinned.keys()) : undefined,
           hiddenRows,
+          streamSheetId ? journal?.structuralOps.get(streamSheetId) : undefined,
         )
       }
       // Closure cells are engine-owned: streaming skips them entirely (see
@@ -5696,6 +5699,7 @@ export function patchWorksheetRangeInner(
   inheritedWrap?: (row: number, column: number) => boolean,
   pinnedKeys?: ReadonlySet<string>,
   hiddenRows?: HiddenRowsInfo,
+  ops?: readonly StructuralOp[],
 ): void {
   if (previousRange) evictWorksheetCells(worksheet, previousRange, freeze, pinnedKeys)
   const rows = range.endRow - range.startRow + 1
@@ -5867,7 +5871,11 @@ export function patchWorksheetRangeInner(
               },
             }
           : {}),
-        ...installCustom(shrinks && typeof displayValue === 'number', effectiveStyle),
+        ...installCustom(
+          shrinks && typeof displayValue === 'number',
+          effectiveStyle,
+          useFormulas ? keptSpill(cell, ops) : {},
+        ),
       }
       // Only cells with their own xf override row/col defaults.
       if (effectiveStyle && rowColStyleKeys?.size) {
@@ -8520,11 +8528,40 @@ function applyDxfFormat(
   return styled
 }
 
+/** The spill a cell shows from the file's values, for `A1#` to read. */
+export function keptSpill(
+  cell: WorkbookRangeResult['cells'][number],
+  ops: readonly StructuralOp[] = [],
+) {
+  // any array formula can have spilled in Excel: TRANSPOSE and =A1:A3*2 as well as SEQUENCE
+  if (!cell.arrayRef?.includes(':') || !formulaCellKeepsCache(cell)) return {}
+  const bounds = parseRange(cell.arrayRef)
+  // `arrayRef` is where the file had it: rows or columns changed inside since then make it stale
+  const [now, ...rest] = fileRangeToScreenRanges(ops, bounds)
+  if (
+    !now ||
+    rest.length > 0 ||
+    now.endRow - now.startRow !== bounds.endRow - bounds.startRow ||
+    now.endColumn - now.startColumn !== bounds.endColumn - bounds.startColumn
+  )
+    return {}
+  return {
+    [SPILL_KEY]: [
+      bounds.endRow - bounds.startRow,
+      bounds.endColumn - bounds.startColumn,
+      // a write keeps `custom`, so the size holds only while the cell still shows this
+      typeof cell.value === 'boolean' ? Number(cell.value) : cell.value,
+    ],
+  }
+}
+
 function installCustom(
   shrink: boolean,
   style: WorkbookCellStyle | undefined,
-): { custom?: Record<string, boolean> } {
+  spill: ReturnType<typeof keptSpill>,
+): { custom?: Record<string, unknown> } {
   const custom = {
+    ...spill,
     ...(shrink ? { [SHRINK_TO_FIT_KEY]: true } : {}),
     ...protectionCustom(style).custom,
   }

@@ -36,7 +36,7 @@ import type {
   SheetCellImageAddition,
   ExternalLinkOps,
 } from './xlsx-gateway'
-import { planCellEditsToXlsx, syncFileBestEffort } from './xlsx-gateway'
+import { existingWorksheetPaths, planCellEditsToXlsx, syncFileBestEffort } from './xlsx-gateway'
 import { normalizeOoxmlPartPrefix } from './xlsx-namespace'
 import type { WorkbookThemeState } from './xlsx-theme'
 import type { SheetEditPlan } from './xlsx-sheets'
@@ -115,8 +115,8 @@ export interface StreamingSaveRequest {
   /// Session slicer/timeline panels written as x14/x15 slicer parts; null =
   /// no slicer changes ride this save.
   readonly slicerState?: SheetSlicerState | null | undefined
-  /// Recalculated formula-cell values written into <v>
-  readonly formulaValues?: readonly SheetFormulaValues[] | undefined
+  /// Recalculated formula-cell values written into <v>, or the work that is still getting them
+  readonly formulaValues?: readonly SheetFormulaValues[] | PendingFormulaValues | undefined
   /// External-link breaks and source retargets, resolved on the final contents
   readonly externalLinkOps?: ExternalLinkOps | null | undefined
   readonly themeState?: WorkbookThemeState | null | undefined
@@ -126,6 +126,16 @@ export interface StreamingSaveRequest {
   /** null/undefined = the caller does not know the marks; the part is left as it is */
   readonly redactionStates?: readonly SheetRedactionState[] | null | undefined
 }
+
+/// Gets the formula results from the host. `readAhead` reads the package parts
+/// the save needs anyway, to be run while the host is still indexing formulas.
+export type PendingFormulaValues = (
+  readAhead: () => Promise<unknown>,
+) => Promise<readonly SheetFormulaValues[]>
+
+/// Uncompressed bytes one read-ahead request may ask for, well inside what a host
+/// hands out at once. A part beyond it is read on its own, when it is needed.
+const READ_AHEAD_BYTES = 8 * 1024 * 1024
 
 export interface StreamingSaveResult {
   readonly touchedEntries: readonly string[]
@@ -190,11 +200,14 @@ export async function saveWorkbookViaSidecar(
     dirname(request.targetPath),
     `${basename(request.targetPath)}.${randomUUID()}.tmp`,
   )
+  let opened: ReturnType<typeof openSource> | undefined
+  const open = () => (opened ??= openSource(request, workDir))
   try {
-    const manifest = manifestResultSchema.parse(
-      await request.client.archiveManifest(request.sourcePath),
-    ).entries
-    const source = createSidecarEntrySource(request.client, request.sourcePath, manifest, workDir)
+    const formulaValues =
+      typeof request.formulaValues === 'function'
+        ? await request.formulaValues(open)
+        : (request.formulaValues ?? [])
+    const { manifest, source } = await open()
     const plan = await planCellEditsToXlsx(
       source,
       request.edits,
@@ -216,7 +229,7 @@ export async function saveWorkbookViaSidecar(
       request.pivotRefreshUpdates ?? [],
       request.visualEdits ?? [],
       request.sparklineAdditions ?? [],
-      request.formulaValues ?? [],
+      formulaValues,
       request.themeState ?? null,
       request.workbookProtectionState ?? null,
       request.protectedRangeStates ?? [],
@@ -266,16 +279,51 @@ export async function saveWorkbookViaSidecar(
   }
 }
 
+/// The source archive's entry list, with the parts an edit is sure to read already read.
+async function openSource(request: StreamingSaveRequest, workDir: string) {
+  const manifest = manifestResultSchema.parse(
+    await request.client.archiveManifest(request.sourcePath),
+  ).entries
+  const source = createSidecarEntrySource(request.client, request.sourcePath, manifest, workDir)
+  await source.readAhead([
+    'xl/workbook.xml',
+    'xl/_rels/workbook.xml.rels',
+    '[Content_Types].xml',
+    'xl/styles.xml',
+  ])
+  await source.readAhead(
+    await existingWorksheetPaths(source, [
+      ...new Set(
+        [...request.edits, ...(request.bulkConstantFills ?? [])].map((edit) => edit.sheetName),
+      ),
+    ]),
+  )
+  return { manifest, source }
+}
+
 function createSidecarEntrySource(
   client: ArchiveClient,
   sourcePath: string,
   manifest: readonly ArchiveEntry[],
   workDir: string,
-): EntrySource {
+) {
   const entryByName = new Map(manifest.map((entry) => [entry.name, entry]))
   const cache = new Map<string, string>()
   let extractionCount = 0
   return {
+    /// Several parts in one request; those over the size limit together are left for readText.
+    readAhead: async (paths) => {
+      let bytes = 0
+      const wanted = paths.filter((path) => {
+        const size = entryByName.get(path)?.uncompressedSize
+        if (size === undefined || cache.has(path) || bytes + size > READ_AHEAD_BYTES) return false
+        bytes += size
+        return true
+      })
+      for (const [path, content] of await readArchiveEntriesText(client, sourcePath, wanted)) {
+        cache.set(path, content)
+      }
+    },
     paths: async () => manifest.map((entry) => entry.name),
     has: async (path) => entryByName.has(path),
     canPatch: async (path) =>
@@ -312,7 +360,7 @@ function createSidecarEntrySource(
       cache.set(path, content)
       return content
     },
-  }
+  } satisfies EntrySource & { readAhead(paths: readonly string[]): Promise<void> }
 }
 
 async function writePlanContents(
