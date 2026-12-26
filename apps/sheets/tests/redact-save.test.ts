@@ -152,7 +152,7 @@ describe('the save carries the withheld cells', () => {
       pivotRefreshUpdates: [],
       sheetProtections: [],
       sparklineAdditions: [],
-      definedNamesState: null,
+      definedNamesState: null, removedConnections: [],
       redactionStates: [
         {
           sheetName: 'Data',

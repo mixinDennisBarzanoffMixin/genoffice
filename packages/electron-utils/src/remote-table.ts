@@ -11,21 +11,15 @@
 /// loopback, a cloud metadata endpoint or a UNC share. The body is capped, and
 /// so is the table: a page that answers with a gigabyte of markup must not
 /// turn into a gigabyte of cells.
-import { fetchWithSsrfGuard } from './safe-remote-url'
-import { readBodyCapped } from './remote-image'
+import { fetchRemoteBody, type RemoteFailure } from './remote-fetch'
 import { parseFragment } from 'parse5'
 
-/// A table this large is already past what a spreadsheet shows; the cap keeps
-/// a hostile page from turning into an allocation spike.
-export const MAX_REMOTE_TABLE_BYTES = 16 * 1024 * 1024
+export { MAX_REMOTE_TABLE_BYTES, REMOTE_TABLE_TIMEOUT_MS } from './remote-fetch'
 export const MAX_REMOTE_TABLE_ROWS = 50_000
 export const MAX_REMOTE_TABLE_COLUMNS = 1_000
 /// Cells longer than this are clipped: a page can put a whole document into
 /// one cell, and the value would be unreadable in the grid anyway.
 export const MAX_REMOTE_TABLE_CELL_CHARS = 32_767
-/// A server that trickles its answer must not pin the refresh (and its status
-/// bar) forever: the caller has no cancel button, so the fetch owns a deadline.
-export const REMOTE_TABLE_TIMEOUT_MS = 30_000
 
 export type RemoteTableSource = 'html' | 'csv'
 
@@ -219,39 +213,28 @@ function finish(table: RemoteTable): RemoteTable {
   return { ...table, headers: clip(table.headers), rows }
 }
 
+/// Why a refresh read no table: the fetch failed, the server answered with an
+/// error status, or the answer holds no table.
+export type RemoteTableFailure = RemoteFailure | 'status' | 'notTable'
+
+export type RemoteTableRead =
+  | { readonly ok: true; readonly table: RemoteTable }
+  | { readonly ok: false; readonly reason: RemoteTableFailure; readonly status?: number }
+
 /**
- * Fetches a table over HTTP. Returns null when the address is refused by the
- * SSRF gate, the answer is not a table, or the body cannot be read — the
- * caller shows the same "could not refresh" message for all of them, so the
- * reason stays out of the UI.
+ * Fetches a table over HTTP, or says why there is none, so the person sees
+ * what to fix: an address the gate refuses, a server that is down, a page
+ * that moved, or a page without a table.
  */
 export async function fetchRemoteTable(
   rawUrl: string,
   options: { readonly fetchImpl?: typeof fetch } = {},
-): Promise<RemoteTable | null> {
-  let response: Response | null
-  try {
-    response = await fetchWithSsrfGuard(rawUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0',
-        Accept: 'text/html,application/xhtml+xml,text/csv,text/plain;q=0.9,*/*;q=0.5',
-      },
-      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
-      signal: AbortSignal.timeout(REMOTE_TABLE_TIMEOUT_MS),
-    })
-  } catch {
-    return null
-  }
-  if (!response || !response.ok) return null
-  let bytes: Uint8Array
-  try {
-    bytes = await readBodyCapped(response, MAX_REMOTE_TABLE_BYTES)
-  } catch {
-    return null
-  }
-  const contentType = response.headers.get('content-type') ?? ''
-  const text = new TextDecoder('utf-8').decode(bytes)
-  const looksDelimited = /text\/csv|text\/plain|application\/csv/i.test(contentType)
+): Promise<RemoteTableRead> {
+  const body = await fetchRemoteBody(rawUrl, options)
+  if (!body.ok) return body
+  if (body.status < 200 || body.status >= 300) return { ok: false, reason: 'status', status: body.status }
+  const text = new TextDecoder('utf-8').decode(body.bytes)
+  const looksDelimited = /text\/csv|text\/plain|application\/csv/i.test(body.contentType)
   // A CSV answer sometimes arrives as text/html. Falling back to the delimited
   // reader is only safe while the body does not look like markup — otherwise
   // every page on the web would come back as a one-row table.
@@ -259,6 +242,6 @@ export async function fetchRemoteTable(
   const table = looksDelimited
     ? parseDelimitedTable(text)
     : (parseHtmlTable(text) ?? (looksLikeMarkup ? null : parseDelimitedTable(text)))
-  if (!table) return null
-  return { ...finish(table), url: rawUrl }
+  if (!table) return { ok: false, reason: 'notTable' }
+  return { ok: true, table: { ...finish(table), url: rawUrl } }
 }

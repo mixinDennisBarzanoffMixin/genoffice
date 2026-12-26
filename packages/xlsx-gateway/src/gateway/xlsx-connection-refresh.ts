@@ -76,8 +76,7 @@ export interface TableRefreshPlan {
   readonly startRow: number
   /// Row-major over the writable region; null cells clear what was there.
   readonly values: readonly (readonly RefreshCell[])[]
-  /// Rows the fetched table had beyond the writable region (the range is not
-  /// grown yet, so they are dropped and reported to the user).
+  /// Rows the fetched table had beyond the writable region.
   readonly droppedRows: number
   /// Columns the fetched table had beyond the destination range.
   readonly droppedColumns: number
@@ -90,22 +89,13 @@ export interface TableRefreshPlan {
  * rightly rejects, so it would only fail with "could not refresh". A
  * connection-only query has no rows of its own, and a Power Query needs an M
  * interpreter for its DataMashup definition.
- *
- * `listWorkbookQueries` returns one entry per `<connection>` in document
- * order, and `parseConnections` returns the same connections in the same
- * order, so the connection id is zipped in from the latter.
  */
 export async function refreshableQueriesOf(read: PartReader): Promise<RefreshableQuery[]> {
-  const queries = await listWorkbookQueries(read)
-  if (queries.length === 0) return []
-  const connectionsXml = await read('xl/connections.xml')
-  const ids = connectionsXml === undefined ? [] : parseConnections(connectionsXml).map((c) => c.id)
   const out: RefreshableQuery[] = []
-  for (const [index, query] of queries.entries()) {
-    const id = ids[index]
-    if (id === undefined || query.kind !== 'web' || !query.source || !query.destination) continue
+  for (const query of await listWorkbookQueries(read)) {
+    if (query.kind !== 'web' || !query.source || !query.destination) continue
     out.push({
-      id,
+      id: query.id,
       name: query.name,
       kind: 'web',
       source: query.source,
@@ -200,9 +190,8 @@ function refreshCellValue(text: string | undefined): RefreshCell {
  *
  * The whole writable region is covered, not just the rows the answer happened
  * to return: Excel's default refresh clears the cells a shrinking answer no
- * longer fills, and a stale row left behind reads as current data. Growing the
- * range is out of scope, so rows and columns that no longer fit are dropped
- * and counted for the status message.
+ * longer fills, and a stale row left behind reads as current data. The caller
+ * grows the range for more rows; what still does not fit is counted.
  *
  * A ListObject's header row is never written. Excel repairs (and here drops)
  * a table whose header cell differs from `tableColumn/@name` — casing,

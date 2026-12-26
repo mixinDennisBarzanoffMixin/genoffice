@@ -42,6 +42,7 @@ describe('listWorkbookQueries', () => {
   it('lists each connection with its kind, source and where it loads', async () => {
     expect(await listWorkbookQueries(reader(parts))).toEqual([
       {
+        id: '1',
         name: 'Rates',
         kind: 'powerQuery',
         description: "Connection to the 'Rates' query in the workbook.",
@@ -55,9 +56,9 @@ describe('listWorkbookQueries', () => {
           rows: 20,
         },
       },
-      { name: 'Sales 2024', kind: 'powerQuery' },
-      { name: 'Connection', kind: 'web', source: 'https://example.com/rates.html' },
-      { name: 'prices', kind: 'text', source: 'C:\\data\\prices.csv' },
+      { id: '2', name: 'Sales 2024', kind: 'powerQuery' },
+      { id: '3', name: 'Connection', kind: 'web', source: 'https://example.com/rates.html' },
+      { id: '4', name: 'prices', kind: 'text', source: 'C:\\data\\prices.csv' },
     ])
   })
 
@@ -118,6 +119,24 @@ describe('listWorkbookQueries', () => {
     expect(queries[0]?.name).toHaveLength(1_000)
     expect(queries[0]?.source).toHaveLength(4_000)
     expect(queries[0]?.description).toHaveLength(4_000)
+  })
+
+  it('marks a connection a PivotTable or the data model reads', async () => {
+    const pivot = {
+      ...parts,
+      'xl/connections.xml': parts['xl/connections.xml']!.replace(
+        'command="SELECT * FROM [Sales 2024]"/>',
+        'command="SELECT * FROM [Sales 2024]"/><extLst><ext><x15:connection id="Sales" model="1"/></ext></extLst>',
+      ),
+      'xl/_rels/workbook.xml.rels': parts['xl/_rels/workbook.xml.rels']!.replace(
+        '</Relationships>',
+        `<Relationship Id="rId3" Type="${REL}/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition1.xml"/></Relationships>`,
+      ),
+      'xl/pivotCache/pivotCacheDefinition1.xml':
+        '<pivotCacheDefinition><cacheSource type="external" connectionId="3"/></pivotCacheDefinition>',
+    }
+    const queries = await listWorkbookQueries(reader(pivot))
+    expect(queries.map((query) => query.bound)).toEqual([undefined, true, true, undefined])
   })
 
   it('is empty for a workbook without connections', async () => {

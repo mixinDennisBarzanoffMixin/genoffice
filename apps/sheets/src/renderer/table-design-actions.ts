@@ -300,7 +300,7 @@ function runGuarded(
 /// absent cell must not read as a free one. The padding rows are clamped to
 /// the sheet extent (the loader rejects ranges past it) and a load that does
 /// not complete aborts the action.
-async function ensureRowsLoaded(
+export async function ensureRowsLoaded(
   ctx: TableDesignContext,
   target: ActiveTarget,
   area: TableRegion,
@@ -715,7 +715,7 @@ function applyAreaChange(
   repaintSheet(ctx, selected)
 }
 
-async function resizeTable(ctx: TableDesignContext, rawRef: string): Promise<string | void> {
+export async function resizeTable(ctx: TableDesignContext, rawRef: string): Promise<string | void> {
   const selected = selectedRef(ctx)
   if (!selected) return
   const { ref, state, worksheet } = selected
