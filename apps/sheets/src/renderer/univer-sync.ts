@@ -3636,7 +3636,8 @@ async function loadRange(
   }
   try {
     if (previous) {
-      await wait(previous)
+      // Its failure is its own to report: this load is still wanted.
+      await wait(previous.catch(() => undefined))
       return loadRange(
         runtime,
         lazyWorkbookRef,
