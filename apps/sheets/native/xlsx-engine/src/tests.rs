@@ -169,6 +169,17 @@ fn strips_future_function_markers_outside_strings() {
         "CONCATENATE(\"_xlfn.MINIFS(\",A1)"
     );
     assert_eq!(strip_future_function_markers("SUM(A1:A3)"), "SUM(A1:A3)");
+    // As Excel saves them (IronCalc's LET.xlsx and ISOMITTED.xlsx).
+    assert_eq!(
+        strip_future_function_markers("_xlfn.LET(_xlpm.x,1,\"_xlpm.x\"&_xlpm.x)"),
+        "LET(x,1,\"_xlpm.x\"&x)"
+    );
+    assert_eq!(
+        strip_future_function_markers(
+            "_xlfn.LAMBDA(_xlpm.a,_xlop.b,IF(_xlfn.ISOMITTED(_xlpm.b),_xlpm.a/2,_xlpm.a*_xlpm.b))(A5)"
+        ),
+        "LAMBDA(a,[b],IF(ISOMITTED(b),a/2,a*b))(A5)"
+    );
 }
 
 #[test]
