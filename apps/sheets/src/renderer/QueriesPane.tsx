@@ -22,7 +22,6 @@ import {
   connectionOf,
   qualifiedRange,
   queriesStore,
-  type Query,
   type QueryFailure,
   type QueryState,
 } from './queries'
@@ -45,6 +44,7 @@ const KIND_KEY = {
 
 const FAILURE_KEY = {
   blocked: 'appQueriesFailBlocked',
+  insecure: 'appQueriesFailInsecure',
   unreachable: 'appQueriesFailUnreachable',
   tooLarge: 'appQueriesFailTooLarge',
   status: 'appQueriesFailStatus',
@@ -64,6 +64,10 @@ function host(source: string | undefined): string {
   return new URL(source).host
 }
 
+/// `Sales!A1:C4`, quoted only where Excel would need it.
+function place(sheet: string, range: string): string {
+  return /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(sheet) ? `${sheet}!${range}` : qualifiedRange(sheet, range)
+}
 
 export function QueriesPane({
   readonly,
@@ -86,8 +90,8 @@ export function QueriesPane({
   readonly onGo: (ref: string) => string | null
   /// The first cells of a range, as the grid shows them.
   readonly onRead: (sheet: string, range: string, rows: number, columns: number) => string[][]
-  /// Removes the query from the workbook; its rows stay as values.
-  readonly onDelete: (query: Query, index: number) => Promise<string | null>
+  /// Removes the query from the workbook at the next save; its rows stay.
+  readonly onDelete: (id: string) => void
 }): React.JSX.Element | null {
   const { t } = useI18n()
   useSyncExternalStore(queriesStore.subscribe, queriesStore.getVersion)
@@ -136,14 +140,15 @@ export function QueriesPane({
     if (!destination || !row.range) return t('appQueriesConnectionOnly')
     const count = row.state.phase === 'done' ? row.state.rows : destination.rows
     const parts = [
-      destination.table ? destination.table : qualifiedRange(destination.sheet, row.range),
+      place(destination.sheet, row.range),
       count === 0 ? t('appQueriesNotLoaded') : t(count === 1 ? 'appQueriesRow' : 'appQueriesRows', { rows: count }),
     ]
     if (row.state.phase === 'done') {
       const time = new Date(row.state.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
       parts.push(t('appQueriesRefreshedAt', { time }))
     }
-    return parts.join(' · ')
+    // wraps between the parts, never inside one
+    return parts.map((part) => part.replaceAll(' ', '\u00a0')).join(' · ')
   }
 
   const failure = (state: QueryState, source: string | undefined): string | null =>
@@ -154,9 +159,8 @@ export function QueriesPane({
   return (
     <aside className="queries-pane" aria-label={t('appQueriesConnections')}>
       <header>
-        <span className="qp-title">
+        <span className="qp-title" title={t('appQueriesConnections')}>
           {t('appQueriesConnections')}
-          {queries && queries.length > 0 && <span className="qp-count">{queries.length}</span>}
         </span>
         {refreshable.length > 0 && (
           <button
@@ -165,7 +169,7 @@ export function QueriesPane({
             disabled={busy}
             onClick={() => refreshable.forEach(refresh)}
           >
-            <ArrowSync16Regular className={busy ? 'qp-spin' : undefined} />
+            <ArrowSync16Regular className={busy ? 'qp-spin' : ''} />
             {t('appQueriesRefreshAll')}
           </button>
         )}
@@ -239,11 +243,11 @@ export function QueriesPane({
                       refresh(row)
                     }}
                   >
-                    <ArrowSync16Regular className={row.state.phase === 'refreshing' ? 'qp-spin' : undefined} />
+                    <ArrowSync16Regular className={row.state.phase === 'refreshing' ? 'qp-spin' : ''} />
                   </button>
                 )}
               </div>
-              {active && !readonly && (
+              {active && !readonly && section !== 'delete' && (
                 <div className="qp-actions">
                   {destination && row.range && (
                     <button
@@ -263,14 +267,16 @@ export function QueriesPane({
                   >
                     {t('appQueriesDetails')}
                   </button>
-                  <button
-                    type="button"
-                    className="qp-link danger"
-                    disabled={row.state.phase === 'refreshing'}
-                    onClick={() => setSection('delete')}
-                  >
-                    {t('appQueriesDelete')}
-                  </button>
+                  {row.query.kind !== 'powerQuery' && !row.query.pivot && (
+                    <button
+                      type="button"
+                      className="qp-link danger"
+                      disabled={row.state.phase === 'refreshing'}
+                      onClick={() => setSection('delete')}
+                    >
+                      {t('appQueriesDelete')}
+                    </button>
+                  )}
                 </div>
               )}
               {active && !readonly && section === 'delete' && (
@@ -281,14 +287,9 @@ export function QueriesPane({
                     className="qp-button qp-danger"
                     onClick={() => {
                       setSection(null)
-                      void onDelete(row.query, row.index).then((failure) => {
-                        if (failure) {
-                          setError(failure)
-                          return
-                        }
-                        setSelected(null)
-                        setQueries((list) => (list ? list.filter((_, at) => at !== row.index) : list))
-                      })
+                      setSelected(null)
+                      onDelete(row.query.id)
+                      setQueries((list) => (list ? list.filter((query) => query.id !== row.query.id) : list))
                     }}
                   >
                     {t('appQueriesDelete')}
@@ -316,11 +317,14 @@ export function QueriesPane({
                   <dt>{t('appQueriesLoadsTo')}</dt>
                   <dd>
                     {destination && row.range
-                      ? [destination.table, qualifiedRange(destination.sheet, row.range)]
+                      ? [destination.table, place(destination.sheet, row.range)]
                           .filter(Boolean)
                           .join(' · ')
                       : t('appQueriesConnectionOnly')}
                   </dd>
+                  {!row.connection && (
+                    <dd className="qp-note">{t('appQueriesNoRefresh')}</dd>
+                  )}
                 </dl>
               )}
             </div>

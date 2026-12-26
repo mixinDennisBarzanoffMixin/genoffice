@@ -26,6 +26,8 @@ export interface WorkbookQuery {
   /// connection string can carry credentials).
   readonly source?: string
   readonly description?: string
+  /// A PivotTable reads this connection, so it cannot be removed.
+  readonly pivot?: true
   /// Where the query's rows are loaded; absent for a connection-only query.
   readonly destination?: {
     readonly sheet: string
@@ -250,7 +252,17 @@ export async function listWorkbookQueries(read: PartReader): Promise<WorkbookQue
       }
     }
   }
-  return withDestinations(connections, destinations)
+  const pivots = new Set<string>()
+  for (const rel of workbookRels) {
+    if (rel.external || !/\/pivotCacheDefinition$/.test(rel.type)) continue
+    const part = resolve(WORKBOOK_PART, rel.target)
+    const xml = part && (await read(part))
+    const id = xml ? readAttribute(/<cacheSource\b[^>]*>/.exec(xml)?.[0] ?? '', 'connectionId') : undefined
+    if (id !== undefined) pivots.add(id)
+  }
+  return withDestinations(connections, destinations).map((query) =>
+    pivots.has(query.id) ? { ...query, pivot: true } : query,
+  )
 }
 
 function withDestinations(

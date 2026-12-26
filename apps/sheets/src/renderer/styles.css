@@ -6941,20 +6941,52 @@ body > div:has([data-u-comp='find-replace-dialog']) {
   align-content: start;
 }
 
-/* Data ▸ Queries & Connections task pane: the comments pane's place and frame */
+/* Data ▸ Queries & Connections task pane: between the formula bar and the sheet
+ * tabs, with the grid narrower beside it. The workbench is Univer's, so the grid
+ * makes room with a margin and the pane is anchored to the bars around it. */
+:root {
+  --queries-width: clamp(240px, 32vw, 320px);
+}
+
+/* A narrow frame shrinks the editor instead of cutting the pane off. */
+body:has(.queries-pane) {
+  min-width: 0;
+}
+
+/* The host page sets its width inline. */
+body:has(.queries-pane) #root {
+  min-width: 0 !important;
+}
+
+body:has(.queries-pane) [data-u-comp='workbench-layout'] header:has(> [data-u-comp='formula-bar']) {
+  anchor-name: --formula-bar;
+}
+
+body:has(.queries-pane) [data-u-comp='workbench-layout'] header:has(> [data-u-comp='formula-bar']) + section {
+  margin-right: var(--queries-width);
+}
+
+body:has(.queries-pane) [data-u-comp='workbench-layout'] footer {
+  anchor-name: --sheet-tabs;
+}
+
+/* The floating comments pane stands beside it, not over it. */
+body:has(.queries-pane) .threaded-comments-pane {
+  right: calc(var(--queries-width) + 24px);
+}
+
 .queries-pane {
-  position: fixed;
-  top: 96px;
-  right: 24px;
-  bottom: 48px;
-  z-index: 120;
+  position: absolute;
+  top: anchor(--formula-bar bottom);
+  right: 0;
+  bottom: anchor(--sheet-tabs top);
+  z-index: 5;
   display: flex;
   flex-direction: column;
-  width: min(340px, calc(100vw - 32px));
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  width: var(--queries-width);
+  min-height: 0;
+  border-left: 1px solid var(--border-strong);
   background: var(--surface);
-  box-shadow: var(--shadow-modal);
   overflow: hidden;
 }
 
@@ -6967,22 +6999,9 @@ body > div:has([data-u-comp='find-replace-dialog']) {
 }
 
 .qp-title {
-  display: flex;
   flex: 1;
-  align-items: center;
-  gap: 8px;
   min-width: 0;
   font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.qp-count {
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--hover);
-  color: var(--text-muted);
-  font-size: 11px;
   font-weight: 600;
   line-height: 18px;
 }
@@ -7031,6 +7050,8 @@ body > div:has([data-u-comp='find-replace-dialog']) {
   flex: 1;
   overflow-y: auto;
   padding: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .qp-empty {
@@ -7112,22 +7133,21 @@ body > div:has([data-u-comp='find-replace-dialog']) {
   min-width: 0;
 }
 
-.qp-name,
-.qp-meta {
+.qp-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.qp-name {
   color: var(--text);
   font-size: 13px;
   font-weight: 600;
 }
 
+/* Where, rows, time and a failure's reason must all be readable: wrap. */
 .qp-meta {
   color: var(--text-muted);
   font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
 }
 
 .qp-meta.qp-failed,
@@ -7244,14 +7264,18 @@ body > div:has([data-u-comp='find-replace-dialog']) {
 
 .qp-details dd {
   margin: 0;
-  overflow: hidden;
   color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.qp-details .qp-note {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
 }
 
 .qp-confirm {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 0 8px 8px 52px;
@@ -7270,11 +7294,8 @@ body > div:has([data-u-comp='find-replace-dialog']) {
 }
 
 .qp-confirm span {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
 }
 
 .tc-empty {

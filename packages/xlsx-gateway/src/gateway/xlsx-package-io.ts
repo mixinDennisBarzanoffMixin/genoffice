@@ -107,6 +107,8 @@ export interface StreamingSaveRequest {
   readonly cellImageAdditions?: readonly SheetCellImageAddition[] | undefined
   readonly pivotAdditions?: readonly SheetPivotAddition[] | undefined
   readonly pivotCacheRefreshPaths?: readonly string[] | undefined
+  /// Ids of the connections this save removes, with their query tables.
+  readonly removedConnections?: readonly string[] | undefined
   readonly pivotRefreshUpdates?: readonly PivotRefreshUpdate[] | undefined
   readonly visualEdits?: readonly WorkbookVisualEdit[] | undefined
   readonly sparklineAdditions?: readonly SheetSparklineAddition[] | undefined
@@ -225,6 +227,7 @@ export async function saveWorkbookViaSidecar(
       request.externalLinkOps ?? null,
       request.redactionStates ?? null,
       request.slicerState ?? null,
+      request.removedConnections ?? [],
     )
 
     const replacements = await writePlanContents(workDir, 'replace', plan.replaced)

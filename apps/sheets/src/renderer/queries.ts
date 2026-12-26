@@ -21,6 +21,7 @@ export type Query = WorkbookQueriesResult[number]
 
 export type QueryFailure =
   | 'blocked'
+  | 'insecure'
   | 'unreachable'
   | 'tooLarge'
   | 'status'
@@ -90,11 +91,17 @@ class QueriesStore {
     return range ? range : stored
   }
 
-  /// A new workbook starts with no session states.
-  reset(): void {
-    this.states.clear()
+  private file: string | undefined
+
+  /// The workbook's session changed. A save reopens the same file, which keeps
+  /// the pane and its states; the saved ranges are then the stored ones.
+  reopened(file: string | undefined): void {
     this.ranges.clear()
-    this.open = false
+    if (file !== this.file) {
+      this.states.clear()
+      this.open = false
+    }
+    this.file = file
     this.emit()
   }
 

@@ -569,6 +569,7 @@ import {
   isSheetRemoved,
   hyperlinkEditAt,
   journalSize,
+  recordConnectionRemoval,
   recordCfChange,
   recordPageSetup,
   recordDefinedNamesChange,
@@ -4986,7 +4987,7 @@ export function App({
   // its rows fill — the destination Excel writes, not the queryTable's own.
   useEffect(() => {
     const sessionId = workbookFile?.sessionId
-    queriesStore.reset()
+    queriesStore.reopened(workbookFile?.name)
     if (!sessionId) {
       setQueryConnections([])
       return
@@ -6618,6 +6619,37 @@ export function App({
         activeCellA1={activeCellA1}
         onGoToReference={(ref) => goToReferenceImpl(dataToolsContext(), ref)}
         onListDefinedNames={() => listDefinedNamesImpl(dataToolsContext())}
+        dock={
+          <QueriesPane
+            readonly={readonly}
+            load={async () => {
+              if (!workbookFile) return []
+              const queries = await window.desktopApi.readWorkbookQueries({ sessionId: workbookFile.sessionId })
+              // A removal waiting for the next save is already gone to the person.
+              const removed = lazyWorkbookRef.current?.editJournal.removedConnections
+              return queries.filter((query) => !removed?.has(query.id))
+            }}
+            connections={queryConnections}
+            reload={workbookFile?.sessionId}
+            onRefresh={refreshConnection}
+            onDelete={(id) => {
+              const lazy = lazyWorkbookRef.current
+              if (!lazy) return
+              recordConnectionRemoval(lazy.editJournal, id)
+              setPendingEdits(journalSize(lazy.editJournal))
+              setQueryConnections((list) => list.filter((connection) => connection.id !== id))
+            }}
+            onGo={(ref) => goToReferenceImpl(dataToolsContext(), ref)}
+            onRead={(sheet, range, rows, columns) => {
+              const target = a1RangeToTarget(range, sheet)
+              const worksheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getSheetByName(sheet)
+              if (!target || !worksheet) return []
+              return worksheet
+                .getRange(target.startRow, target.startColumn, Math.min(rows, target.height), Math.min(columns, target.width))
+                .getDisplayValues()
+            }}
+          />
+        }
         onReadPasteSpecialSource={readPasteSpecialSourceFromRuntime}
         onPasteSpecial={handlePasteSpecial}
         functionArguments={functionArgumentsHost}
@@ -6659,26 +6691,6 @@ export function App({
         />
       )}
       <ThreadedCommentsPane getRuntime={getRuntime} />
-      <QueriesPane
-        readonly={readonly}
-        load={() =>
-          workbookFile
-            ? window.desktopApi.readWorkbookQueries({ sessionId: workbookFile.sessionId })
-            : Promise.resolve([])
-        }
-        connections={queryConnections}
-        reload={workbookFile?.sessionId}
-        onRefresh={refreshConnection}
-        onGo={(ref) => goToReferenceImpl(dataToolsContext(), ref)}
-        onRead={(sheet, range, rows, columns) => {
-          const target = a1RangeToTarget(range, sheet)
-          const worksheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getSheetByName(sheet)
-          if (!target || !worksheet) return []
-          return worksheet
-            .getRange(target.startRow, target.startColumn, Math.min(rows, target.height), Math.min(columns, target.width))
-            .getDisplayValues()
-        }}
-      />
       <NotePicturesPane
         file={workbookFile}
         pending={pendingNotePictures()}

@@ -244,6 +244,8 @@ function ToolSymbol({ symbol }: { readonly symbol: string }): React.JSX.Element 
 interface ExcelShellProps {
   readonly readonly?: boolean
   readonly openingWorkbook: boolean
+  /// A task pane docked beside the grid, which narrows for it.
+  readonly dock?: React.ReactNode
   readonly prompt: string
   readonly preview: ChangePlan | null
   readonly selectionFormat: SelectionFormat | null
@@ -487,6 +489,7 @@ const PIVOT_MODEL_ERRORS: Record<PivotModelError, StringKey> = {
 
 export function ExcelShell({
   readonly = false,
+  dock,
   prompt,
   preview,
   selectionFormat,
@@ -1110,6 +1113,7 @@ export function ExcelShell({
               </div>
             )}
           </section>
+          {dock}
           {!readonly && aiSelectionAskAnchor && aiScopeRange && !aiBusy && (
             <AiSelectionAsk
               anchor={aiSelectionAskAnchor}
@@ -3174,15 +3178,14 @@ function Ribbon({
                 />
               </span>
             ) : null}
-            <button
-              className="styles-row as-button"
-              data-tip={t('appQueriesConnectionsTitle')}
-              onClick={() => onCommand('queries-open')}
-            >
-              <ToolSymbol symbol="⇄" />
-              {t('appQueriesConnections')}
-            </button>
           </div>
+          <RibbonButton
+            large
+            label={t('appQueriesConnections')}
+            detail={t('appQueriesConnectionsTitle')}
+            symbol="⇄"
+            onClick={() => onCommand('queries-open')}
+          />
         </RibbonGroup>
         <RibbonGroup label={t('appGroupSortFilter')}>
           {largeMenu(t('appSort'), '⇅', t('appSortSelectionTitle'), [

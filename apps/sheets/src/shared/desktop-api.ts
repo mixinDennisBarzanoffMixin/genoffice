@@ -2368,6 +2368,7 @@ export const workbookSaveRequestSchema = z
       .max(MAX_SAVE_EDITS),
     /// pivotCacheDefinition paths to flag refreshOnLoad (recomputed pivots).
     pivotCacheRefreshPaths: z.array(z.string().regex(/^xl\/[A-Za-z0-9._/-]+\.xml$/)).max(100),
+    removedConnections: z.array(z.string().max(200)).max(1_000),
     /// Pivot output-area expansion after layout growth: on save, the
     /// pivotTableDefinition's location ref is widened to newOutputRef (conflict
     /// checks fail closed in the gateway). When relayout (an A3 layout edit) is
@@ -2591,6 +2592,7 @@ export const workbookSaveRequestSchema = z
       request.pageSetupStates.length > 0 ||
       request.noteStates.length > 0 ||
       request.pivotCacheRefreshPaths.length > 0 ||
+      request.removedConnections.length > 0 ||
       request.pivotRefreshUpdates.length > 0 ||
       request.sheetProtections.length > 0 ||
       request.definedNamesState !== null ||
@@ -2742,6 +2744,7 @@ export const workbookQueriesResultSchema = z
     z
       .object({
         id: z.string().max(200),
+        pivot: z.literal(true).optional(),
         name: z.string().max(1_000),
         kind: z.enum(['powerQuery', 'web', 'text', 'database', 'other']),
         source: z.string().max(4_000).optional(),
@@ -3889,7 +3892,7 @@ export const workbookRefreshResultSchema = z.discriminatedUnion('ok', [
   z
     .object({
       ok: z.literal(false),
-      reason: z.enum(['blocked', 'unreachable', 'tooLarge', 'status', 'notTable', 'missing']),
+      reason: z.enum(['blocked', 'insecure', 'unreachable', 'tooLarge', 'status', 'notTable', 'missing']),
       status: z.number().int().optional(),
     })
     .strict(),

@@ -12,9 +12,10 @@ export const MAX_REMOTE_TABLE_BYTES = 8 * 1024 * 1024
 /// A server that trickles its answer must not pin the refresh forever.
 export const REMOTE_TABLE_TIMEOUT_MS = 30_000
 
-/// Why a fetch has no body: the gate refused the address, the address did not
-/// answer in time, or the answer was larger than the cap.
-export type RemoteFailure = 'blocked' | 'unreachable' | 'tooLarge'
+/// Why a fetch has no body: the gate refused the address, the host takes https
+/// only and the address is not, the address did not answer in time, or the
+/// answer was larger than the cap.
+export type RemoteFailure = 'blocked' | 'insecure' | 'unreachable' | 'tooLarge'
 
 export type RemoteBody =
   | {

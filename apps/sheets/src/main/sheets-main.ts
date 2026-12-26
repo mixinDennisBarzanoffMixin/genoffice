@@ -2098,6 +2098,7 @@ function isConnectionWalkPart(name: string): boolean {
     name === 'xl/_rels/workbook.xml.rels' ||
     name.startsWith('xl/tables/') ||
     name.startsWith('xl/queryTables/') ||
+    name.startsWith('xl/pivotCache/pivotCacheDefinition') ||
     /^xl\/worksheets\/_rels\/[^/]+\.rels$/.test(name)
   )
 }
@@ -5155,6 +5156,7 @@ async function writeWorkbookTo(
       slicerState,
       formulaValues,
       pivotCacheRefreshPaths: request.pivotCacheRefreshPaths,
+      removedConnections: request.removedConnections,
       // Output-area expansion from layout growth: sheetId → sheet name; the part
       // path is resolved by the gateway.
       pivotRefreshUpdates: request.pivotRefreshUpdates.map((update) => ({
