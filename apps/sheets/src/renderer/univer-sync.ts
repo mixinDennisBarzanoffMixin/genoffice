@@ -153,6 +153,7 @@ import {
   fileSheetProtection,
 } from './sheet-protection'
 import { INDENT_STEP_PX } from './selection-format'
+import type { StructuralOp } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 import {
   fileRangeToScreenRange,
   fileRangeToScreenRanges,
@@ -4850,6 +4851,7 @@ function patchWorksheetRange(
           inheritedWrap,
           pinned?.size ? new Set(pinned.keys()) : undefined,
           hiddenRows,
+          streamSheetId ? journal?.structuralOps.get(streamSheetId) : undefined,
         )
       }
       // Closure cells are engine-owned: streaming skips them entirely (see
@@ -5697,6 +5699,7 @@ export function patchWorksheetRangeInner(
   inheritedWrap?: (row: number, column: number) => boolean,
   pinnedKeys?: ReadonlySet<string>,
   hiddenRows?: HiddenRowsInfo,
+  ops?: readonly StructuralOp[],
 ): void {
   if (previousRange) evictWorksheetCells(worksheet, previousRange, freeze, pinnedKeys)
   const rows = range.endRow - range.startRow + 1
@@ -5871,7 +5874,7 @@ export function patchWorksheetRangeInner(
         ...installCustom(
           shrinks && typeof displayValue === 'number',
           effectiveStyle,
-          useFormulas ? keptSpill(cell) : {},
+          useFormulas ? keptSpill(cell, ops) : {},
         ),
       }
       // Only cells with their own xf override row/col defaults.
@@ -8526,10 +8529,22 @@ function applyDxfFormat(
 }
 
 /** The spill a cell shows from the file's values, for `A1#` to read. */
-export function keptSpill(cell: WorkbookRangeResult['cells'][number]) {
+export function keptSpill(
+  cell: WorkbookRangeResult['cells'][number],
+  ops: readonly StructuralOp[] = [],
+) {
   // any array formula can have spilled in Excel: TRANSPOSE and =A1:A3*2 as well as SEQUENCE
   if (!cell.arrayRef?.includes(':') || !formulaCellKeepsCache(cell)) return {}
   const bounds = parseRange(cell.arrayRef)
+  // `arrayRef` is where the file had it: rows or columns changed inside since then make it stale
+  const [now, ...rest] = fileRangeToScreenRanges(ops, bounds)
+  if (
+    !now ||
+    rest.length > 0 ||
+    now.endRow - now.startRow !== bounds.endRow - bounds.startRow ||
+    now.endColumn - now.startColumn !== bounds.endColumn - bounds.startColumn
+  )
+    return {}
   return {
     [SPILL_KEY]: [
       bounds.endRow - bounds.startRow,

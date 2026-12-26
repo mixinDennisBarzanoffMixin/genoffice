@@ -64,6 +64,17 @@ async function open(
       })
       await settle()
     },
+    // swaps the first and last rows of the range: what a sort ends in
+    reorder: async (at: string) => {
+      const range = sheet.getRange(at).getRange()
+      await book.api.executeCommand('sheet.mutation.reorder-range', {
+        unitId: 'wb',
+        subUnitId: 's1',
+        range,
+        order: { [range.startRow]: range.endRow, [range.endRow]: range.startRow },
+      })
+      await settle()
+    },
     shift: async (at: string) => {
       await sheet.getRange(at).activate()
       await book.api.executeCommand('sheet.command.insert-range-move-right', {
@@ -166,12 +177,20 @@ describe('a spill reference', () => {
     await pushed.shift('A1')
     expect(pushed.read('D5')).toBe('#REF!')
     pushed.dispose()
+    const sorted = await open('sorted', structuredClone(stored))
+    await sorted.set('D5', '=SUM(A1#)')
+    await sorted.reorder('A1:A3')
+    expect(sorted.read('D5')).toBe('#REF!')
+    sorted.dispose()
   }, 20_000)
 
   it('keeps the size of any array formula the file stored with its spill', () => {
     const cell = { row: 0, column: 0, value: 1, formula: '=TRANSPOSE(D1:F1)', arrayRef: 'A1:A3' }
     expect(keptSpill(cell)).toEqual({ spill: [2, 0, 1] })
     expect(keptSpill({ ...cell, arrayRef: 'A1' })).toEqual({})
+    const insert = (at: number) => [{ kind: 'insert-rows', index: at, count: 1 }] as const
+    expect(keptSpill(cell, insert(9))).toEqual({ spill: [2, 0, 1] })
+    expect(keptSpill(cell, insert(1))).toEqual({})
   })
 
   it('gives up the streamed-workbook closure for a formula that reads a spill', () => {

@@ -21,6 +21,7 @@ import {
   MoveRowsMutation,
   RemoveColMutation,
   RemoveRowMutation,
+  ReorderRangeMutation,
 } from '@univerjs/sheets'
 
 type Areas<T> = Record<string, Record<string, Record<number, Record<number, T>>> | undefined>
@@ -126,7 +127,13 @@ interface Change {
 function forget(univer: Univer, id: string, change: Change) {
   const rows = id === InsertRowMutation.id || id === RemoveRowMutation.id
   const inserted = id === InsertRowMutation.id || id === InsertColMutation.id
-  const moved = [MoveRowsMutation.id, MoveColsMutation.id, MoveRangeMutation.id].includes(id)
+  // a sort reorders cells, so it counts as a move
+  const moved = [
+    MoveRowsMutation.id,
+    MoveColsMutation.id,
+    MoveRangeMutation.id,
+    ReorderRangeMutation.id,
+  ].includes(id)
   if (!rows && !moved && !inserted && id !== RemoveColMutation.id) return
   // a moved range arrives as a copy made before this runs, size and all
   for (const row of Object.values(change.to?.value || {}))
