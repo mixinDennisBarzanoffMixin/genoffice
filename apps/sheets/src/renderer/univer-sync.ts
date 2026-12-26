@@ -3638,7 +3638,8 @@ async function loadRange(
   }
   try {
     if (previous) {
-      await wait(previous)
+      // Its failure is its own to report: this load is still wanted.
+      await wait(previous.catch(() => undefined))
       return loadRange(
         runtime,
         lazyWorkbookRef,
@@ -3695,6 +3696,7 @@ async function stream(
   const state = lazyWorkbookRef.current
   if (!state) return
   const sheetId = worksheet.getSheetId()
+  const session = state.file.sessionId
   const loaded = state.loadedRanges.get(sheetId)
   // A range loaded before the sidecar finished indexing came without the
   // sheet's decorations (conditional formats, filters, validations) — those
@@ -4112,7 +4114,13 @@ async function stream(
       setMessage('')
     }
   } catch (error: unknown) {
-    if (lazyWorkbookRef.current === state && isActiveSheet(runtime, sheetId)) {
+    // A save closes the session it replaces. What this read on it failed with is
+    // nobody's news: the grid was asked again on the new one.
+    if (
+      lazyWorkbookRef.current === state &&
+      state.file.sessionId === session &&
+      isActiveSheet(runtime, sheetId)
+    ) {
       setMessage(error instanceof Error ? error.message : t('appLoadRangeFailed'))
     }
     throw error
