@@ -76,8 +76,7 @@ export interface TableRefreshPlan {
   readonly startRow: number
   /// Row-major over the writable region; null cells clear what was there.
   readonly values: readonly (readonly RefreshCell[])[]
-  /// Rows the fetched table had beyond the writable region (the range is not
-  /// grown yet, so they are dropped and reported to the user).
+  /// Rows the fetched table had beyond the writable region.
   readonly droppedRows: number
   /// Columns the fetched table had beyond the destination range.
   readonly droppedColumns: number
@@ -191,9 +190,8 @@ function refreshCellValue(text: string | undefined): RefreshCell {
  *
  * The whole writable region is covered, not just the rows the answer happened
  * to return: Excel's default refresh clears the cells a shrinking answer no
- * longer fills, and a stale row left behind reads as current data. Growing the
- * range is out of scope, so rows and columns that no longer fit are dropped
- * and counted for the status message.
+ * longer fills, and a stale row left behind reads as current data. The caller
+ * grows the range for more rows; what still does not fit is counted.
  *
  * A ListObject's header row is never written. Excel repairs (and here drops)
  * a table whose header cell differs from `tableColumn/@name` — casing,

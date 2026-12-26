@@ -13,6 +13,8 @@ import {
 import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 
 import type { WorkbookConnection, WorkbookQueriesResult } from '../shared/desktop-api'
+import { MAX_SHEET_ROWS } from './formula-cost'
+import { growGridTo } from './grid-growth'
 import { ensureRowsLoaded, resizeTable, type TableDesignContext } from './table-design-actions'
 import { effectiveSheetProtection } from './sheet-protection'
 import { univerDefinedNames } from './univer-sync'
@@ -246,6 +248,9 @@ async function land(
     const below = target.startRow + target.height
     const at = connection.hasTable ? below - totals - 1 : below
     if (!connection.hasTable) {
+      // The grid ends at its row count, and a range past it cannot even be read.
+      if (below + extra > MAX_SHEET_ROWS) return { phase: 'failed', reason: 'room' }
+      growGridTo(runtime, worksheet, below + extra, worksheet.getMaxColumns())
       // Cells not streamed in yet read as empty, and would be written over.
       const loaded = await ensureRowsLoaded(
         ctx.tables,
