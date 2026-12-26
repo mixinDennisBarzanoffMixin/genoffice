@@ -7,6 +7,7 @@ import { UniverSheetsFormulaPlugin } from '@univerjs/sheets-formula'
 import '@univerjs/sheets-formula/facade'
 
 import { installFormulaRuntime } from '../src/renderer/formula-runtime'
+import { installSharedArraysFix } from '../src/renderer/formula-shared-arrays'
 
 export function workbook(data: Partial<IWorkbookData>) {
   const univer = new Univer({ locale: LocaleType.EN_US, locales: {}, logLevel: LogLevel.ERROR })
@@ -15,8 +16,10 @@ export function workbook(data: Partial<IWorkbookData>) {
   univer.registerPlugin(UniverSheetsFormulaPlugin)
   univer.createUnit(UniverInstanceType.UNIVER_SHEET, data)
   const runtime = installFormulaRuntime(univer)
+  const arrays = installSharedArraysFix()
   const api = FUniver.newAPI(univer)
   return {
+    univer,
     api,
     runtime,
     recalc: (edit: () => void) =>
@@ -28,6 +31,7 @@ export function workbook(data: Partial<IWorkbookData>) {
         edit()
       }),
     dispose() {
+      arrays.dispose()
       runtime.dispose()
       univer.dispose()
     },

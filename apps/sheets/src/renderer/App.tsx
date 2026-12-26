@@ -400,6 +400,7 @@ import { installSupportedFunctionProbe } from './function-registry-probe'
 import { installCellFilenameFunction } from './cell-function'
 import { installRightToLeftCommand, refreshSheetRender, sheetIsRightToLeft } from './sheet-rtl-view'
 import { installFormulaLexerFix } from './formula-lexer-fix'
+import { installSharedArraysFix } from './formula-shared-arrays'
 import { installErrorValueAlignment } from './error-value-align'
 import { installFormulaNewlineDisplay } from './formula-newline-display'
 import { installCfDisplayKeyCompare } from './cf-duplicate-key'
@@ -2626,6 +2627,8 @@ export function App({
     // computes as 15.68 under a comma-decimal language instead of the #VALUE!
     // the engine's en-US parse leaves there (genoffice#2883).
     const localeCoercionDisposable = installFormulaLocaleCoercion(getLang)
+    // A formula cannot change what the next one reads from the same range.
+    const sharedArraysDisposable = installSharedArraysFix()
     // Repeated *IF(S) '=' compares on text columns survive the inverted-
     // index cache when the criteria was number-coerced ("2026-06").
     const criteriaCompareCacheDisposable = installCriteriaCompareCacheFix()
@@ -4182,6 +4185,7 @@ export function App({
       excel365Disposable.dispose()
       localeCoercionDisposable.dispose()
       criteriaCompareCacheDisposable.dispose()
+      sharedArraysDisposable.dispose()
       formulaLexerFixDisposable.dispose()
       sheetRenameFixDisposable.dispose()
       selectionWrapGuardDisposable.dispose()
