@@ -21,6 +21,7 @@ import {
 } from '@univerjs/engine-formula'
 import type { BaseValueObject, IFunctionInfo } from '@univerjs/engine-formula'
 
+import { installLambdaFix, IsOmitted } from './formula-lambda'
 import type { UniverRuntime } from './univer-state'
 
 const LEADING_CASE_FLAG = /^\(\?i\)/
@@ -353,6 +354,13 @@ export const EXCEL_365_DESCRIPTIONS: IFunctionInfo[] = [
       param('data_all', 'All the values.'),
     ],
   },
+  {
+    functionName: 'ISOMITTED',
+    functionType: FunctionType.Information,
+    description: 'Checks whether an optional LAMBDA argument was left out.',
+    abstract: 'Checks whether an argument was left out',
+    functionParameter: [param('argument', 'The LAMBDA parameter to check.')],
+  },
 ]
 
 export function createExcel365Executors(): BaseFunction[] {
@@ -361,6 +369,7 @@ export function createExcel365Executors(): BaseFunction[] {
     new RegexExtract('REGEXEXTRACT'),
     new RegexReplace('REGEXREPLACE'),
     new PercentOf('PERCENTOF'),
+    new IsOmitted('ISOMITTED'),
   ]
 }
 
@@ -380,6 +389,7 @@ export function installExcel365Functions(runtime: UniverRuntime): { dispose(): v
     if (stale.length > 0) functionService.registerExecutors(...stale)
     functionService.registerDescriptions(...EXCEL_365_DESCRIPTIONS)
   }
+  const lambda = installLambdaFix()
   register()
   // The engine registers its builtins (and the sheets-formula plugin its
   // descriptions) at onReady, which can run after this installer.
@@ -387,6 +397,7 @@ export function installExcel365Functions(runtime: UniverRuntime): { dispose(): v
   return {
     dispose() {
       clearTimeout(timer)
+      lambda.dispose()
       originals.forEach((original, at) => {
         if (original) functionService.registerExecutors(original)
         else functionService.unregisterExecutors(executors[at]!.name)

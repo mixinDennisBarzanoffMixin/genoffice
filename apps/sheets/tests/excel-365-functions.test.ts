@@ -175,6 +175,7 @@ describe('EXCEL_365_DESCRIPTIONS', () => {
       'REGEXEXTRACT',
       'REGEXREPLACE',
       'PERCENTOF',
+      'ISOMITTED',
     ])
   })
 })

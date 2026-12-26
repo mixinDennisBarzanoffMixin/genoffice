@@ -1,0 +1,102 @@
+/**
+ * Excel's optional LAMBDA parameters, `LAMBDA(a,[b],…)`, and ISOMITTED.
+ * Univer takes `[b]` as a parameter of that name and requires every argument.
+ * Here `[b]` declares `b`, a call may leave it out, and it then reads as blank.
+ */
+import {
+  BaseFunction,
+  BooleanValueObject,
+  DEFAULT_TOKEN_TYPE_LAMBDA_PARAMETER,
+  DEFAULT_TOKEN_TYPE_PARAMETER,
+  LambdaNodeFactory,
+  LambdaValueObjectObject,
+  LexerNode,
+  NullValueObject,
+  type BaseValueObject,
+} from '@univerjs/engine-formula'
+
+interface Factory {
+  create(node: LexerNode): { _lambdaPrivacyVarKeys?: string[] }
+}
+
+interface Lambda {
+  _lambdaPrivacyVarKeys: string[]
+  execute(...args: BaseValueObject[]): unknown
+}
+
+/** By a lambda's parameter names: how many arguments it cannot do without. */
+const needed = new WeakMap<string[], number>()
+
+/** Declares `[b]` as `b` and fills the arguments a direct call left out. Returns the least it needs. */
+function declare(node: LexerNode) {
+  const children = node.getChildren()
+  // [call arguments?, parameter..., body]
+  const first = children[0]
+  const call =
+    first instanceof LexerNode && first.getToken() === DEFAULT_TOKEN_TYPE_LAMBDA_PARAMETER
+      ? first
+      : undefined
+  let required = 0
+  let count = 0
+  for (const parameter of children.slice(call ? 1 : 0, -1)) {
+    if (!(parameter instanceof LexerNode)) continue
+    count += 1
+    const name = String(parameter.getChildren()[0]).trim()
+    const optional = /^\[(.*)\]$/.exec(name)
+    if (optional) parameter.setChildren([optional[1]!.trim()])
+    else required = count
+  }
+  if (call && call.getChildren().length >= required) {
+    while (call.getChildren().length < count) {
+      // An empty argument, as in f(1,).
+      const empty = new LexerNode()
+      empty.setToken(DEFAULT_TOKEN_TYPE_PARAMETER)
+      empty.setParent(call)
+      call.addChildren(empty)
+    }
+  }
+  return required
+}
+
+export function installLambdaFix(): { dispose(): void } {
+  const factory = LambdaNodeFactory.prototype as unknown as Factory
+  const lambda = LambdaValueObjectObject.prototype as unknown as Lambda
+  const original = { create: factory.create, execute: lambda.execute }
+  if (!original.create || !original.execute)
+    throw new Error('Univer no longer has the LAMBDA methods patched here')
+
+  const create: Factory['create'] = function (this: Factory, node) {
+    const required = declare(node)
+    const result = original.create.call(this, node)
+    if (result._lambdaPrivacyVarKeys) needed.set(result._lambdaPrivacyVarKeys, required)
+    return result
+  }
+  const execute: Lambda['execute'] = function (this: Lambda, ...args) {
+    const keys = this._lambdaPrivacyVarKeys
+    const required = needed.get(keys)
+    if (required === undefined || args.length < required) return original.execute.apply(this, args)
+    const missing = Array.from({ length: keys.length - args.length }, () =>
+      NullValueObject.create(),
+    )
+    return original.execute.apply(this, [...args, ...missing])
+  }
+
+  factory.create = create
+  lambda.execute = execute
+  return {
+    dispose() {
+      if (factory.create === create) factory.create = original.create
+      if (lambda.execute === execute) lambda.execute = original.execute
+    },
+  }
+}
+
+export class IsOmitted extends BaseFunction {
+  override minParams = 1
+  override maxParams = 1
+
+  override calculate(value: BaseValueObject): BaseValueObject {
+    // A blank cell arrives as an array; only a missing argument is a bare blank.
+    return BooleanValueObject.create(!value.isArray() && value.isNull())
+  }
+}

@@ -100,6 +100,7 @@ import {
   CommandType,
   getNumfmtParseValueFilter,
   BooleanNumber,
+  DOCS_NORMAL_EDITOR_UNIT_ID_KEY,
   InterceptorEffectEnum,
   isRealNum,
   IUndoRedoService,
@@ -401,6 +402,7 @@ import { installSupportedFunctionProbe } from './function-registry-probe'
 import { installCellFilenameFunction } from './cell-function'
 import { installRightToLeftCommand, refreshSheetRender, sheetIsRightToLeft } from './sheet-rtl-view'
 import { installFormulaLexerFix } from './formula-lexer-fix'
+import { installSharedArraysFix } from './formula-shared-arrays'
 import { installErrorValueAlignment } from './error-value-align'
 import { installFormulaNewlineDisplay } from './formula-newline-display'
 import { installCfDisplayKeyCompare } from './cf-duplicate-key'
@@ -2631,6 +2633,8 @@ export function App({
     // computes as 15.68 under a comma-decimal language instead of the #VALUE!
     // the engine's en-US parse leaves there (genoffice#2883).
     const localeCoercionDisposable = installFormulaLocaleCoercion(getLang)
+    // A formula cannot change what the next one reads from the same range.
+    const sharedArraysDisposable = installSharedArraysFix()
     // Repeated *IF(S) '=' compares on text columns survive the inverted-
     // index cache when the criteria was number-coerced ("2026-06").
     const criteriaCompareCacheDisposable = installCriteriaCompareCacheFix()
@@ -4189,6 +4193,7 @@ export function App({
       excel365Disposable.dispose()
       localeCoercionDisposable.dispose()
       criteriaCompareCacheDisposable.dispose()
+      sharedArraysDisposable.dispose()
       formulaLexerFixDisposable.dispose()
       sheetRenameFixDisposable.dispose()
       selectionWrapGuardDisposable.dispose()
@@ -5899,6 +5904,12 @@ export function App({
   function focusSheetGrid(framesLeft = 10): void {
     const runtime = univerRef.current
     if (!runtime) return
+    // ILayoutService.focus() hands the keyboard to the current document editor. Univer names
+    // none until the selection has moved once, so the Enter of that first Name Box jump left
+    // the keys typed right after it in the Name Box.
+    const units = runtime.univer.__getInjector().get(IUniverInstanceService)
+    if (units.getUnit(DOCS_NORMAL_EDITOR_UNIT_ID_KEY))
+      units.setCurrentUnitForType(DOCS_NORMAL_EDITOR_UNIT_ID_KEY)
     if (!document.hasFocus()) {
       window.addEventListener('focus', () => focusSheetGrid(), { once: true })
       return
