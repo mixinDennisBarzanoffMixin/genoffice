@@ -16,9 +16,23 @@ const formulas: [formula: string, expected: unknown][] = [
   ['=LAMBDA(a,[b],a)()', '#VALUE!'],
   ['=LAMBDA(a,[b],a)(1,2,3)', '#VALUE!'],
   ['=LAMBDA(a,b,a)(1)', '#VALUE!'],
+  // a lambda named in LET
+  ['=LET(f,LAMBDA(a,b,a+b),f(1,2))', 3],
+  ['=LET(k,2,f,LAMBDA(x,x*k),f(f(3))+f(1))', 14],
+  ['=LET(f,LAMBDA(x,x*2),x,5,f(x+1)+x)', 17],
+  ['=LET(f,LAMBDA(a,b,a-b),a,10,b,3,f(b,a))', -7],
+  ['=LET(f,LAMBDA(a,a+1),g,LAMBDA(a,f(a)*10),g(B1))', 110],
+  ['=LET(f,LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b)),f(1)&f(1,2))', '13'],
+  ['=LET(f,LAMBDA(x,SUM(x)),f(B1:B2))', 10],
+  ['=LET(f,LAMBDA(x,LET(y,x+1,y*y)),f(2))', 9],
+  ['=SUM(MAP(B1:B2,LET(f,LAMBDA(a,a+1),LAMBDA(x,f(x)))))', 12],
+  ['=LET(f,LAMBDA(a,a+1),SUM(MAP(B1:B2,f)))', 12],
+  ['=LET(f,LAMBDA(a,b,a+b),f(1))', '#VALUE!'],
+  // a parameter of the caller stays usable where an inner LET only reads it
+  ['=LET(f,LAMBDA(x,x+1),g,LAMBDA(y,LET(z,y,f(z)+y)),g(2))', 5],
 ]
 
-describe('LAMBDA with optional parameters', () => {
+describe('LAMBDA with optional parameters and LET names', () => {
   let book: ReturnType<typeof workbook>
   let installed: { dispose(): void }
 
@@ -30,7 +44,7 @@ describe('LAMBDA with optional parameters', () => {
         s1: {
           id: 's1',
           name: 'Sheet1',
-          rowCount: 20,
+          rowCount: 40,
           columnCount: 10,
           cellData: { 0: { 1: { v: 10 } } },
         },

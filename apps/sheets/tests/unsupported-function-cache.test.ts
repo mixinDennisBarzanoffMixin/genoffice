@@ -108,6 +108,14 @@ describe('formulaKeepsCache with the engine registry probe', () => {
     expect(formulaKeepsCache('sum(A1:A5)')).toBe(false)
   })
 
+  it('recalculates a call of a lambda that LET names', () => {
+    setSupportedFunctionProbe({
+      ready: () => true,
+      supports: (name) => ['LET', 'LAMBDA'].includes(name),
+    })
+    expect(formulaKeepsCache('LET(f,LAMBDA(a,a+1),f(A1))')).toBe(false)
+  })
+
   it('treats sheet and cell references as references, not calls', () => {
     install()
     expect(formulaKeepsCache('Sheet1!A1+LOG10(A1)')).toBe(false)
