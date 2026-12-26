@@ -2597,8 +2597,8 @@ export function carryLateJournalCells(
 /// Cell entries are marked. Structural ops and sheet changes leave the journal:
 /// the saved file states them itself, and the caller moves what it read from the
 /// file into the saved coordinates. What was recorded (or merged) since
-/// `snapshot` stays pending; sheet changes must be the snapshot's and only
-/// order, visibility or tab colour.
+/// `snapshot` stays pending. The snapshot's sheet changes are only order,
+/// visibility or tab colour, and stay pending too if any was made since.
 export function markSaved(journal: EditJournal, snapshot: JournalCellSnapshot): void {
   for (const [sheetId, ops] of journal.structuralOps) {
     const before = new Set(snapshot.structuralOps.get(sheetId))
@@ -2612,9 +2612,10 @@ export function markSaved(journal: EditJournal, snapshot: JournalCellSnapshot): 
       if (before?.get(key) === entry) journal.saved.add(entry)
     }
   }
-  const { hidden, tabColor } = journal.sheets
-  hidden.clear()
-  tabColor.clear()
+  // A tab hidden or coloured while the save ran is in no request yet.
+  if (JSON.stringify(toSaveSheetOps(journal)) !== snapshot.sheetOps) return
+  journal.sheets.hidden.clear()
+  journal.sheets.tabColor.clear()
   journal.sheets.orderDirty = false
 }
 

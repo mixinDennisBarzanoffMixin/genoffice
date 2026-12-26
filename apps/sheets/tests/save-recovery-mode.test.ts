@@ -27,20 +27,17 @@ function ctxWith(opts: { dirty: boolean; needsSaveAs?: boolean; restoredFromReco
   journal: ReturnType<typeof createEditJournal>
   overlay: Map<string, Map<string, { v?: string | number | boolean | null }>>
   externalOverlay: Map<string, Map<string, { v?: string | number | boolean | null }>>
-  incompleteRuns: Set<string>
 } {
   const journal = createEditJournal()
   if (opts.dirty) recordSetRangeValues(journal, 'sheet-1', { 0: { 0: { v: 'edited' } } })
   const messages: string[] = []
   const overlay = new Map<string, Map<string, { v?: string | number | boolean | null }>>()
   const externalOverlay = new Map<string, Map<string, { v?: string | number | boolean | null }>>()
-  const incompleteRuns = new Set<string>()
   return {
     messages,
     journal,
     overlay,
     externalOverlay,
-    incompleteRuns,
     ctx: {
       univerRef: { current: null },
       stashViewRestore: () => {},
@@ -54,7 +51,6 @@ function ctxWith(opts: { dirty: boolean; needsSaveAs?: boolean; restoredFromReco
             formulaCells: new Map(),
             overlay,
             externalOverlay,
-            incompleteRuns,
           },
           file: {
             sessionId: '11111111-1111-4111-8111-111111111111',
@@ -193,44 +189,6 @@ describe('handleSave formula cache overlay', () => {
     expect(savedB3).not.toContain('<v>')
   })
 
-  it('drops a whole sheet overlay when its run kept any cached value', async () => {
-    const { ctx, journal, overlay, incompleteRuns } = ctxWith({ dirty: false })
-    recordSetRangeValues(journal, 'sheet-1', { 5: { 5: { v: 1 } } })
-    overlay.set(
-      'sheet-1',
-      new Map([
-        // IFERROR(D14/D8,0) laundered to 0 by a SUMPRODUCT gap: must not
-        // replace the file's cached result on save.
-        ['14:3', { v: 0 }],
-        ['7:3', { v: 56 }],
-      ]),
-    )
-    overlay.set('sheet-2', new Map([['0:0', { v: 7 }]]))
-    incompleteRuns.add('sheet-1')
-    await handleSave(ctx, 'save')
-    const payload = saveWorkbookEdits.mock.calls[0]![0] as {
-      formulaValues: { sheetId: string; row: number; column: number; value: unknown }[]
-    }
-    expect(payload.formulaValues).toEqual([{ sheetId: 'sheet-2', row: 0, column: 0, value: 7 }])
-  })
-
-  it("never writes IronCalc's #ERROR! into a cached <v> (issue 235)", async () => {
-    const { ctx, journal, overlay } = ctxWith({ dirty: false })
-    recordSetRangeValues(journal, 'sheet-1', { 5: { 5: { v: 1 } } })
-    overlay.set(
-      'sheet-1',
-      new Map([
-        ['0:0', { v: '#ERROR!' }],
-        ['0:1', { v: '#N/A' }],
-        ['0:2', { v: 7 }],
-      ]),
-    )
-    await handleSave(ctx, 'save')
-    const payload = saveWorkbookEdits.mock.calls[0]![0] as {
-      formulaValues: { row: number; column: number; value: unknown }[]
-    }
-    expect(payload.formulaValues).toEqual([])
-  })
 })
 
 describe('handleSave external-link overlay', () => {

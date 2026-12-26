@@ -38,7 +38,6 @@ function ctx(ops: ExternalLinkOps | null): SaveContext {
           generation: 0,
           formulaCells: new Map(),
           overlay: new Map(),
-          incompleteRuns: new Set(),
         },
         file: { sessionId: '11111111-1111-4111-8111-111111111111' },
       },

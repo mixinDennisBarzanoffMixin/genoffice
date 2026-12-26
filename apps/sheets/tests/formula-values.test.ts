@@ -1,10 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import {
-  clearVerifiedFormulaValues,
+  engineFormulaValues,
   formulaTargetsFromOps,
-  rememberFormulaValue,
-  verifiedFormulaValues,
 } from '../src/renderer/formula-values'
 
 const reader =
@@ -26,39 +24,56 @@ describe('formulaTargetsFromOps', () => {
   })
 })
 
-describe('verifiedFormulaValues', () => {
-  beforeEach(() => clearVerifiedFormulaValues())
+describe('engineFormulaValues', () => {
+  /// The model slice it walks: one sheet's cells by row and column.
+  const book = (cells: [number, number, { f?: string; si?: string; v?: unknown }][]) =>
+    ({
+      getSheets: () => [
+        {
+          getSheetId: () => 's1',
+          getSheet: () => ({
+            getCellMatrix: () => ({
+              forValue: (visit: (row: number, column: number, cell: unknown) => void) =>
+                cells.forEach(([row, column, cell]) => visit(row, column, cell)),
+            }),
+          }),
+        },
+      ],
+    }) as never
 
-  it('writes the live value, not the one observed when the batch settled', () => {
-    rememberFormulaValue('s1', 'B1', { formula: '=A1*2' })
-    const read = reader({ s1: { B1: { value: 14, formula: '=A1*2' } } })
-    expect(verifiedFormulaValues(read)).toEqual([{ sheetId: 's1', row: 0, column: 1, value: 14 }])
-  })
-
-  it('drops a cell whose formula changed, is unsettled, or whose sheet is gone', () => {
-    rememberFormulaValue('s1', 'B1', { formula: '=A1*2' })
-    rememberFormulaValue('s1', 'B2', { formula: '=A1' })
-    rememberFormulaValue('gone', 'A1', { formula: '=1' })
+  it('reads every formula cell, shared followers included, and no plain one', () => {
     const read = reader({
-      s1: { B1: { value: 7, formula: '=A1*3' }, B2: { value: null, formula: '=A1' } },
+      s1: { A1: { value: 'South', rawValue: 'South' }, A2: { value: '7', rawValue: 7 } },
     })
-    expect(verifiedFormulaValues(read)).toEqual([])
+    expect(
+      engineFormulaValues(
+        book([
+          [0, 0, { f: '=FILTER(B1:B2,TRUE)' }],
+          [1, 0, { si: 'x1' }],
+          [2, 0, { v: 1 }],
+        ]),
+        read,
+      ),
+    ).toEqual([
+      { sheetId: 's1', row: 0, column: 0, value: 'South' },
+      { sheetId: 's1', row: 1, column: 0, value: 7 },
+    ])
   })
 
-  it('prefers the raw model value, maps Excel errors and skips the engine failure literal', () => {
-    rememberFormulaValue('s1', 'A1', { formula: '=TODAY()' })
-    rememberFormulaValue('s1', 'A2', { formula: '=1/0' })
-    rememberFormulaValue('s1', 'A3', { formula: '=NOSUCHFN()' })
+  it('leaves out what the editor could not compute, so the save reports it', () => {
     const read = reader({
       s1: {
-        A1: { value: '2026-09-17', formula: '=TODAY()', rawValue: 46282 },
-        A2: { value: '#DIV/0!', formula: '=1/0' },
-        A3: { value: '#ERROR!', formula: '=NOSUCHFN()' },
+        A1: { value: '#NAME?', rawValue: '#NAME?' },
+        A2: { value: 12, rawValue: '#VALUE!' },
+        A3: { value: '#DIV/0!', rawValue: '#DIV/0!' },
+        A4: { value: 'hidden' },
       },
     })
-    expect(verifiedFormulaValues(read)).toEqual([
-      { sheetId: 's1', row: 0, column: 0, value: 46282 },
-      { sheetId: 's1', row: 1, column: 0, value: { error: '#DIV/0!' } },
+    const cells = [0, 1, 2, 3].map(
+      (row) => [row, 0, { f: '=X()' }] as [number, number, { f: string }],
+    )
+    expect(engineFormulaValues(book(cells), read)).toEqual([
+      { sheetId: 's1', row: 2, column: 0, value: { error: '#DIV/0!' } },
     ])
   })
 })

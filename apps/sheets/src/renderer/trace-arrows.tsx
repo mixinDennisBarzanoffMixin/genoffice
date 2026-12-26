@@ -6,7 +6,7 @@
 import type { createUniver } from './create-univer'
 
 import { qualifierMatches } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
-import { parseFormulaReferences } from './formula-closure'
+import { parseFormulaReferences } from '../shared/formula-references'
 
 type UniverRuntime = ReturnType<typeof createUniver>
 type ActiveWorkbook = NonNullable<ReturnType<UniverRuntime['univerAPI']['getActiveWorkbook']>>

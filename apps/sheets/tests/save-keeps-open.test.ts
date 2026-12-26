@@ -12,6 +12,7 @@ import {
   recordSheetInsert,
   recordSheetOrderChange,
   recordSheetRemove,
+  recordSheetTabColor,
   recordStructuralOp,
   type EditJournal,
 } from '../src/renderer/edit-journal'
@@ -76,8 +77,13 @@ function grid(sheets: [string, string][], busy = 0, done: () => void = () => {})
         getSheets: () =>
           sheets.map(([id, name]) => ({ getSheetId: () => id, getSheetName: () => name })),
       }),
+      getFormula: () => ({ onCalculationResultApplied: () => Promise.resolve() }),
     },
-    univer: { __getInjector: () => ({ get: () => ({ clearUndoRedo: () => {} }) }) },
+    univer: {
+      __getInjector: () => ({
+        get: () => ({ clearUndoRedo: () => {}, beforeCommandExecuted: () => {} }),
+      }),
+    },
     looks: () => looks,
   }
 }
@@ -193,6 +199,20 @@ describe('a save that moved rows or changed the sheets', () => {
     expect(openLazyWorkbook).toHaveBeenCalledTimes(1)
     expect(editingAtOpen).toEqual([false])
     expect(next.editJournal.cells.get('sheet-2')?.get('2:3')?.value).toBe('late')
+  })
+
+  it('keeps a tab colour picked during a save of cells pending', async () => {
+    const journal = createEditJournal()
+    recordSetRangeValues(journal, 'sheet-1', { 0: { 0: { v: 'typed' } } })
+    saveWorkbookEdits.mockImplementation(async () => {
+      recordSheetTabColor(journal, 'sheet-1', '#ff0000', undefined)
+      return { canceled: false, file, formulaCache }
+    })
+    const { ctx, openLazyWorkbook } = context(stateWith(journal), null)
+    await expect(handleSave(ctx, 'save')).resolves.toMatchObject({ ok: true })
+    expect(openLazyWorkbook).not.toHaveBeenCalled()
+    expect(journal.sheets.tabColor.size).toBe(1)
+    expect(journalSize(journal)).toBe(1)
   })
 
   it('keeps everything pending when the save fails', async () => {
