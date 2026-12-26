@@ -73,6 +73,44 @@ describe('saveWorkbookViaSidecar', () => {
     }
   })
 
+  it('reads the parts an edit needs in two requests, and fails whole when that read fails', async () => {
+    const sourcePath = join(directory, 'ahead.xlsx')
+    const targetPath = join(directory, 'ahead-saved.xlsx')
+    await writeFile(sourcePath, await buildEditFixture())
+    const asked: (readonly string[])[] = []
+    const save = (fail: boolean) =>
+      saveWorkbookViaSidecar({
+        client: {
+          archiveManifest: (path) => client.archiveManifest(path),
+          scanEntries: (input) => client.scanEntries(input),
+          saveArchive: (input) => client.saveArchive(input),
+          readEntries: async (input) => {
+            asked.push(input.entries)
+            if (fail) throw new Error('lost')
+            return client.readEntries(input)
+          },
+        },
+        sourcePath,
+        targetPath,
+        edits: [
+          { sheetName: 'Data', row: 0, column: 0, writeValue: true, cell: { value: 'World' } },
+        ],
+        formulaValues: async (readAhead) => {
+          await readAhead()
+          return []
+        },
+      })
+
+    await expect(save(true)).rejects.toThrow('lost')
+    await expect(readFile(targetPath)).rejects.toThrow()
+    asked.length = 0
+    await save(false)
+    expect(asked).toEqual([
+      ['xl/workbook.xml', 'xl/_rels/workbook.xml.rels', '[Content_Types].xml', 'xl/styles.xml'],
+      ['xl/worksheets/sheet1.xml'],
+    ])
+  })
+
   it('reopens its own output: a second edit chains on the saved file', async () => {
     const firstPath = join(directory, 'chain-1.xlsx')
     const secondPath = join(directory, 'chain-2.xlsx')

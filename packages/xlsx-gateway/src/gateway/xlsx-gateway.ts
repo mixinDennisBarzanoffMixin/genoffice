@@ -2614,6 +2614,19 @@ async function resolveWorksheetPath(
   return resolveRelTarget('xl/workbook.xml', target)
 }
 
+/// The worksheet parts of those named sheets that the workbook part lists; a sheet a save only adds has none yet.
+export async function existingWorksheetPaths(
+  reader: Pick<EntrySource, 'readText'>,
+  sheetNames: readonly string[],
+): Promise<string[]> {
+  const workbookXml = await reader.readText('xl/workbook.xml')
+  return Promise.all(
+    sheetNames
+      .filter((name) => findSheetElement(workbookXml, name) !== undefined)
+      .map((name) => resolveWorksheetPath(reader, name)),
+  )
+}
+
 function replaceSheetName(workbookXml: string, before: string, after: string): string {
   const element = findSheetElement(workbookXml, before)
   if (!element) throw new Error(`Sheet "${before}" was not found.`)
