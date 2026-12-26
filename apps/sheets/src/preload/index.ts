@@ -1576,7 +1576,9 @@ function parseWorkbookConnection(input: unknown): WorkbookConnection {
     typeof input.range !== 'string' ||
     !isRowCount(input.headerRows) ||
     !isRowCount(input.totalsRows) ||
-    typeof input.hasTable !== 'boolean'
+    typeof input.hasTable !== 'boolean' ||
+    (input.table !== undefined && typeof input.table !== 'string') ||
+    (input.defined !== undefined && typeof input.defined !== 'string')
   ) {
     throw new Error('Invalid workbook-connections response.')
   }
@@ -1590,6 +1592,8 @@ function parseWorkbookConnection(input: unknown): WorkbookConnection {
     headerRows: input.headerRows,
     totalsRows: input.totalsRows,
     hasTable: input.hasTable,
+    ...(input.table === undefined ? {} : { table: input.table }),
+    ...(input.defined === undefined ? {} : { defined: input.defined }),
   }
 }
 
