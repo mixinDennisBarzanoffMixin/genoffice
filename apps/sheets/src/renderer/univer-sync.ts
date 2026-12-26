@@ -129,6 +129,7 @@ import { degradeQuadraticFormulaCells } from './formula-cost'
 import { spillsDynamicArray } from '@genoffice/xlsx-gateway/gateway/future-functions'
 import { withParameterMarkers } from '@genoffice/xlsx-gateway/gateway/parameter-markers'
 import { extractFunctionNames } from './formula-functions'
+import { computesNamedCalls } from './formula-let-calls'
 import { DEFAULT_SHORT_DATE, setSystemShortDate } from '@genoffice/xlsx-gateway/shared/short-date'
 import { getWorkbookMdw, REORDER_JOURNAL_MAX_CELLS, setWorkbookMdw } from './app-constants'
 import { excelRowPitchPx } from './autofit-line-pitch'
@@ -5078,8 +5079,9 @@ export function setSupportedFunctionProbe(probe: SupportedFunctionProbe | null):
 /// the true value. The file's cached <v> is Excel's own result: keep it.
 function callsUnsupportedFunction(formula: string, probe: SupportedFunctionProbe): boolean {
   // a call of a lambda that LET names is the formula's own, not a function
+  const own = computesNamedCalls(formula)
   return extractFunctionNames(withParameterMarkers(formula)).some(
-    (name) => !name.startsWith('_XLPM.') && !probe.supports(name),
+    (name) => !(own && name.startsWith('_XLPM.')) && !probe.supports(name),
   )
 }
 
