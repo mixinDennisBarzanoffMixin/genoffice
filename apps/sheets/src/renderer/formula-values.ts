@@ -14,8 +14,10 @@
  * a batch of plain values triggers no recalculation at all, and must not hold
  * the response for a timeout that will never be met.
  */
+import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 import type { CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
-import { EXCEL_ERROR_LITERALS, modelCellValue } from './univer-sync'
+import type { ActiveWorkbook } from './univer-state'
+import { engineResultKeepsCache, EXCEL_ERROR_LITERALS, modelCellValue } from './univer-sync'
 
 /** one `set_formula` target extracted from a batch */
 export interface FormulaTarget {
@@ -114,48 +116,6 @@ export async function awaitFormulaValues(
   return [...resolved.values()]
 }
 
-/**
- * Formula cells this session has seen the engine settle on, keyed
- * `sheetId!address`, with the formula text that was settled.
- *
- * The save path refuses to cache a formula it has not seen a value for (the
- * overlay it used to read deliberately skips journaled cells, and trusting it
- * could cache the *previous* formula's result right after a replacement). That
- * protection left every MCP-written formula without a cached `<v>` on disk:
- * Excel recalculated on open so nothing looked broken, but read-only consumers
- * — the CLI, a preview, a diff — showed those cells as empty.
- *
- * Only the *address* is trusted from here. The value written at save time is
- * read live from the grid, so an edit to a precedent cell after the batch (by
- * the user or a later batch) cannot leave the file carrying the earlier result.
- */
-export interface VerifiedFormulaValue {
-  readonly formula: string
-}
-
-/**
- * One renderer process hosts exactly one open workbook session, so the verified
- * cells live in a module-level map rather than keyed by the workbook facade:
- * `univerAPI.getActiveWorkbook()` hands back a fresh facade on every call, and a
- * WeakMap keyed on it would never match the instance the save path asks with.
- * `clearVerifiedFormulaValues` runs when a different workbook is loaded.
- */
-const verified = new Map<string, VerifiedFormulaValue>()
-
-/** forget every verified cell — a save replaced the session, so they are stale */
-export function clearVerifiedFormulaValues(): void {
-  verified.clear()
-}
-
-/** remember that a formula was observed to settle on a value */
-export function rememberFormulaValue(
-  sheetId: string,
-  address: string,
-  entry: VerifiedFormulaValue,
-): void {
-  verified.set(`${sheetId}!${address}`, entry)
-}
-
 /** the cached-value shape the save pipeline accepts for one formula cell */
 export interface CachedFormulaValue {
   readonly sheetId: string
@@ -165,52 +125,54 @@ export interface CachedFormulaValue {
 }
 
 /**
- * Live values of the verified cells, in the shape the save path's
- * `formulaValues` takes. A cell whose formula text no longer matches what was
- * settled, or whose result the engine has not written yet, is left out rather
- * than cached against the wrong result; a sheet the reader cannot resolve
- * (removed since) is skipped.
+ * What the grid's engine holds for every formula cell it calculates, for a save
+ * to store: the server's engine does not know every function the grid does. Only
+ * for a fully loaded workbook. A cell installed from the file's stored result has
+ * no formula here, and the save asks the server about it and what reads it. A cell this engine
+ * could not compute either (`#NAME?`, or the file's cached result shown over its
+ * error) is left out, so the save reports it instead of storing it.
  */
-export function verifiedFormulaValues(
+export function engineFormulaValues(
+  workbook: ActiveWorkbook,
   read: (addresses: string[], sheetId: string) => Record<string, CellState>,
 ): CachedFormulaValue[] {
-  if (verified.size === 0) return []
-  const bySheet = new Map<string, Map<string, VerifiedFormulaValue>>()
-  for (const [key, entry] of verified) {
-    const at = key.lastIndexOf('!')
-    if (at <= 0) continue
-    const sheetId = key.slice(0, at)
-    const cells = bySheet.get(sheetId) ?? new Map<string, VerifiedFormulaValue>()
-    cells.set(key.slice(at + 1), entry)
-    bySheet.set(sheetId, cells)
-  }
-  const out: CachedFormulaValue[] = []
-  for (const [sheetId, entries] of bySheet) {
-    let cells: Record<string, CellState>
-    try {
-      cells = read([...entries.keys()], sheetId)
-    } catch {
-      continue
-    }
-    for (const [address, entry] of entries) {
-      const parsed = parseAddressParts(address)
-      const cell = cells[address]
-      if (!parsed || !cell || cell.formula !== entry.formula) continue
-      // The model value, not the rendered text: General shrinks a number to fit
-      // the column (numfmt-fix.ts), so saving the display would cache "0.333333"
-      // as a string where Excel stores a full-precision number.
-      const live = modelCellValue(cell)
-      // #ERROR! is IronCalc's own failure, never a value Excel would cache
-      if (live === null || live === '#ERROR!') continue
-      out.push({
-        sheetId,
-        row: parsed.row,
-        column: parsed.column,
-        value: isErrorResult(live) ? { error: live } : live,
+  return workbook.getSheets().flatMap((sheet) => {
+    const cells: { address: string; row: number; column: number; formula?: string }[] = []
+    // the model, not a range's formulas: a shared formula's followers carry only `si`
+    sheet
+      .getSheet()
+      .getCellMatrix()
+      .forValue((row, column, cell) => {
+        if (cell?.f || cell?.si) {
+          cells.push({ address: formatAddress(row, column), row, column, formula: cell.f ?? '' })
+        }
       })
-    }
-  }
-  return out
+    if (cells.length === 0) return []
+    const sheetId = sheet.getSheetId()
+    const live = read(
+      cells.map((at) => at.address),
+      sheetId,
+    )
+    return cells.flatMap((at) => {
+      const cell = live[at.address]
+      // the model value, not the rendered text; a withheld cell answers without one
+      const value = cell?.rawValue
+      if (value === undefined || value === null) return []
+      if (isErrorResult(value) && cell?.value !== value) return []
+      if (engineResultKeepsCache(String(value), at.formula)) return []
+      if (typeof value === 'number' && !Number.isFinite(value)) return []
+      // the save request refuses a longer string, and with it the whole save
+      if (typeof value === 'string' && value.length > 10_000) return []
+      return [
+        {
+          sheetId,
+          row: at.row,
+          column: at.column,
+          value: isErrorResult(value) ? { error: value } : value,
+        },
+      ]
+    })
+  })
 }
 
 /**

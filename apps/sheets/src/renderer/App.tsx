@@ -611,9 +611,7 @@ import { solveGoalSeek } from './goal-seek'
 import { applyDataTable } from './data-table'
 import {
   awaitFormulaValues,
-  clearVerifiedFormulaValues,
   formulaTargetsFromOps,
-  rememberFormulaValue,
 } from './formula-values'
 import { SlicerFieldPicker, SlicerPanels, type SlicerUiState } from './SlicerPanel'
 import { WatchWindowPanel, watchKey, type WatchCell, type WatchRowValue } from './WatchWindowPanel'
@@ -5404,8 +5402,6 @@ export function App({
     // in the engine and in the menu alike.
     if (!readonly) resetCalculationMode(univerRef.current)
     setCalcManual(false)
-    // Values verified against the previous workbook mean nothing for this one.
-    clearVerifiedFormulaValues()
     const previous = lazyWorkbookRef.current
     if (previous) {
       clearLazyState(previous)
@@ -5523,7 +5519,6 @@ export function App({
         formulaCells: new Map(),
         overlay: new Map(),
         externalOverlay: new Map(),
-        incompleteRuns: new Set(),
         follow: new Map(),
         running: false,
         lastRunAt: 0,
@@ -6218,12 +6213,6 @@ export function App({
       const values = await awaitFormulaValues(targets, (addresses, sheetId) =>
         readCellsImpl(readContext(), [...addresses], sheetId),
       )
-      // Remember which cells settled so the next save can write a real cached
-      // <v> for them (the overlay skips the very cells a batch just wrote); the
-      // value itself is read live at save time, see formula-values.ts.
-      for (const cell of values) {
-        rememberFormulaValue(cell.sheetId, cell.address, { formula: cell.formula ?? '' })
-      }
       return { ...outcome, formulaValues: values }
     },
     saveTo: async (path, overwrite) => handleSave('save-as', true, { path, overwrite }),
