@@ -188,7 +188,18 @@ export interface SaveOutcome {
  */
 const MAX_LATE_SAVE_PASSES = 5
 
-export async function handleSave(
+export async function handleSave(...args: Parameters<typeof save>): Promise<SaveOutcome> {
+  const [ctx, mode] = args
+  const journal = ctx.lazyWorkbookRef.current?.editJournal
+  try {
+    return await save(...args)
+  } finally {
+    // a recovery copy runs beside a save and must not let go of its ops
+    if (mode !== 'recovery') journal?.sending.clear()
+  }
+}
+
+async function save(
   ctx: SaveContext,
   mode: 'save' | 'save-as' | 'recovery',
   quiet = false,
@@ -221,6 +232,12 @@ export async function handleSave(
   }
   const edits = toSaveEdits(state.editJournal)
   const cellsAtSave = snapshotJournalCells(state.editJournal)
+  // From here an undo is a change of its own: the request already holds the op it takes back.
+  if (mode !== 'recovery') {
+    for (const ops of cellsAtSave.structuralOps.values()) {
+      for (const op of ops) state.editJournal.sending.add(op)
+    }
+  }
   const bulkConstantFills = toSaveBulkConstantFills(state.editJournal)
   const structuralOps = toSaveStructuralOps(state.editJournal)
   const chartEdits = toSaveChartEdits(state.editJournal)
@@ -539,9 +556,6 @@ export async function handleSave(
     return { ok: written.ok === true }
   }
   try {
-    for (const ops of cellsAtSave.structuralOps.values()) {
-      for (const op of ops) state.editJournal.sending.add(op)
-    }
     ctx.setMessage(t('appSavingEdits', { count: total }))
     const result = await window.desktopApi.saveWorkbookEdits({
       sessionId: state.file.sessionId,
@@ -762,8 +776,6 @@ export async function handleSave(
     ctx.setMessage(failed)
     if (!quiet) showToast(failed, 'error')
     return { ok: false, error: message || failed }
-  } finally {
-    state.editJournal.sending.clear()
   }
 }
 
