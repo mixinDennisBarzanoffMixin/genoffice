@@ -5081,7 +5081,7 @@ function callsUnsupportedFunction(formula: string, probe: SupportedFunctionProbe
   // a call of a lambda that LET names is the formula's own, not a function
   const own = computesNamedCalls(formula)
   return extractFunctionNames(withParameterMarkers(formula)).some(
-    (name) => !(own && name.startsWith('_XLPM.')) && !probe.supports(name),
+    (name) => !(own && name.startsWith('_XLPM.')) && !probe.supports(name.replace(/^_XLPM\./, '')),
   )
 }
 

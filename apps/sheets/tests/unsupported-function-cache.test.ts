@@ -117,6 +117,7 @@ describe('formulaKeepsCache with the engine registry probe', () => {
     // calls that stay calls: Excel's stored value must not turn into an error
     expect(formulaKeepsCache('LET(f,LAMBDA(a,a+1),-f(A1))')).toBe(true)
     expect(formulaKeepsCache('LET(f,LAMBDA(5),f())')).toBe(true)
+    expect(formulaKeepsCache('LET(g,A1,g(2))')).toBe(true)
     expect(formulaKeepsCache('LET(f,LAMBDA(x,LAMBDA(y,x+y)),f(1)(2))')).toBe(true)
   })
 

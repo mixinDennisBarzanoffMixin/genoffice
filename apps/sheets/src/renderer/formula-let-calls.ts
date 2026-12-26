@@ -109,6 +109,17 @@ const hasLet = (lexer: LexerNode): boolean =>
   word(lexer.getToken()) === 'LET' ||
   lexer.getChildren().some((child: Child) => child instanceof LexerNode && hasLet(child))
 
+/** A range end that is only a column or row, as in `A:A` or `2:2`. */
+function wholeAxis(end: Child) {
+  if (!(end instanceof LexerNode)) return false
+  const only: Child[] = end.getChildren()
+  return (
+    only.length === 1 &&
+    typeof only[0] === 'string' &&
+    /^\$?([A-Z]{1,3}|\d+)$/i.test(only[0].trim())
+  )
+}
+
 /**
  * Rewrites a formula with a LET, in place. False when it calls a bound name
  * that stays a call: the engine cannot compute that one.
@@ -120,8 +131,8 @@ function rewrite(root: LexerNode): boolean {
   const walk = (lexer: LexerNode, scope: Scope) => {
     const kind = word(lexer.getToken())
     const children: Child[] = lexer.getChildren()
-    // `A:B` names columns, whatever LET binds
-    if (kind === ':') return
+    // `A:A` names columns, whatever LET binds; a computed end is walked like any other
+    if (kind === ':' && children.every(wholeAxis)) return
     if (kind === 'LET') return walkLet(children as LexerNode[], scope)
     if (kind === 'LAMBDA') return walkLambda(children as LexerNode[], scope)
     const names = new Map([...scope].map(([name, binding]) => [name, binding.name]))
@@ -133,11 +144,15 @@ function rewrite(root: LexerNode): boolean {
       walk(child, scope)
       const { prefix, name } = parts(child.getToken())
       const binding = scope.get(name)
-      if (!binding) return
+      // A name that holds no lambda leaves the call to the function of that name.
+      if (!binding?.lambda) {
+        if (binding) complete = false
+        return
+      }
       const args: Child[] = child.getChildren()
       // a prefixed call, `-f(1)`, and a second call of the result, `f(1)(2)`, stay
       const curried = args.some((arg) => arg instanceof LexerNode && arg.getToken() === 'L_1')
-      if (!binding.lambda || prefix || curried) {
+      if (prefix || curried) {
         complete = false
         child.setToken(prefix + binding.name)
         return
@@ -195,7 +210,8 @@ function rewrite(root: LexerNode): boolean {
 export function computesNamedCalls(formula: string): boolean {
   if (!/\bLET\s*\(/i.test(formula)) return true
   const tree = new LexerTreeBuilder().treeBuilder(`=${formula.replace(/^=/, '')}`)
-  return tree instanceof LexerNode && rewrite(tree)
+  // the lexer hands the same tree to the engine, so the check rewrites a copy
+  return tree instanceof LexerNode && rewrite(copy(tree, new Map()))
 }
 
 export function installLetCalls(): { dispose(): void } {

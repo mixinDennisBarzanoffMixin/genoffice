@@ -35,6 +35,10 @@ const formulas: [formula: string, expected: unknown][] = [
   ['=LET(f,LAMBDA(x,LET(x,x+1,x*2)),f(3))', 8],
   ['=LET(x,3,LET(x,x+1,x*2))', 8],
   ['=LAMBDA(k,LET(f,LAMBDA(x,x*k),f(3)))(2)', 6],
+  // ranges with a computed end, and names that are also functions, compute as before
+  ['=LET(n,1,SUM(B1:INDEX(B:B,n)))', 10],
+  ['=LET(max,MAX(B1:B2),max+MAX(B1))', 20],
+  ['=LET(b,1,SUM(B:B)+b)', 11],
   ['=LET(f,LAMBDA(a,a+1),g,f,g(1))', 2],
   // a parameter of the caller stays usable where an inner LET only reads it
   ['=LET(f,LAMBDA(x,x+1),g,LAMBDA(y,LET(z,y,f(z)+y)),g(2))', 5],
