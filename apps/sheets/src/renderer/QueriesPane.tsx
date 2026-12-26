@@ -105,7 +105,11 @@ export function QueriesPane({
     if (!open) return
     let alive = true
     load().then(
-      (result) => alive && setQueries(result),
+      (result) => {
+        if (!alive) return
+        setQueries(result)
+        setError(null)
+      },
       (err: unknown) => alive && setError(err instanceof Error ? err.message : String(err)),
     )
     return () => {

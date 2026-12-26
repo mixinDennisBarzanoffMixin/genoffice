@@ -6629,6 +6629,8 @@ export function App({
             readonly={readonly}
             load={async () => {
               if (!workbookFile) return []
+              // A save opens a new session; its file is read once its cells are on screen.
+              await shownRef.current
               const queries = await window.desktopApi.readWorkbookQueries({ sessionId: workbookFile.sessionId })
               // A removal waiting for the next save is already gone to the person.
               const removed = lazyWorkbookRef.current?.editJournal.removedConnections

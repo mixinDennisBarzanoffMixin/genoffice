@@ -227,32 +227,39 @@ async function land(
   const height = Math.max(top + Math.max(body, 1) + totals, totals > 0 ? target.height : 1)
   const grown: RefreshTarget = { ...target, height }
   const extra = height - target.height
+  const sheetId = worksheet.getSheetId()
+  const state = ctx.tables.lazyWorkbookRef.current
+  if (!state) return { phase: 'failed', reason: 'target' }
+  // A table can only be resized where the file knows it to be, which unsaved row or column changes move.
+  if (extra < 0 && connection.hasTable && state.editJournal.structuralOps.get(sheetId)?.length) {
+    return { phase: 'failed', reason: 'table' }
+  }
   if (extra > 0) {
-    // New rows go above a totals row; below the range they are inserted only
-    // when the cells there hold something.
-    const at = target.startRow + target.height - totals
+    // A table grows by rows inserted above its last data row: it, its totals row and whatever is below it
+    // then move as one, here and in the save. A range gets rows below it, only when the cells there hold something.
     const below = target.startRow + target.height
-    const state = ctx.tables.lazyWorkbookRef.current
-    if (!state) return { phase: 'failed', reason: 'target' }
-    // Cells not streamed in yet read as empty, and would be written over.
-    const loaded = await ensureRowsLoaded(
-      ctx.tables,
-      { runtime, state, worksheet, sheetId: worksheet.getSheetId() },
-      {
-        startRow: below,
-        endRow: below + extra - 1,
-        startColumn: target.startColumn,
-        endColumn: target.startColumn + target.width - 1,
-      },
-    ).then(
-      () => true,
-      (err: unknown) => {
-        console.error('queries: the rows below the query could not be read', err)
-        return false
-      },
-    )
-    if (!loaded) return { phase: 'failed', reason: 'target' }
-    if (totals > 0 || !emptyRows(worksheet, below, extra, target)) {
+    const at = connection.hasTable ? below - totals - 1 : below
+    if (!connection.hasTable) {
+      // Cells not streamed in yet read as empty, and would be written over.
+      const loaded = await ensureRowsLoaded(
+        ctx.tables,
+        { runtime, state, worksheet, sheetId },
+        {
+          startRow: below,
+          endRow: below + extra - 1,
+          startColumn: target.startColumn,
+          endColumn: target.startColumn + target.width - 1,
+        },
+      ).then(
+        () => true,
+        (err: unknown) => {
+          console.error('queries: the rows below the query could not be read', err)
+          return false
+        },
+      )
+      if (!loaded) return { phase: 'failed', reason: 'target' }
+    }
+    if (connection.hasTable || !emptyRows(worksheet, below, extra, target)) {
       worksheet.insertRowsBefore(at, extra)
       for (const other of ctx.connections) {
         if (other.id === connection.id || other.sheetName !== connection.sheetName) continue
@@ -279,7 +286,7 @@ async function land(
       .clearContent()
   }
   const range = a1(grown)
-  if (extra !== 0 && connection.hasTable) {
+  if (extra < 0 && connection.hasTable) {
     workbook.setActiveSheet(worksheet)
     worksheet.getRange(target.startRow, target.startColumn, 1, 1).activate()
     const resized = await resizeTable(ctx.tables, range).then(

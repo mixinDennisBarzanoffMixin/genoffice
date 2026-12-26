@@ -3862,18 +3862,8 @@ export function registerSheetsIpc(): void {
     const request = workbookQueriesRequestSchema.parse(input)
     const session = entry.sessions.get(request.sessionId)
     if (!session) throw new Error('Unknown workbook session.')
-    // existence from the manifest, so a missing part reads as absent rather than as a sidecar error
-    const manifest = z
-      .object({ entries: z.array(z.object({ name: z.string() })) })
-      .parse(await entry.client.archiveManifest(session.snapshotPath))
-    const names = new Set(manifest.entries.map((e) => e.name))
-    return workbookQueriesResultSchema.parse(
-      await listWorkbookQueries((path) =>
-        names.has(path)
-          ? readArchiveEntryText(entry.client, session.snapshotPath, path)
-          : Promise.resolve(undefined),
-      ),
-    )
+    const read = await connectionPartReader(entry.client, session.snapshotPath)
+    return workbookQueriesResultSchema.parse(await listWorkbookQueries(read))
   })
 
   ipcMain.handle(IPC_CHANNELS.exportPdf, async (event, input: unknown) => {
