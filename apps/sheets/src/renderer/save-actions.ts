@@ -7,13 +7,12 @@
  */
 import type { WorkbookFile, WorkbookFilterState, WorkbookSaveRequest } from '../shared/desktop-api'
 import {
-  carryLateJournalCells,
   hasLateStructuralChanges,
   isSheetRemoved,
   journalSize,
   markSaved,
   snapshotJournalCells,
-  type JournalCellSnapshot,
+  type StructuralJournalOp,
   toSaveChartEdits,
   toSaveBulkConstantFills,
   toSaveEdits,
@@ -36,6 +35,7 @@ import {
   serializeActiveSheetCsv,
 } from './csv-export'
 import { settleFormulas } from './formula-settle'
+import { keepsOpen, reopenCarryingLateEdits, type ViewRestore } from './save-handover'
 import type { WorkbookTransition } from './formula-runtime'
 import type { CellScalar, CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
@@ -51,12 +51,12 @@ import { showToast } from './toast-bus'
 import {
   captureUndoCarry,
   dropClosureUndo,
+  dropUndo,
   hasPendingUndoCarry,
   stashUndoCarry,
 } from './undo-carry'
 import {
   collectCfStates,
-  getScrollAnchor,
   collectDefinedNamesState,
   collectDvStates,
   collectFilterStates,
@@ -80,7 +80,10 @@ export interface SaveContext {
     opts: WorkbookOpen,
   ) => void | Promise<boolean>
   /** Takes the saved file's session under the grid as it stands, without reinstalling it. */
-  adoptSavedSession: (file: WorkbookFile) => void
+  adoptSavedSession: (
+    file: WorkbookFile,
+    reshaped?: ReadonlyMap<string, readonly StructuralJournalOp[]>,
+  ) => void
   /** pending-edit badge; the reopen resets it to 0 before late edits are carried over */
   setPendingEdits?: (count: number) => void
   /** live cell readout, for the cached values of formulas an MCP batch wrote (optional in tests) */
@@ -109,15 +112,7 @@ export interface SaveContext {
       reinstall lands there instead. `viewRow`/`viewColumn` is the viewport's
       top-left (scrollToCell scrolls its target to the top-left corner, so
       restoring the selection cell would shift the whole view). */
-  stashViewRestore: (
-    view: {
-      sheetId: string
-      row: number
-      column: number
-      viewRow: number
-      viewColumn: number
-    } | null,
-  ) => void
+  stashViewRestore: (view: ViewRestore | null) => void
 }
 
 /// CSV files whose "keep this format?" question was already answered with
@@ -453,37 +448,6 @@ export async function handleSave(
   pass = 0,
 ): Promise<SaveOutcome> {
   const state = ctx.lazyWorkbookRef.current
-  // Captured at save start (the Ctrl+S moment): the post-save session swap
-  // reinstalls the workbook and would otherwise bounce the view to A1.
-  const viewAtSave = (() => {
-    const workbook = ctx.univerRef.current?.univerAPI.getActiveWorkbook()
-    const sheet = workbook?.getActiveSheet()
-    if (!workbook || !sheet) return null
-    // A whole-column selection survives a row deletion with its old endRow,
-    // and building its FRange then throws "Range is out of bounds" — the
-    // view stash is cosmetic and must never block the save.
-    const range = (() => {
-      try {
-        return workbook.getActiveRange()
-      } catch {
-        return null
-      }
-    })()
-    // Capture the scroll anchor, not getVisibleRange: scrollToCell feeds the
-    // same sheetViewStartRow/Column channel, so the restore round-trips
-    // exactly — including RTL sheets (see getScrollAnchor). Fall back to the
-    // selection cell while no scroll render controller exists yet.
-    const anchor = getScrollAnchor(workbook, sheet)
-    const row = range?.getRow() ?? 0
-    const column = range?.getColumn() ?? 0
-    return {
-      sheetId: sheet.getSheetId(),
-      row,
-      column,
-      viewRow: anchor?.row ?? row,
-      viewColumn: anchor?.column ?? column,
-    }
-  })()
   if (!state) {
     if (mode !== 'recovery') ctx.setMessage(t('appDemoNoSave'))
     return { ok: false }
@@ -815,6 +779,9 @@ export async function handleSave(
     return { ok: written.ok === true }
   }
   try {
+    for (const ops of cellsAtSave.structuralOps.values()) {
+      for (const op of ops) state.editJournal.sending.add(op)
+    }
     ctx.setMessage(t('appSavingEdits', { count: total }))
     const result = await window.desktopApi.saveWorkbookEdits({
       sessionId: state.file.sessionId,
@@ -889,30 +856,34 @@ export async function handleSave(
       return { ok: true, ...(result.file.path !== undefined ? { path: result.file.path } : {}) }
     }
     if (!splitSave) {
-      // A save of cells and layout that renumbers nothing left the grid as the file
-      // has it. Reinstalling it would drop whatever is typed meanwhile and move the
-      // cursor back.
+      // A save the grid already matches: reinstalling it would drop whatever is
+      // typed meanwhile and move the cursor back.
       const inPlace =
-        total === edits.length + structuralOps.length &&
-        structuralOps.every((op) => !COORDINATE_SHIFTING_OPS.has(op.kind)) &&
-        // A grid that still takes rows or merges from the file would apply the saved
-        // layout again, over what was changed since.
-        (structuralOps.length === 0 ||
-          (state.flags.preloadComplete &&
-            state.file.sheets.every((sheet) => state.mergedSheets.has(sheet.id)))) &&
+        keepsOpen(state, cellsAtSave, {
+          cells: edits.length,
+          total,
+          structuralOps,
+          sheetOps,
+        }) &&
         csvContent === undefined &&
         !restoreWriteBack &&
         !state.file.unsavedNew &&
         !state.file.needsSaveAs &&
         result.file.path === state.file.path
       if (inPlace) {
+        const reshaped =
+          sheetOps.length > 0 ||
+          structuralOps.some((op) => COORDINATE_SHIFTING_OPS.has(op.kind))
         markSaved(state.editJournal, cellsAtSave)
-        // Undoing a column's default format only takes its op back out of the
-        // journal, which a saved one has left: as after a reopen, that step goes.
-        if (structuralOps.some((op) => op.kind === 'set-col-style')) {
+        // Undoing a removed sheet would bring it back without its cells, and
+        // undoing a column's default format only takes its op back out of the
+        // journal, which a saved one has left: as after a reopen, those steps go.
+        if (sheetStructureOps.length > 0) {
+          dropUndo(ctx.univerRef.current)
+        } else if (structuralOps.some((op) => op.kind === 'set-col-style')) {
           dropClosureUndo(ctx.univerRef.current)
         }
-        ctx.adoptSavedSession(result.file)
+        ctx.adoptSavedSession(result.file, reshaped ? cellsAtSave.structuralOps : undefined)
         ctx.setPendingEdits?.(journalSize(state.editJournal))
         return done()
       }
@@ -945,7 +916,6 @@ export async function handleSave(
           ? captureUndoCarry(ctx.univerRef.current, result.file.sha256)
           : null,
       )
-      ctx.stashViewRestore(viewAtSave)
       if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
         return { ok: false }
       }
@@ -999,14 +969,12 @@ export async function handleSave(
       })
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
       if (second.canceled) {
-        ctx.stashViewRestore(viewAtSave)
         if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
           return { ok: false }
         }
         ctx.setMessage(t('appSaveSecondCanceled'))
         return { ok: false }
       }
-      ctx.stashViewRestore(viewAtSave)
       if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, second.file))) {
         return { ok: false }
       }
@@ -1017,7 +985,6 @@ export async function handleSave(
       return { ok: true, ...(second.file.path !== undefined ? { path: second.file.path } : {}) }
     } catch (error: unknown) {
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
-      ctx.stashViewRestore(viewAtSave)
       if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
         return { ok: false }
       }
@@ -1037,25 +1004,9 @@ export async function handleSave(
     ctx.setMessage(failed)
     if (!quiet) showToast(failed, 'error')
     return { ok: false, error: message || failed }
+  } finally {
+    state.editJournal.sending.clear()
   }
-}
-
-/// Cells edited while the save IPC was in flight were not in the request;
-/// the swapped-in session must keep them pending (and show them: range
-/// installs overlay the journal) or the reopen silently drops them.
-async function reopenCarryingLateEdits(
-  ctx: SaveContext,
-  state: LazyWorkbookState,
-  cellsAtSave: JournalCellSnapshot,
-  file: WorkbookFile,
-): Promise<boolean> {
-  if ((await ctx.openLazyWorkbook(file, { reason: 'saved' })) === false) return false
-  const next = ctx.lazyWorkbookRef.current
-  if (!next || next === state) return true
-  if (carryLateJournalCells(state.editJournal, cellsAtSave, next.editJournal) > 0) {
-    ctx.setPendingEdits?.(journalSize(next.editJournal))
-  }
-  return true
 }
 
 /// Errors thrown by main-process handlers arrive wrapped as

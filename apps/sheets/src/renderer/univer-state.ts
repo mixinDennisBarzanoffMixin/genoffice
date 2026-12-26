@@ -143,7 +143,9 @@ export interface LazyWorkbookState {
   readonly editJournal: EditJournal
   /// preloadRunning: preloadEntireWorkbook is filling the model — viewport
   /// loads must not evict installed rows or shrink loadedRanges meanwhile.
-  readonly flags: { preloadComplete: boolean; preloadRunning: boolean }
+  /// `reopened`: this install replaces the same workbook after a save, so
+  /// its cells have been on screen before they stream in again.
+  readonly flags: { preloadComplete: boolean; preloadRunning: boolean; reopened?: boolean }
   /// Closure mode: on streamed workbooks whose formula dependency closure is
   /// small, the closure cells are installed once and pinned (re-applied after
   /// viewport eviction) so the engine recalculates them live.
