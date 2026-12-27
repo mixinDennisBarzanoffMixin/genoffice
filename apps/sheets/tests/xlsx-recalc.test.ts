@@ -5,30 +5,11 @@ import { fileURLToPath } from 'node:url'
 
 import { afterAll, describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
-import { z } from 'zod'
 import { recalculated } from '../src/main/save-formulas'
 
 import { XlsxSidecarClient } from '../src/main/xlsx-sidecar-client'
 
-const recalcResultSchema = z
-  .object({
-    cells: z.array(
-      z
-        .object({
-          sheet: z.string(),
-          row: z.number().int().nonnegative(),
-          column: z.number().int().nonnegative(),
-          formatted: z.string(),
-          number: z.number().optional(),
-          boolean: z.boolean().optional(),
-          isError: z.boolean(),
-          isFormula: z.boolean(),
-        })
-        .strict(),
-    ),
-    cached: z.boolean(),
-  })
-  .strict()
+const recalcResultSchema = recalculated
 
 // IronCalc's importer is strict: single-line XML (whitespace text nodes crash
 // it) and a styles.xml complete with cellStyleXfs/cellStyles. This mirrors
@@ -220,6 +201,8 @@ describe('sidecar IronCalc recalculation channel', () => {
         number: 120,
         isError: false,
         isFormula: true,
+        value: { kind: 'number', value: 120 },
+        reason: null,
       })
       expect(result.cached).toBe(false)
     } finally {

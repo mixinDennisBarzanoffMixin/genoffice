@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ICommandService, IUndoRedoService } from '@univerjs/core'
+import { ICommandService, IContextService, IUndoRedoService } from '@univerjs/core'
 
 import { createEditJournal, journalSize } from '../src/renderer/edit-journal'
 import { handleRibbonCommand, type RibbonCommandContext } from '../src/renderer/ribbon-actions'
@@ -31,6 +31,10 @@ function makeHarness(selection: {
       commands.push({ id: 'facade.setBackground', params: color })
       undoStack.push({ unitID: 'wb', undoMutations: [], redoMutations: [] })
     },
+    setFontWeight: (weight: string | null) => {
+      commands.push({ id: 'facade.setFontWeight', params: weight })
+      undoStack.push({ unitID: 'wb', undoMutations: [], redoMutations: [] })
+    },
   }
   const worksheet = { getSheetId: () => 'sheet-1', getMaxRows: () => 1000 }
   const workbook = {
@@ -52,6 +56,8 @@ function makeHarness(selection: {
   }
   const services = new Map<unknown, unknown>([
     [ICommandService, { registerCommand: () => ({ dispose() {} }) }],
+    // no cell editor is open
+    [IContextService, { getContextValue: () => false }],
     [
       IUndoRedoService,
       {

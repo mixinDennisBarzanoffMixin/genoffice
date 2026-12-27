@@ -2869,7 +2869,8 @@ function patchFormulaCachedValue(
   // Formula results carry t="str" for text, t="e" for an engine-typed error,
   // no t (numeric default) otherwise; booleans use t="b" with 1/0. A null
   // result drops the cached value entirely.
-  const numeric = typeof value === 'number' && Number.isFinite(value)
+  if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('Non-finite formula cache')
+  const numeric = typeof value === 'number'
   // Collapse the leftover whitespace too: group1's space before r= survives
   // the strip, and re-splicing it per rewrite grew one blank per rewrite.
   const stripped = attrs
@@ -3400,7 +3401,7 @@ function serializeStyledCell(
   if (typeof cell.value === 'boolean') {
     return `<c r="${address}"${style} t="b"><v>${cell.value ? 1 : 0}</v></c>`
   }
-  // CT_Cell/v is xsd:double; degrade like patchFormulaCachedValue does.
+  // CT_Cell/v is xsd:double, so a non-finite number is kept as text.
   if (!Number.isFinite(cell.value)) {
     return `<c r="${address}"${style} t="inlineStr"><is><t xml:space="preserve">${escapeCellText(String(cell.value))}</t></is></c>`
   }

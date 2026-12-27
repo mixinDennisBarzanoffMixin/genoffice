@@ -159,7 +159,7 @@ export interface LazyWorkbookState {
     /** A save left this install in place: the formula text kept from the file
      *  may no longer be what the file says. */
     staleFormulas?: boolean
-    seen?: 'all' | ReadonlyMap<string, IRange>
+    seen?: 'all' | ReadonlyMap<string, IRange> | undefined
   }
   /// Closure mode: on streamed workbooks whose formula dependency closure is
   /// small, the closure cells are installed once and pinned (re-applied after

@@ -7,6 +7,7 @@ import JSZip from 'jszip'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { applyCellEditsToXlsx } from '@genoffice/xlsx-gateway/gateway/xlsx-gateway'
 import { handleSave, type SaveContext } from '../src/renderer/save-actions'
+import { t } from '../src/renderer/i18n/locale'
 import { createEditJournal, recordSetRangeValues } from '../src/renderer/edit-journal'
 import { buildEditFixture } from './fixture-builder'
 
@@ -266,6 +267,6 @@ describe('partial cache save outcome', () => {
     })
     const result = await handleSave(ctx, 'save', true)
     expect(result.ok).toBe(true)
-    expect(messages.some(message => message.includes('not refreshed for other readers'))).toBe(true)
+    expect(messages).toContain(t('appSavedStale'))
   })
 })
