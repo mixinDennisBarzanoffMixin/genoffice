@@ -2500,6 +2500,7 @@ export const workbookSaveRequestSchema = z
                 name: z.string().min(1).max(255),
                 formula: z.string().min(1).max(8_192),
                 sheetIndex: z.number().int().nonnegative().optional(),
+                query: z.literal(true).optional(),
               })
               .strict(),
           )

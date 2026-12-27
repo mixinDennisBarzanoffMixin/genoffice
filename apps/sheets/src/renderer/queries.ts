@@ -18,7 +18,7 @@ import { growGridTo } from './grid-growth'
 import { fileTableId } from './file-tables'
 import { ensureRowsLoaded, resizeTable, type TableDesignContext } from './table-design-actions'
 import { effectiveSheetProtection } from './sheet-protection'
-import { installQueryNames, univerDefinedNames } from './univer-sync'
+import { installQueryNames, queryAnchors, queryDestination, univerDefinedNames } from './univer-sync'
 import type { LazyWorkbookState, UniverRuntime, UniverWorksheet } from './univer-state'
 
 export type Query = WorkbookQueriesResult[number]
@@ -166,16 +166,6 @@ function reference(formula: string): { sheet: string; range: string } {
   }
 }
 
-/// Queries on several sheets may share a name; each is scoped to its sheet.
-function definedName(tables: TableDesignContext, sheet: string, sheetId: string, name: string) {
-  return univerDefinedNames(tables.univerRef.current).find((defined) => {
-    const scope = defined.getLocalSheetId()
-    if (defined.getName() !== name) return false
-    if (scope !== undefined && scope !== 'AllDefaultWorkbook') return scope === sheetId
-    return reference(defined.getFormulaOrRefString()).sheet === sheet
-  })
-}
-
 /**
  * Where a query's rows are now, as the sheet holds them: its table, or else its
  * defined name. Rows inserted, deleted, undone and redone move both, so nothing
@@ -188,7 +178,7 @@ export function presentRange(tables: TableDesignContext, place: QueryPlace): Ref
   const sheetId = worksheet.getSheetId()
   if (place.table === undefined) {
     if (place.defined === undefined) return null
-    const name = definedName(tables, place.sheet, sheetId, place.defined)
+    const name = queryDestination(tables.univerRef.current, { id: sheetId, name: place.sheet }, place.defined)
     return name ? a1RangeToTarget(reference(name.getFormulaOrRefString()).range, place.sheet) : null
   }
   const sheet = state.file.sheets.find((candidate) => candidate.id === sheetId)
@@ -214,8 +204,10 @@ function splits(
   const sheetId = worksheet.getSheetId()
   const areas = [
     ...sheetTables(worksheet).map((table) => table.range),
-    ...univerDefinedNames(tables.univerRef.current).flatMap((defined) => {
-      if (!/^ExternalData_/i.test(defined.getName())) return []
+    ...[
+      ...univerDefinedNames(tables.univerRef.current).filter((defined) => /^ExternalData_/i.test(defined.getName())),
+      ...queryAnchors(tables.univerRef.current).map((anchor) => anchor.defined),
+    ].flatMap((defined) => {
       const found = reference(defined.getFormulaOrRefString())
       const scope = defined.getLocalSheetId()
       if (scope === undefined || scope === 'AllDefaultWorkbook' ? found.sheet !== sheet : scope !== sheetId) return []
@@ -250,7 +242,7 @@ function moveName(
   sheetId: string,
   to: RefreshTarget,
 ): void {
-  const name = definedName(tables, place.sheet, sheetId, place.defined)
+  const name = queryDestination(tables.univerRef.current, { id: sheetId, name: place.sheet }, place.defined)
   if (!name) return
   const absolute = a1(to)
     .split(':')
@@ -261,12 +253,17 @@ function moveName(
 
 const names = new WeakMap<LazyWorkbookState, Promise<void>>()
 
-/** Has Univer hold the names this opening of the workbook's queries load to, read once. */
-export function queryNames(runtime: UniverRuntime, state: LazyWorkbookState): Promise<void> {
+/** Has Univer hold where this opening of the workbook's queries load, read once. */
+export function queryNames(runtime: UniverRuntime, ref: { readonly current: LazyWorkbookState | null }): Promise<void> {
+  const state = ref.current
+  if (!state) return Promise.resolve()
   const known = names.get(state)
   if (known) return known
   const next = window.desktopApi.readWorkbookQueries({ sessionId: state.file.sessionId }).then(
-    (queries) => installQueryNames(runtime, state, queries),
+    (queries) => {
+      // The workbook may have been closed or reopened while its queries were read.
+      if (ref.current === state) installQueryNames(runtime, state, queries)
+    },
     (err: unknown) => {
       names.delete(state)
       throw err
@@ -307,8 +304,7 @@ async function land(
 ): Promise<QueryState> {
   const runtime = ctx.tables.univerRef.current
   // The workbook as it is now: a save during the fetch reopened it under a new session.
-  const reopened = ctx.tables.lazyWorkbookRef.current
-  if (connection.table === undefined && runtime && reopened) await queryNames(runtime, reopened)
+  if (connection.table === undefined && runtime) await queryNames(runtime, ctx.tables.lazyWorkbookRef)
   const workbook = runtime?.univerAPI.getActiveWorkbook()
   const worksheet = workbook?.getSheetByName(connection.sheetName)
   const place = { ...connection, sheet: connection.sheetName, totalsRows: Math.max(0, connection.totalsRows) }

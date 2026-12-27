@@ -12,6 +12,9 @@ export interface DefinedNameEntry {
   readonly formula: string
   /// localSheetId (position in workbook sheet order) for sheet-scoped names.
   readonly sheetIndex?: number | undefined
+  /// A query table's destination: only the reference of the name the file
+  /// already has is rewritten, whatever else that name is.
+  readonly query?: true | undefined
 }
 
 export interface DefinedNamesState {
@@ -37,7 +40,8 @@ export function applyDefinedNamesState(workbookXml: string, state: DefinedNamesS
     preservedKeys.add(`${unescapeXml(name)}\u0000${scope === undefined ? -1 : Number(scope)}`)
   }
   const seen = new Set<string>()
-  for (const entry of state.names) {
+  const modeled = state.names.filter((entry) => !entry.query)
+  for (const entry of modeled) {
     validateName(entry.name)
     const key = `${entry.name}\u0000${entry.sheetIndex ?? -1}`
     if (preservedKeys.has(key)) {
@@ -52,31 +56,48 @@ export function applyDefinedNamesState(workbookXml: string, state: DefinedNamesS
     seen.add(key)
   }
 
+  const rewritten = new Set<string>()
+  const moved = workbookXml.replace(
+    /(<definedName\b[^>]*>)([\s\S]*?)<\/definedName>/g,
+    (element, open: string, text: string) => {
+      const name = unescapeXml(/\bname="([^"]*)"/.exec(open)?.[1] ?? '')
+      const scope = /\blocalSheetId="(\d+)"/.exec(open)?.[1]
+      const query = state.names.find(
+        (entry) =>
+          entry.query &&
+          entry.name === name &&
+          (scope === undefined
+            ? entry.formula.split('!')[0] === unescapeXml(text).split('!')[0]
+            : entry.sheetIndex === Number(scope)),
+      )
+      if (!query) return element
+      const next = `${open}${escapeXmlText(query.formula)}</definedName>`
+      rewritten.add(next)
+      return next
+    },
+  )
+
   // Drop every modeled entry from the existing section, keeping built-ins,
-  // hidden names the editor does not model, and preserve-listed ones in place.
-  // A hidden name it does model (a query table's) is rewritten and stays hidden.
-  const hidden = new Set<string>()
-  const xml = workbookXml.replace(
+  // hidden names, and preserve-listed ones in place.
+  const xml = moved.replace(
     /<definedName\b[^>]*>[\s\S]*?<\/definedName>|<definedName\b[^>]*\/>/g,
     (element) => {
       const name = /\bname="([^"]*)"/.exec(element)?.[1] ?? ''
       const unescaped = unescapeXml(name)
-      if (unescaped.startsWith('_xlnm') || preserved.has(unescaped)) return element
-      if (!/\bhidden="(?:1|true)"/.test(element)) return ''
-      const scope = /\blocalSheetId="(\d+)"/.exec(element)?.[1]
-      const key = `${unescaped}\u0000${scope === undefined ? -1 : Number(scope)}`
-      if (!seen.has(key)) return element
-      hidden.add(key)
-      return ''
+      const keep =
+        unescaped.startsWith('_xlnm') ||
+        /\bhidden="(?:1|true)"/.test(element) ||
+        preserved.has(unescaped) ||
+        rewritten.has(element)
+      return keep ? element : ''
     },
   )
 
-  const additions = state.names
+  const additions = modeled
     .map(
       (entry) =>
         `<definedName name="${escapeXmlAttribute(entry.name)}"` +
         (entry.sheetIndex === undefined ? '' : ` localSheetId="${entry.sheetIndex}"`) +
-        (hidden.has(`${entry.name}\u0000${entry.sheetIndex ?? -1}`) ? ' hidden="1"' : '') +
         `>${escapeXmlText(withFutureFunctionMarkers(entry.formula.replace(/^=/, '')))}</definedName>`,
     )
     .join('')

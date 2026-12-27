@@ -26,7 +26,6 @@ import {
   VerticalAlign,
   WrapStrategy,
   type CustomData,
-  generateRandomId,
 } from '@univerjs/core'
 import { SetDefinedNameMutation } from '@univerjs/engine-formula'
 import { IFindReplaceService } from '@univerjs/preset-sheets-find-replace'
@@ -1177,25 +1176,23 @@ export function applyDefinedNames(
         if (defined.sheetIndex !== undefined && localSheetId === undefined) {
           throw new Error('Scope index out of range.')
         }
-        // Excel scopes names such as ExternalData_1 to a sheet each; Univer's builder refuses a name twice.
-        if (localSheetId !== undefined && univerDefinedNames(runtime).some((other) => other.getName() === defined.name)) {
-          registerDefinedName(runtime, { name: defined.name, formula: defined.formula, localSheetId, hidden: false })
-          continue
-        }
         const wb = workbook as unknown as {
           newDefinedNameBuilder(): {
             load(param: Record<string, unknown>): { build(): unknown }
           }
           insertDefinedNameBuilder(param: unknown): void
         }
+        // Univer's workbook-scope sentinel; sheet scope carries the sheet id.
+        const scope = localSheetId ?? 'AllDefaultWorkbook'
         wb.insertDefinedNameBuilder(
           wb
             .newDefinedNameBuilder()
             .load({
+              // The same on every open: an undo carried across a save addresses the name by it.
+              id: `vn|${scope}|${defined.name}`,
               name: defined.name,
               formulaOrRefString: defined.formula,
-              // Univer's workbook-scope sentinel; sheet scope carries the sheet id.
-              localSheetId: localSheetId ?? 'AllDefaultWorkbook',
+              localSheetId: scope,
             })
             .build(),
         )
@@ -1209,46 +1206,54 @@ export function applyDefinedNames(
   }
 }
 
-/// Puts a sheet-scoped name in Univer's table under an id of its own.
-function registerDefinedName(
-  runtime: UniverRuntime,
-  name: { readonly name: string; readonly formula: string; readonly localSheetId: string; readonly hidden: boolean },
-): void {
-  const workbook = runtime.univerAPI.getActiveWorkbook()
-  if (!workbook) return
-  runtime.univer.__getInjector().get(ICommandService).syncExecuteCommand(SetDefinedNameMutation.id, {
-    unitId: workbook.getId(),
-    id: generateRandomId(),
-    name: name.name,
-    formulaOrRefString: name.formula,
-    localSheetId: name.localSheetId,
-    hidden: name.hidden,
+/// Marks the names the editor gives query destinations: Univer keys names by name
+/// alone, so a name of the file's own could shadow another in formulas.
+const QUERY_NAME = '_vq|'
+
+/** The names that stand in for query destinations Univer does not hold under their own name. */
+export function queryAnchors(runtime: UniverRuntime | null) {
+  return allDefinedNames(runtime).flatMap((defined) => {
+    const [mark, sheetId, name] = defined.getName().split('|')
+    return `${mark}|` === QUERY_NAME && sheetId && name ? [{ sheetId, name, defined }] : []
   })
+}
+
+/** The name a query loads to on a sheet: the workbook's own where Univer holds it, else the editor's. */
+export function queryDestination(
+  runtime: UniverRuntime | null,
+  sheet: { readonly id: string; readonly name: string },
+  name: string,
+): UniverDefinedName | undefined {
+  const own = univerDefinedNames(runtime).find((defined) => {
+    const scope = defined.getLocalSheetId()
+    if (defined.getName() !== name) return false
+    if (scope !== undefined && scope !== 'AllDefaultWorkbook') return scope === sheet.id
+    const to = defined.getFormulaOrRefString().replace(/^=/, '').split('!')[0]
+    return to?.replace(/^'|'$/g, '').replaceAll("''", "'") === sheet.name
+  })
+  return own ? own : queryAnchors(runtime).find((anchor) => anchor.sheetId === sheet.id && anchor.name === name)?.defined
 }
 
 /**
  * The name a query table without a table loads to is what says where its rows
- * are, and Excel hides most of them, so they are not among the workbook's
- * modeled names. Univer has to hold them to move them with rows and undo.
+ * are. Excel hides most of them and gives several sheets the same one, so Univer
+ * often holds none; each of those gets a name of the editor's own, which moves
+ * with rows and undo like any other.
  */
 export function installQueryNames(
   runtime: UniverRuntime,
   state: LazyWorkbookState,
   queries: readonly { readonly destination?: { readonly sheet: string; readonly range: string; readonly defined?: string | undefined } | undefined }[],
 ): void {
-  // The workbook may have been closed or reopened while its queries were read.
-  if (!runtime.univerAPI.getActiveWorkbook()) return
+  const workbook = runtime.univerAPI.getActiveWorkbook()
+  if (!workbook) return
   journalSuppression.active = true
   try {
     for (const query of queries) {
       const destination = query.destination
       if (destination?.defined === undefined) continue
       const sheet = state.file.sheets.find((candidate) => candidate.name === destination.sheet)
-      if (!sheet) continue
-      const known = univerDefinedNames(runtime).some(
-        (other) => other.getName() === destination.defined && other.getLocalSheetId() === sheet.id,
-      )
-      if (known) continue
+      if (!sheet || queryDestination(runtime, sheet, destination.defined)) continue
       // Rows and columns may have moved since the file was read.
       const ops = state.editJournal.structuralOps.get(sheet.id) ?? []
       const cells = destination.range.split(':').map((cell) => {
@@ -1258,9 +1263,13 @@ export function installQueryNames(
         return row === null || column === null ? null : formatAddress(row, column).replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2')
       })
       if (cells.includes(null)) continue
-      registerDefinedName(runtime, {
-        name: destination.defined,
-        formula: `'${destination.sheet.replaceAll("'", "''")}'!${cells.join(':')}`,
+      const name = `${QUERY_NAME}${sheet.id}|${destination.defined}`
+      // Not the builder: it validates the name as a user's.
+      runtime.univer.__getInjector().get(ICommandService).syncExecuteCommand(SetDefinedNameMutation.id, {
+        unitId: workbook.getId(),
+        id: name,
+        name,
+        formulaOrRefString: `'${destination.sheet.replaceAll("'", "''")}'!${cells.join(':')}`,
         localSheetId: sheet.id,
         hidden: true,
       })
@@ -7302,6 +7311,10 @@ interface UniverDefinedName {
 }
 
 export function univerDefinedNames(runtime: UniverRuntime | null): UniverDefinedName[] {
+  return allDefinedNames(runtime).filter((defined) => !defined.getName().startsWith(QUERY_NAME))
+}
+
+function allDefinedNames(runtime: UniverRuntime | null): UniverDefinedName[] {
   const workbook = runtime?.univerAPI.getActiveWorkbook()
   if (!workbook) return []
   return (
@@ -7317,11 +7330,11 @@ export function collectDefinedNamesState(
   runtime: UniverRuntime | null,
   state: LazyWorkbookState,
 ): {
-  names: { name: string; formula: string; sheetIndex?: number }[]
+  names: { name: string; formula: string; sheetIndex?: number; query?: true }[]
   preserveNames: string[]
 } | null {
   if (!state.editJournal.definedNames.dirty) return null
-  const names: { name: string; formula: string; sheetIndex?: number }[] = []
+  const names: { name: string; formula: string; sheetIndex?: number; query?: true }[] = []
   for (const defined of univerDefinedNames(runtime)) {
     const localSheetId = defined.getLocalSheetId()
     // Univer reports workbook scope as the literal string 'AllDefaultWorkbook'.
@@ -7340,6 +7353,13 @@ export function collectDefinedNamesState(
       formula: defined.getFormulaOrRefString().replace(/^=/, ''),
       ...(scoped ? { sheetIndex } : {}),
     })
+  }
+  for (const anchor of queryAnchors(runtime)) {
+    const sheetIndex = state.file.sheets.findIndex((sheet) => sheet.id === anchor.sheetId)
+    // A deleted sheet takes its names with it.
+    if (sheetIndex === -1) continue
+    const formula = anchor.defined.getFormulaOrRefString().replace(/^=/, '')
+    names.push({ name: anchor.name, formula, sheetIndex, query: true })
   }
   return { names, preserveNames: [...state.uninstalledDefinedNames] }
 }

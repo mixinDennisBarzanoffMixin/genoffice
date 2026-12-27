@@ -3691,7 +3691,8 @@ function isDefinedNamesState(input: unknown): boolean {
       typeof entry.formula === 'string' &&
       entry.formula.length >= 1 &&
       entry.formula.length <= 8_192 &&
-      (entry.sheetIndex === undefined || isNonnegativeInteger(entry.sheetIndex)),
+      (entry.sheetIndex === undefined || isNonnegativeInteger(entry.sheetIndex)) &&
+      (entry.query === undefined || entry.query === true),
   )
 }
 

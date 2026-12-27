@@ -5722,7 +5722,7 @@ export function App({
     applyDefinedNames(univerRef.current, selected, state)
     // A viewer's listing comes without what refreshing needs, and a viewer refreshes nothing.
     if (!selected.readOnly && univerRef.current) {
-      void queryNames(univerRef.current, state).catch((err: unknown) =>
+      void queryNames(univerRef.current, lazyWorkbookRef).catch((err: unknown) =>
         console.error('queries: the names they load to could not be read', err),
       )
     }
