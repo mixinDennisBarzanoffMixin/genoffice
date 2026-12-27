@@ -105,6 +105,8 @@ import {
   InterceptorEffectEnum,
   isRealNum,
   IUndoRedoService,
+  LifecycleService,
+  LifecycleStages,
   IUniverInstanceService,
   LocaleType,
   mergeLocales,
@@ -6079,10 +6081,18 @@ export function App({
     setOpeningWorkbook(true)
     // each open starts fresh: a cancel belongs to the open it happened in
     importCancelledRef.current = false
-    const finishOpening = (): void => {
+    const showEditor = (): void => {
       workbookOpeningRef.current = false
       setOpeningWorkbook(false)
       focusSheetGrid()
+    }
+    // Univer builds what takes the grid's keys when it reaches Rendered, which a small workbook
+    // beats. Opened before that, a Name Box jump leaves the cell editor on no cell, so the first key
+    // is dropped, and Univer then takes the keyboard from wherever it is, the Name Box included.
+    const finishOpening = (): void => {
+      const lifecycle = univerRef.current?.univer.__getInjector().get(LifecycleService)
+      if (lifecycle) void lifecycle.onStage(LifecycleStages.Rendered).then(showEditor)
+      else showEditor()
     }
     try {
       if (!window.desktopApi) {
