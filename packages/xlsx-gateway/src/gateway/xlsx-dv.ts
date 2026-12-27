@@ -8,6 +8,7 @@
 /// Excel itself writes for those rules.
 
 import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
+import { withFutureFunctionMarkers } from './future-functions'
 
 export class DvEditError extends Error {}
 
@@ -481,10 +482,12 @@ function formulaText(type: string | undefined, raw: unknown): string | undefined
   const text = String(raw)
   if (text === '') return undefined
   if (type === 'list') {
-    return text.startsWith('=') ? text.slice(1) : `"${text.replaceAll('"', '""')}"`
+    return text.startsWith('=')
+      ? withFutureFunctionMarkers(text.slice(1))
+      : `"${text.replaceAll('"', '""')}"`
   }
   if (type === 'custom') {
-    return text.startsWith('=') ? text.slice(1) : text
+    return withFutureFunctionMarkers(text.startsWith('=') ? text.slice(1) : text)
   }
   if (type === 'date') {
     const serial = dateToSerial(text)
@@ -494,7 +497,7 @@ function formulaText(type: string | undefined, raw: unknown): string | undefined
     const fraction = timeToFraction(text)
     if (fraction !== undefined) return String(fraction)
   }
-  return text.startsWith('=') ? text.slice(1) : text
+  return withFutureFunctionMarkers(text.startsWith('=') ? text.slice(1) : text)
 }
 
 /// 'YYYY-MM-DD[ HH:mm[:ss]]' (or slashes) → Excel serial (days since

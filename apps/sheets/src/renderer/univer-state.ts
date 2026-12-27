@@ -16,7 +16,7 @@ import type {
 } from '../shared/desktop-api'
 import type { createUniver } from './create-univer'
 import type { EditJournal } from './edit-journal'
-import type { SharedFormulaLookup } from './shared-formula-index'
+import type { SharedFormulaLookup } from '../shared/shared-formula-index'
 import type { SheetOutlineState } from './outline-model'
 import { netAxisDelta } from './view-transform'
 

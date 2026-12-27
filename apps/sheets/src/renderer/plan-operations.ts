@@ -55,7 +55,7 @@ import {
   normalizeLinkTarget,
   protectSheetGuard,
 } from './univer-sync'
-import { SharedFormulaLookup, indexedFormulas, sharedFormulaText } from './shared-formula-index'
+import { SharedFormulaLookup, indexedFormulas, sharedFormulaText } from '../shared/shared-formula-index'
 import { CLOSURE_MAX_CELLS, type LazyWorkbookState, type UniverRuntime } from './univer-state'
 import { convertibleType } from './WorkbookVisuals'
 
