@@ -762,6 +762,7 @@ async function save(
         ...(heldPivots.length > 0 ? state.editJournal.pivotAdds : []),
         ...(heldTables.length > 0 ? state.editJournal.tableAdds : []),
         ...heldTableEdits,
+        ...(heldQueries.length > 0 ? state.editJournal.projectQueries.values() : []),
       ])
       const additions = new Set([...cellsAtSave.additions].filter((item) => !held.has(item)))
       takeLate(
