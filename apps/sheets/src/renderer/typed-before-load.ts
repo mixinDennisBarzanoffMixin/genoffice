@@ -7,7 +7,11 @@
 import { Direction, DOCS_NORMAL_EDITOR_UNIT_ID_KEY } from '@univerjs/core'
 import { IEditorService } from '@univerjs/docs-ui'
 import { DeviceInputEventType } from '@univerjs/engine-render'
-import { MoveSelectionEnterAndTabCommand, SetCellEditVisibleOperation } from '@univerjs/sheets-ui'
+import {
+  MoveSelectionCommand,
+  MoveSelectionEnterAndTabCommand,
+  SetCellEditVisibleOperation,
+} from '@univerjs/sheets-ui'
 import { KeyCode } from '@univerjs/ui'
 import { isCellEditing, type LazyWorkbookState, type UniverRuntime } from './univer-state'
 import { netAxisDelta, screenToFile } from './view-transform'
@@ -212,20 +216,15 @@ async function waitFor(typing: Typing, at: CellToType, keys: readonly HeldKey[])
 }
 
 /**
- * Moves on from a cell as the key would have. Tab and Enter go through the
- * editor's own command, so that Enter after a run of Tabs returns to the column
- * the run started in, also when only some of the keys were held.
+ * Moves on from the selected cell as the key would have, with the editor's own
+ * commands: they step over merged cells, and Enter after a run of Tabs returns
+ * to the column the run started in, also when only some keys were held.
  */
 async function leave(
   runtime: UniverRuntime,
   at: CellToType,
   move: NonNullable<TypedCell['move']>,
 ): Promise<CellToType> {
-  if (move.key !== 'Tab' && move.key !== 'Enter') {
-    const row = Math.max(0, at.row + move.rows)
-    const column = Math.max(0, at.column + move.columns)
-    return { ...at, row, column }
-  }
   const direction =
     move.rows > 0
       ? Direction.DOWN
@@ -234,12 +233,30 @@ async function leave(
         : move.columns > 0
           ? Direction.RIGHT
           : Direction.LEFT
-  await runtime.univerAPI.executeCommand(MoveSelectionEnterAndTabCommand.id, {
-    direction,
-    keycode: move.key === 'Tab' ? KeyCode.TAB : KeyCode.ENTER,
-  })
+  if (move.key === 'Tab' || move.key === 'Enter') {
+    await runtime.univerAPI.executeCommand(MoveSelectionEnterAndTabCommand.id, {
+      direction,
+      keycode: move.key === 'Tab' ? KeyCode.TAB : KeyCode.ENTER,
+    })
+  } else {
+    await runtime.univerAPI.executeCommand(MoveSelectionCommand.id, { direction })
+  }
   const range = runtime.univerAPI.getActiveWorkbook()?.getActiveRange()
   return range ? { ...at, row: range.getRow(), column: range.getColumn() } : at
+}
+
+/**
+ * Closes the editor on what it holds without moving. Closing it as Enter does
+ * would move by itself and forget the column a run of Tabs started in.
+ */
+async function commit(runtime: UniverRuntime, unitId: string): Promise<void> {
+  await runtime.univerAPI.executeCommand(SetCellEditVisibleOperation.id, {
+    visible: false,
+    eventType: DeviceInputEventType.Keyboard,
+    keycode: KeyCode.UNKNOWN,
+    unitId,
+  })
+  await pause(0)
 }
 
 /** Types the held keys into their cells, loading each one first. */
@@ -271,9 +288,21 @@ async function enter(
     if (!workbook || !sheet) return false
     const shown = workbook.getActiveSheet()
     const elsewhere = clicked() ? workbook.getActiveRange() : null
+    // A merged cell is selected whole, as a click selects it: a move from one
+    // cell of it alone would stay inside the merge.
     const select = (target: CellToType): void => {
+      const merge = sheet.getSheet().getMergedCell(target.row, target.column)
       workbook.setActiveSheet(sheet)
-      workbook.setActiveRange(sheet.getRange(target.row, target.column))
+      workbook.setActiveRange(
+        merge
+          ? sheet.getRange(
+              merge.startRow,
+              merge.startColumn,
+              merge.endRow - merge.startRow + 1,
+              merge.endColumn - merge.startColumn + 1,
+            )
+          : sheet.getRange(target.row, target.column),
+      )
     }
     const selected = workbook.getActiveRange()
     if (
@@ -301,9 +330,8 @@ async function enter(
         ?.replaceText(text, true)
     }
     if (move || elsewhere) {
-      if (isCellEditing(runtime)) await workbook.endEditingAsync(true)
+      if (isCellEditing(runtime)) await commit(runtime, workbook.getId())
       if (move) {
-        // Committing moves the selection by itself: the key moves on from the cell.
         select(at)
         at = await leave(typing.runtime, at, move)
       }
