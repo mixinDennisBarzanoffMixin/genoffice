@@ -15,6 +15,7 @@ import {
   PlugConnected16Regular,
   TableLightning16Regular,
 } from '@fluentui/react-icons'
+import { dataRows } from '@genoffice/xlsx-gateway/gateway/xlsx-connections'
 
 import type { WorkbookConnection, WorkbookQueriesResult } from '../shared/desktop-api'
 import { useI18n } from './i18n/locale'
@@ -60,11 +61,6 @@ const FAILURE_KEY = {
 } as const satisfies Record<QueryFailure, string>
 
 /// Data rows of an A1 range such as `A1:D21`, without its header and totals rows.
-function dataRows(range: string, header: number, totals: number): number {
-  const [first, last] = [...range.matchAll(/\d+/g)].map((match) => Number(match[0]))
-  return first === undefined || last === undefined ? 0 : Math.max(0, last - first + 1 - header - totals)
-}
-
 /// Rows a preview reads from the grid.
 const PREVIEW_ROWS = 6
 const PREVIEW_COLUMNS = 4
@@ -97,9 +93,9 @@ export function QueriesPane({
   /// Changes when the listing must be read again (a new workbook, a save).
   readonly reload: unknown
   readonly onRefresh: (id: string, connection: WorkbookConnection) => Promise<void>
-  /// Returns an error message, or null on success (Go To's resolver).
   /// The A1 range a query's rows fill now; null when the sheet no longer holds them.
   readonly onLocate: (place: QueryPlace) => string | null
+  /// Returns an error message, or null on success (Go To's resolver).
   readonly onGo: (ref: string) => string | null
   /// The first cells of a range, as the grid shows them.
   readonly onRead: (sheet: string, range: string, rows: number, columns: number) => string[][]

@@ -16,7 +16,6 @@ import type { WorkbookConnection, WorkbookQueriesResult } from '../shared/deskto
 import { MAX_SHEET_ROWS } from './formula-cost'
 import { growGridTo } from './grid-growth'
 import { fileTableId } from './file-tables'
-import { beginUndoBatch } from './op-executor'
 import { ensureRowsLoaded, resizeTable, type TableDesignContext } from './table-design-actions'
 import { effectiveSheetProtection } from './sheet-protection'
 import { univerDefinedNames } from './univer-sync'
@@ -312,6 +311,7 @@ async function land(
   if (!protection || protection.protected) return { phase: 'failed', reason: 'locked' }
   const history = runtime.univer.__getInjector().get(IUndoRedoService) as unknown as {
     _pitchUndoElement(unit: string): { undoMutations: unknown[]; redoMutations: unknown[] } | null
+    __tempBatchingUndoRedo(unit: string): { dispose(): void }
   }
   const unit = workbook.getId()
   const filter = () => worksheet.getFilter()?.getRange().getRange()
@@ -402,7 +402,9 @@ async function land(
     if (extra !== 0 && place.defined !== undefined) moveName(ctx.tables, { ...place, defined: place.defined }, sheetId, grown)
     return { phase: 'done', at: Date.now(), rows: result.rows.length, dropped: plan.droppedColumns }
   }
-  const batch = beginUndoBatch(runtime)
+  // Not beginUndoBatch: its budget for AI changes drops a large step and leaves older entries to run at
+  // addresses the inserted rows have moved.
+  const batch = history.__tempBatchingUndoRedo(unit)
   return write().finally(() => {
     const step = history._pitchUndoElement(unit)
     if (step && step !== previous) {
@@ -420,6 +422,6 @@ async function land(
         step.redoMutations.push(set(now))
       }
     }
-    batch.settle()
+    batch.dispose()
   })
 }

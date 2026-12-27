@@ -131,7 +131,7 @@ export function parseConnections(connectionsXml: string): ParsedConnection[] {
 }
 
 /// Data rows of an A1 range such as `A1:D21`, without its header and totals rows.
-function dataRows(ref: string, headerRows: number, totalsRows: number): number {
+export function dataRows(ref: string, headerRows: number, totalsRows: number): number {
   const rows = [...ref.matchAll(/\d+/g)].map((m) => Number(m[0]))
   const first = rows[0] ?? 0
   const height = Math.abs((rows[1] ?? first) - first) + 1
