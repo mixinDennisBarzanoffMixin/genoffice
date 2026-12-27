@@ -25,13 +25,11 @@ export interface SentSnapshot extends JournalCellSnapshot {
   readonly drawings: boolean
 }
 
-function additions(journal: EditJournal): unknown[] {
+/** Entries new to the file: a later write can send one on its own. */
+function created(journal: EditJournal): unknown[] {
   return [
     ...journal.tableAdds,
-    ...journal.tableEdits.values(),
     ...journal.pivotAdds,
-    ...journal.chartEdits.values(),
-    ...journal.visualEdits.values(),
     // Rows moving under these replaces the object, so they go by id.
     ...journal.cellImageAdds.map((image) => image.id),
     ...journal.visualAdds.map((visual) => visual.id),
@@ -42,9 +40,22 @@ function additions(journal: EditJournal): unknown[] {
   ]
 }
 
-/** Whether something was added or changed that the write in `sent` does not have. */
+function additions(journal: EditJournal): unknown[] {
+  return [
+    ...created(journal),
+    ...journal.tableEdits.values(),
+    ...journal.chartEdits.values(),
+    ...journal.visualEdits.values(),
+  ]
+}
+
+/**
+ * Whether something was added that the write in `sent` does not have. Changes to
+ * what the file holds do not count: they name it by the table name or drawing
+ * position it had before that write.
+ */
 export function hasLateAdditions(journal: EditJournal, sent: SentSnapshot): boolean {
-  return additions(journal).some((item) => !sent.additions.has(item))
+  return created(journal).some((item) => !sent.additions.has(item))
 }
 
 export function snapshotSent(journal: EditJournal): SentSnapshot {

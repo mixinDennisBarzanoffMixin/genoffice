@@ -530,7 +530,11 @@ export function applyAiPivotAdd(
   if (sessionTarget !== null) {
     const at = state.editJournal.pivotAdds.findIndex((pivot) => pivot.name === sessionTarget)
     if (at < 0) throw new Error(t('appSlicerPivotStale'))
-    state.editJournal.pivotAdds.splice(at, 1, additionPayload)
+    // In place: a running save knows what it sent by the object itself. A new
+    // layout names every optional part it has, so the old ones go first.
+    const pivot = state.editJournal.pivotAdds[at]!
+    for (const key of Object.keys(pivot)) delete (pivot as unknown as Record<string, unknown>)[key]
+    Object.assign(pivot, additionPayload)
     return { location, pageRows }
   }
   if (fileTarget !== null && relayout) {

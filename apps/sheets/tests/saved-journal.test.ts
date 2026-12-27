@@ -8,6 +8,7 @@ import {
   recordConnectionRemoval,
   recordPivotAdd,
   recordTableAdd,
+  updateTableAdd,
   recordProjectQuery,
   recordSetRangeValues,
   recordStructuralOp,
@@ -142,4 +143,12 @@ describe('hasLateAdditions', () => {
       expect(hasLateAdditions(journal, snapshotSent(journal))).toBe(false)
     },
   )
+
+  it('does not count a sent table restyled meanwhile, which would be written twice', () => {
+    const journal = createEditJournal()
+    recordTableAdd(journal, { sheetId: 'sheet-1', name: 'Table1' } as never)
+    const sent = snapshotSent(journal)
+    updateTableAdd(journal, 'sheet-1', 'Table1', { style: 'TableStyleLight1' })
+    expect(hasLateAdditions(journal, sent)).toBe(false)
+  })
 })
