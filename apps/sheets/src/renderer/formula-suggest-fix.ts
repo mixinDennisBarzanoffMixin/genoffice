@@ -45,12 +45,11 @@ export function installFormulaSuggestFix(runtime: UniverRuntime): IDisposable {
       },
     })
     if (item.binding !== KeyCode.ESC) return shortcut
-    // Only an edit: taking an entry writes the text another way, and closing after it would move the caret back.
+    // Taking an entry edits the text too: closed here, while the list's command is still registered.
     const watch = commands.onCommandExecuted((command) => {
       if (command.id !== RichTextEditingMutation.id || text() === listed) return
       watch.dispose()
-      // After the edit has placed its caret: closing gives the editor the focus again.
-      queueMicrotask(() => commands.syncExecuteCommand(item.id, { keyCode: KeyCode.ESC }))
+      commands.syncExecuteCommand(item.id, { keyCode: KeyCode.ESC })
     })
     return {
       dispose: () => {
