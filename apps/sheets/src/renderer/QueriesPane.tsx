@@ -55,6 +55,7 @@ const FAILURE_KEY = {
   target: 'appQueriesFailTarget',
   table: 'appQueriesFailTable',
   room: 'appQueriesFailRoom',
+  beside: 'appQueriesFailBeside',
   locked: 'appQueriesFailLocked',
 } as const satisfies Record<QueryFailure, string>
 

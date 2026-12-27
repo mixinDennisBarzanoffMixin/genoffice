@@ -1278,6 +1278,7 @@ export const ja = {
   appQueriesFailTarget: 'Its sheet or range no longer exists',
   appQueriesFailTable: 'Its table could not be resized',
   appQueriesFailRoom: 'Rows could not be inserted on this sheet',
+  appQueriesFailBeside: 'It can\'t grow without splitting a table or query beside it',
   appQueriesFailLocked: 'The sheet is protected',
   appQueriesColumnsLeft: 'New columns left out: {count}',
   appErrorCheckingDetail: 'シート内のエラー値をスキャン',

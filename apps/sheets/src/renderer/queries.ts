@@ -4,7 +4,7 @@
  * the refresh itself — fetch through main, write the rows, and grow or shrink
  * the range the query loads to so that every fetched row lands.
  */
-import type { ICellData } from '@univerjs/core'
+import { IUndoRedoService, type ICellData } from '@univerjs/core'
 import {
   a1RangeToTarget,
   planTableRefresh,
@@ -27,6 +27,7 @@ export type Query = WorkbookQueriesResult[number]
 export type QueryFailure =
   | 'blocked'
   | 'room'
+  | 'beside'
   | 'locked'
   | 'insecure'
   | 'unreachable'
@@ -309,6 +310,15 @@ async function land(
   // Protection cancels cell writes without throwing, so a protected sheet takes no refresh.
   const protection = effectiveSheetProtection(state, sheetId)
   if (!protection || protection.protected) return { phase: 'failed', reason: 'locked' }
+  const history = runtime.univer.__getInjector().get(IUndoRedoService) as unknown as {
+    _pitchUndoElement(unit: string): { undoMutations: unknown[]; redoMutations: unknown[] } | null
+  }
+  const unit = workbook.getId()
+  const filter = () => worksheet.getFilter()?.getRange().getRange()
+  const filtered = filter()
+  const previous = history._pitchUndoElement(unit)
+  // How many undo mutations the row insert put first in the refresh's undo step.
+  let inserted = 0
   // One undo takes back the whole refresh: its rows, the inserted ones and the name.
   const write = async (): Promise<QueryState> => {
     // A table can only be resized where the file knows it to be, which unsaved row or column changes move.
@@ -345,7 +355,7 @@ async function land(
       }
       if (connection.hasTable || !emptyRows(worksheet, below, extra, target)) {
         // The insert takes whole rows, so a table or query beside this one would be cut through.
-        if (splits(ctx.tables, worksheet, connection.sheetName, at, target)) return { phase: 'failed', reason: 'room' }
+        if (splits(ctx.tables, worksheet, connection.sheetName, at, target)) return { phase: 'failed', reason: 'beside' }
         // A table or PivotTable waiting for the save is named by address, which rows inserted now would not move.
         const journal = state.editJournal
         const waiting =
@@ -357,6 +367,8 @@ async function land(
         worksheet.insertRowsBefore(at, extra)
         // A protected sheet or a PivotTable cancels the insert without throwing.
         if (worksheet.getMaxRows() === rows) return { phase: 'failed', reason: 'room' }
+        const step = history._pitchUndoElement(unit)
+        inserted = step && step !== previous ? step.undoMutations.length : 0
       }
     }
     const plan = planTableRefresh(grown, result, {
@@ -391,5 +403,23 @@ async function land(
     return { phase: 'done', at: Date.now(), rows: result.rows.length, dropped: plan.droppedColumns }
   }
   const batch = beginUndoBatch(runtime)
-  return write().finally(() => batch.settle())
+  return write().finally(() => {
+    const step = history._pitchUndoElement(unit)
+    if (step && step !== previous) {
+      // Univer undoes a batch in the order it was done. The inserted rows must be taken out last, after the cells
+      // written in them are restored, or that restore empties the rows that moved back up.
+      step.undoMutations.push(...step.undoMutations.splice(0, inserted))
+      // The sheet's filter stretches over written rows without an undo of its own.
+      const now = filter()
+      if (filtered && now) {
+        const set = (range: typeof now) => ({
+          id: 'sheet.mutation.set-filter-range',
+          params: { unitId: unit, subUnitId: sheetId, range },
+        })
+        step.undoMutations.push(set(filtered))
+        step.redoMutations.push(set(now))
+      }
+    }
+    batch.settle()
+  })
 }
