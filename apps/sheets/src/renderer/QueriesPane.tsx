@@ -232,6 +232,17 @@ export function QueriesPane({
         <span className="qp-title" title={t('appQueriesConnections')}>
           {t('appQueriesConnections')}
         </span>
+        <button
+          type="button"
+          className="qp-close"
+          aria-label={t('dlgClose')}
+          onClick={() => queriesStore.close()}
+        >
+          ×
+        </button>
+      </header>
+      {(connected || refreshable.length > 0) && (
+        <div className="qp-toolbar">
         {connected && (
           <button type="button" className="qp-button" onClick={() => setPicking('new')}>
             <Add16Regular />
@@ -249,15 +260,8 @@ export function QueriesPane({
             {t('appQueriesRefreshAll')}
           </button>
         )}
-        <button
-          type="button"
-          className="qp-close"
-          aria-label={t('dlgClose')}
-          onClick={() => queriesStore.close()}
-        >
-          ×
-        </button>
-      </header>
+        </div>
+      )}
       {connected && picking !== null && (
         <QueriesPicker
           key={picking}

@@ -118,6 +118,15 @@ class QueriesStore {
 
   private writing: Promise<unknown> = Promise.resolve()
 
+  private reading: Promise<unknown> = Promise.resolve()
+
+  /// Project data is read one query at a time: the data service admits few calls at once on a connection.
+  read<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.reading.then(work, work)
+    this.reading = next
+    return next
+  }
+
   /// Rows land one query at a time: a row insert moves what the next one reads.
   write<T>(work: () => Promise<T>): Promise<T> {
     const next = this.writing.then(work, work)
@@ -316,7 +325,7 @@ export async function refreshQuery(
   connection: WorkbookConnection,
 ): Promise<QueryState> {
   if (connection.kind === 'project') {
-    const found = await window.desktopApi.loadProjectData(connection.data)
+    const found = await queriesStore.read(() => window.desktopApi.loadProjectData(connection.data))
     if (!found.ok) return { phase: 'failed', reason: 'data', message: found.message }
     if (found.headers.length === 0) return { phase: 'failed', reason: 'empty' }
     return queriesStore.write(() => land(ctx, connection, found))
@@ -527,7 +536,7 @@ export async function addQuery(
     readonly destination: () => { readonly sheet: string; readonly row: number; readonly column: number } | null
   },
 ): Promise<QueryState> {
-  const found = await window.desktopApi.loadProjectData(input.data)
+  const found = await queriesStore.read(() => window.desktopApi.loadProjectData(input.data))
   if (!found.ok) return { phase: 'failed', reason: 'data', message: found.message }
   if (found.headers.length === 0) return { phase: 'failed', reason: 'empty' }
   return queriesStore.write(async () => {

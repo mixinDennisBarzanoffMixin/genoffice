@@ -134,7 +134,9 @@ export async function applyProjectQueries(
       if (!found) throw new ProjectQueryError('The connection to tie is gone from the workbook.')
       continue
     }
-    const ids = [...connections.matchAll(/<connection\b[^>]*\bid="(\d+)"/g)].map((match) => Number(match[1]))
+    const ids = [...connections.matchAll(/<connection\b[^>]*\bid="(\d+)"/g)].map((match) =>
+      Number(match[1]),
+    )
     const id = Math.max(0, ...ids) + 1
     // Excel tells connections apart by name.
     const taken = [...connections.matchAll(/<connection\b[^>]*\bname="([^"]*)"/g)].map((match) =>
@@ -150,7 +152,10 @@ export async function applyProjectQueries(
       CONNECTIONS,
       connections.includes('</connections>')
         ? connections.replace('</connections>', `${element}</connections>`)
-        : connections.replace(/<connections\b([^>]*)\/>/, `<connections$1>${element}</connections>`),
+        : connections.replace(
+            /<connections\b([^>]*)\/>/,
+            `<connections$1>${element}</connections>`,
+          ),
     )
 
     const sheet = await sheetPart(pkg, workbook, change.sheet)

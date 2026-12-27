@@ -31,7 +31,8 @@ function emptyRequest(mode: 'save' | 'save-as') {
     sheetProtections: [],
     sparklineAdditions: [],
     definedNamesState: null,
-    removedConnections: [], projectQueries: [],
+    removedConnections: [],
+    projectQueries: [],
   }
 }
 

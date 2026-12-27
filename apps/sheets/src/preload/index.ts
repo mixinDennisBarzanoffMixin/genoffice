@@ -76,7 +76,7 @@ import {
   projectSourcesSchema,
   projectTablesSchema,
   projectTargetSchema,
-} from '../shared/desktop-api'
+} from '../shared/project-data'
 import {
   HEADER_FOOTER_PICTURE_POSITION,
   IPC_CHANNELS,

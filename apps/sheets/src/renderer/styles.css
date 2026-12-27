@@ -7003,6 +7003,14 @@ body:has(.queries-pane) .slicer-stack {
   border-bottom: 1px solid var(--border);
 }
 
+.qp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
 .qp-title {
   flex: 1;
   min-width: 0;

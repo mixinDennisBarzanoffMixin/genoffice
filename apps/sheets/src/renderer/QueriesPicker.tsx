@@ -34,7 +34,10 @@ export function QueriesPicker({
   const [source, setSource] = useState<string | null>(null)
   const [listing, setListing] = useState<ProjectTables | null>(null)
   const [search, setSearch] = useState('')
-  const [chosen, setChosen] = useState<{ readonly name: string; readonly data: ProjectTarget } | null>(null)
+  const [chosen, setChosen] = useState<{
+    readonly name: string
+    readonly data: ProjectTarget
+  } | null>(null)
   const [newSheet, setNewSheet] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -100,7 +103,12 @@ export function QueriesPicker({
   return (
     <div className="qp-picker" role="group" aria-label={title}>
       <div className="qp-picker-head">
-        <button type="button" className="qp-icon-button" aria-label={t('appQueriesBack')} onClick={back}>
+        <button
+          type="button"
+          className="qp-icon-button"
+          aria-label={t('appQueriesBack')}
+          onClick={back}
+        >
           <ChevronLeft16Regular />
         </button>
         <span className="qp-title" title={title}>
@@ -110,7 +118,12 @@ export function QueriesPicker({
       {source === null && (
         <div className="qp-options">
           {sources.map((item) => (
-            <button key={item.source} type="button" className="qp-option" onClick={() => setSource(item.source)}>
+            <button
+              key={item.source}
+              type="button"
+              className="qp-option"
+              onClick={() => setSource(item.source)}
+            >
               <Database16Regular />
               <span title={item.name}>{item.name}</span>
             </button>
