@@ -128,7 +128,8 @@ function filed<T>(entries: readonly (readonly [Cell, T])[]) {
     let [low, high] = [0, rows.length]
     while (low < high) {
       const middle = (low + high) >> 1
-      if (rows[middle].row < row) low = middle + 1
+      const found = rows[middle]
+      if (found && found.row < row) low = middle + 1
       else high = middle
     }
     return low
@@ -137,12 +138,8 @@ function filed<T>(entries: readonly (readonly [Cell, T])[]) {
   const skips = new Map<object, number[]>()
   const free = (skip: number[], at: number): number => {
     let found = at
-    while (skip[found] !== undefined) found = skip[found]
-    for (let next = at; next !== found;) {
-      const after = skip[next]
-      skip[next] = found
-      next = after
-    }
+    for (let next = skip[found]; next !== undefined; next = skip[found]) found = next
+    for (let next = at, after = skip[at]; next !== found && after !== undefined; next = after, after = skip[next]) skip[next] = found
     return found
   }
   const within = ({ sheet, left, right }: Area) => {
@@ -161,8 +158,10 @@ function filed<T>(entries: readonly (readonly [Cell, T])[]) {
       const skip = skips.get(rows) || []
       skips.set(rows, skip)
       const items: T[] = []
-      for (let at = free(skip, first(rows, found.top)); at < rows.length && rows[at].row <= found.bottom; at = free(skip, at + 1)) {
-        items.push(rows[at].item)
+      for (let at = free(skip, first(rows, found.top)); ; at = free(skip, at + 1)) {
+        const next = rows[at]
+        if (!next || next.row > found.bottom) break
+        items.push(next.item)
         skip[at] = at + 1
       }
       return items
