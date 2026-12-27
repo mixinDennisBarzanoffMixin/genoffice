@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { FULL_LOAD_MAX_CELLS, REORDER_JOURNAL_MAX_CELLS } from '../src/renderer/app-constants'
 import { createEditJournal } from '../src/renderer/edit-journal'
-import { SharedFormulaLookup } from '../src/renderer/shared-formula-index'
+import { SharedFormulaLookup } from '../src/shared/shared-formula-index'
 import {
   fullLoadGate,
   rangeHasStreamedFormulas,

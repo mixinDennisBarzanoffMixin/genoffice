@@ -101,7 +101,7 @@ test('what the editor holds is stored without asking the server, shared and arra
 test('a formula neither engine can calculate is reported, and the others are still stored', async () => {
   const cfg = request()
   cfg.formulaValues.push({ sheetId: 'sheet', row: 0, column: 1, value: 10 })
-  const two = { ...inventory, cells: [...inventory.cells, { row: 1, column: 1, formula: '=NOSUCH()', value: 3 }] }
+  const two = { ...inventory, cells: [...inventory.cells, { row: 1, column: 1, formula: '=NOSUCH(A1)', value: 3 }] }
   const result = await refresh({ formulas: async () => two, recalc: async args => {
     expect(args.reads).toHaveLength(1)
     return { cells: [{ ...cell, row: 1, formatted: '#NAME?', isError: true, value: { kind: 'error', value: '#NAME?' } }], cached: false }
@@ -122,10 +122,67 @@ test('a result the editor calculated from a kept one is asked of the server with
   expect(result.values[0]?.cells).toEqual([{ row: 0, column: 1, value: 20 }, { row: 0, column: 2, value: 21 }])
   expect(result.status.kind).toBe('refreshed')
 })
+test('a spill the file keeps is reported only when the save wrote something it reads', async () => {
+  const spill = (formula: string) => ({ ...inventory, unsupported: true, cells: [{ row: 0, column: 2, formula, arrayRef: 'C1:C3', value: 1 }] })
+  const run = async (formula: string, row: number, column: number) => {
+    const cfg = request()
+    cfg.edits = [{ sheetId: 'sheet', row, column, writeValue: true, value: 9 }]
+    return (await refresh({ formulas: async () => spill(formula), recalc: unused }, session, cfg, idle)).status.kind
+  }
+  expect(await run('=SEQUENCE(3)', 5, 5)).toBe('refreshed')
+  // typed into the spill itself, and into the cell the spill takes its size from
+  expect(await run('=SEQUENCE(3)', 1, 2)).toBe('not_refreshed')
+  expect(await run('=SEQUENCE(B1)', 0, 1)).toBe('not_refreshed')
+  expect(await run('=SEQUENCE(B1)', 1, 1)).toBe('refreshed')
+  // a formula typed to read the spill: the editor sends its result, which is what gets stored
+  const cfg = request()
+  cfg.edits = [{ sheetId: 'sheet', row: 0, column: 4, writeValue: true, value: null, formula: '=SUM(C1:C3)' }]
+  cfg.formulaValues = [{ sheetId: 'sheet', row: 0, column: 4, value: 6 }]
+  expect((await refresh({ formulas: async () => spill('=SEQUENCE(3)'), recalc: unused }, session, cfg, idle)).status.kind).toBe('refreshed')
+})
+
+test('a kept result is reported when it lost its source through a spill or a shared formula', async () => {
+  const run = async (inventory_: object, row: number, column: number) => {
+    const cfg = request()
+    cfg.edits = [{ sheetId: 'sheet', row, column, writeValue: true, value: 9 }]
+    return (await refresh({ formulas: async () => ({ ...inventory, unsupported: true, ...inventory_ }), recalc: unused }, session, cfg, idle)).status.kind
+  }
+  const cells = [
+    { row: 0, column: 2, formula: '=SEQUENCE(3)', arrayRef: 'C1:C3', value: 1 },
+    { row: 0, column: 4, formula: '=SORT(C2:C3)', arrayRef: 'E1:E2', value: 2 },
+  ]
+  // a constant over the anchor empties the cells the other formula reads
+  expect(await run({ cells }, 0, 2)).toBe('not_refreshed')
+  // B1:B100 share =A1*2: the follower in B50 reads A50
+  const sharedGroups = [{ si: 0, row: 0, column: 1, formula: '=A1*2', range: { startRow: 0, endRow: 99, startColumn: 1, endColumn: 1 } }]
+  const shared = { cells: [{ row: 0, column: 1, formula: '=A1*2', value: 2 }], sharedGroups }
+  expect(await run(shared, 49, 0)).toBe('not_refreshed')
+  expect(await run(shared, 0, 5)).toBe('refreshed')
+})
 
 test('the save reads the rest while the host is still indexing, and only then asks again', async () => {
   const order: string[] = []
   let asks = 0
   await refresh({ formulas: async () => { order.push('formulas'); return { ...inventory, cells: [], indexingComplete: ++asks > 1 } }, recalc: unused }, session, request(), async () => { order.push('meanwhile') })
   expect(order).toEqual(['formulas', 'meanwhile', 'formulas'])
+})
+
+test('a kept spill that reads a running total is followed to the end', async () => {
+  const total = Array.from({ length: 6 }, (_, row) => ({ row, column: 1, formula: row ? `=B${row}+A${row + 1}` : '=A1', value: 1 }))
+  const cells = [...total, { row: 0, column: 4, formula: '=SORT(B1:B6)', arrayRef: 'E1:E6', value: 1 }]
+  const cfg = request()
+  cfg.edits = [{ sheetId: 'sheet', row: 9, column: 9, writeValue: true, value: 9 }]
+  cfg.formulaValues = total.map(({ row, column, value }) => ({ sheetId: 'sheet', row, column, value }))
+  const run = async () => (await refresh({ formulas: async () => ({ ...inventory, unsupported: true, cells }), recalc: unused }, session, cfg, idle)).status.kind
+  expect(await run()).toBe('refreshed')
+  // a formula that only reads a spill writes one cell; one that spills may fill what E1 sorts
+  const typed = async (formula: string) => {
+    cfg.edits = [{ sheetId: 'sheet', row: 0, column: 3, writeValue: true, value: null, formula }]
+    cfg.formulaValues.push({ sheetId: 'sheet', row: 0, column: 3, value: 1 })
+    return run()
+  }
+  expect(await typed('=SUM($A$9#)')).toBe('refreshed')
+  expect(await typed('=SEQUENCE(9,9)')).toBe('not_refreshed')
+  expect(await typed('=IFERROR(FILTER(A1:B9,A1:A9>0),"")')).toBe('not_refreshed')
+  expect(await typed('=SUM(A9#)*SEQUENCE(3)')).toBe('not_refreshed')
 })
