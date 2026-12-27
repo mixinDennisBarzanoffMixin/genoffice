@@ -20,7 +20,7 @@ describe('typedCell', () => {
   it('ends the cell at the key that leaves it and keeps what follows', () => {
     expect(typedCell(keys('1', 'Shift+Tab', '2'))).toEqual({
       text: '1',
-      move: { rows: 0, columns: -1 },
+      move: { rows: 0, columns: -1, key: 'Tab' },
       rest: keys('2'),
     })
     expect(typedCell(keys('1', 'Alt+Enter', '2', 'Enter')).text).toBe('1\n2')

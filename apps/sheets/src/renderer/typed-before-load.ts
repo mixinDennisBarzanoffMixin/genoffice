@@ -4,10 +4,11 @@
  * an empty cell. Right after a jump the first keys arrive ahead of the rows, so
  * they are held, with whatever follows them, and typed once the cell is there.
  */
-import { DOCS_NORMAL_EDITOR_UNIT_ID_KEY } from '@univerjs/core'
+import { Direction, DOCS_NORMAL_EDITOR_UNIT_ID_KEY } from '@univerjs/core'
 import { IEditorService } from '@univerjs/docs-ui'
 import { DeviceInputEventType } from '@univerjs/engine-render'
-import { SetCellEditVisibleOperation } from '@univerjs/sheets-ui'
+import { MoveSelectionEnterAndTabCommand, SetCellEditVisibleOperation } from '@univerjs/sheets-ui'
+import { KeyCode } from '@univerjs/ui'
 import { isCellEditing, type LazyWorkbookState, type UniverRuntime } from './univer-state'
 import { netAxisDelta, screenToFile } from './view-transform'
 
@@ -23,19 +24,24 @@ export type HeldKey = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey'>
 /** What the held keys did to one cell: the text typed and the move that ended it. */
 export interface TypedCell {
   text: string | null
-  move: { rows: number; columns: number } | null
+  /** `key` names the key that left the cell. */
+  move: { rows: number; columns: number; key: string } | null
   rest: HeldKey[]
 }
 
-function moveFor(key: HeldKey): TypedCell['move'] {
-  const back = key.shiftKey ? -1 : 1
-  if (key.key === 'Enter' && !key.altKey) return { rows: back, columns: 0 }
-  if (key.key === 'Tab') return { rows: 0, columns: back }
-  if (key.key === 'ArrowUp') return { rows: -1, columns: 0 }
-  if (key.key === 'ArrowDown') return { rows: 1, columns: 0 }
-  if (key.key === 'ArrowLeft') return { rows: 0, columns: -1 }
-  if (key.key === 'ArrowRight') return { rows: 0, columns: 1 }
-  return null
+const ARROWS: Record<string, [number, number]> = {
+  ArrowUp: [-1, 0],
+  ArrowDown: [1, 0],
+  ArrowLeft: [0, -1],
+  ArrowRight: [0, 1],
+}
+
+function moveFor({ key, shiftKey, altKey }: HeldKey): TypedCell['move'] {
+  const back = shiftKey ? -1 : 1
+  if (key === 'Enter' && !altKey) return { rows: back, columns: 0, key }
+  if (key === 'Tab') return { rows: 0, columns: back, key }
+  const arrow = ARROWS[key]
+  return arrow ? { rows: arrow[0], columns: arrow[1], key } : null
 }
 
 /** Reads the held keys up to the first one that leaves the cell. */
@@ -201,6 +207,37 @@ async function waitFor(typing: Typing, at: CellToType, keys: readonly HeldKey[])
   return typing.current()
 }
 
+/**
+ * Moves on from a cell as the key would have. Tab and Enter go through the
+ * editor's own command, so that Enter after a run of Tabs returns to the column
+ * the run started in, also when only some of the keys were held.
+ */
+async function leave(
+  runtime: UniverRuntime,
+  at: CellToType,
+  move: NonNullable<TypedCell['move']>,
+): Promise<CellToType> {
+  if (move.key !== 'Tab' && move.key !== 'Enter') {
+    const row = Math.max(0, at.row + move.rows)
+    const column = Math.max(0, at.column + move.columns)
+    return { ...at, row, column }
+  }
+  const direction =
+    move.rows > 0
+      ? Direction.DOWN
+      : move.rows < 0
+        ? Direction.UP
+        : move.columns > 0
+          ? Direction.RIGHT
+          : Direction.LEFT
+  await runtime.univerAPI.executeCommand(MoveSelectionEnterAndTabCommand.id, {
+    direction,
+    keycode: move.key === 'Tab' ? KeyCode.TAB : KeyCode.ENTER,
+  })
+  const range = runtime.univerAPI.getActiveWorkbook()?.getActiveRange()
+  return range ? { ...at, row: range.getRow(), column: range.getColumn() } : at
+}
+
 /** Types the held keys into their cells, loading each one first. */
 async function enter(
   typing: Typing,
@@ -234,7 +271,14 @@ async function enter(
       workbook.setActiveSheet(sheet)
       workbook.setActiveRange(sheet.getRange(target.row, target.column))
     }
-    select(at)
+    const selected = workbook.getActiveRange()
+    if (
+      shown.getSheetId() !== at.sheetId ||
+      selected?.getRow() !== at.row ||
+      selected.getColumn() !== at.column
+    ) {
+      select(at)
+    }
     const batch = keys.splice(0)
     const { text, move, rest } = typedCell(batch)
     keys.push(...rest)
@@ -254,14 +298,7 @@ async function enter(
     }
     if (move || elsewhere) {
       if (isCellEditing(runtime)) await workbook.endEditingAsync(true)
-      if (move) {
-        at = {
-          ...at,
-          row: Math.max(0, at.row + move.rows),
-          column: Math.max(0, at.column + move.columns),
-        }
-        select(at)
-      }
+      if (move) at = await leave(typing.runtime, at, move)
     }
     // Back to where the user clicked, also between cells: the next look reads it.
     if (elsewhere) {
