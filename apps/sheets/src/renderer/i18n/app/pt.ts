@@ -355,6 +355,11 @@ export const pt = {
     'Carregando toda a pasta de trabalho — classificar e filtrar ficarão disponíveis ao concluir…',
   appFullLoadTooLarge:
     'Esta pasta de trabalho é grande demais para ser carregada por completo na memória; ordenar e mover intervalos não estão disponíveis para este arquivo. A filtragem é executada diretamente no arquivo.',
+  appViewFullLoadBody:
+    'Esta pasta de trabalho é grande e foi carregada apenas em parte. Para filtrar, ela precisa estar completa. Carregar tudo agora? Só a sua visualização muda.',
+  appViewFullLoadRunning: 'Carregando a pasta de trabalho inteira — a filtragem ficará disponível ao terminar…',
+  appViewFullLoadTooLarge:
+    'Esta pasta de trabalho é grande demais para ser carregada por completo na memória, por isso não pode ser filtrada com acesso somente para visualização.',
   appLargeFilterLoading: 'Lendo a coluna do filtro a partir do arquivo…',
   appLargeFilterApplying: 'Aplicando o filtro no arquivo…',
   appSortValueModeFormulas:

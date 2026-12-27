@@ -294,6 +294,11 @@ export const zhTW = {
   appFullLoadRunning: '正在完整載入活頁簿，完成後即可排序和篩選……',
   appFullLoadTooLarge:
     '此活頁簿過大，無法完整載入記憶體，排序和移動範圍在此檔案上暫不可用；篩選可直接在檔案上進行。',
+  appViewFullLoadBody:
+    '此活頁簿較大，目前僅載入部分資料。篩選需要完整資料。要現在完整載入整個活頁簿嗎？只有您自己的檢視會改變。',
+  appViewFullLoadRunning: '正在完整載入活頁簿，完成後即可篩選……',
+  appViewFullLoadTooLarge:
+    '此活頁簿過大，無法完整載入記憶體，因此僅有檢視權限時無法篩選。',
   appLargeFilterLoading: '正在從檔案讀取篩選欄……',
   appLargeFilterApplying: '正在對檔案套用篩選……',
   appSortValueModeFormulas:

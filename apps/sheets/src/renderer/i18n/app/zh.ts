@@ -295,6 +295,11 @@ export const zh = {
   appFullLoadRunning: '正在完整加载工作簿，完成后即可排序和筛选……',
   appFullLoadTooLarge:
     '此工作簿过大，无法完整载入内存，排序和移动区域在此文件上暂不可用；筛选可直接在文件上进行。',
+  appViewFullLoadBody:
+    '此工作簿较大，目前仅加载了部分数据。筛选需要完整数据。要现在完整加载整个工作簿吗？只有你自己的视图会改变。',
+  appViewFullLoadRunning: '正在完整加载工作簿，完成后即可筛选……',
+  appViewFullLoadTooLarge:
+    '此工作簿过大，无法完整载入内存，因此仅有查看权限时无法对其筛选。',
   appLargeFilterLoading: '正在从文件读取筛选列……',
   appLargeFilterApplying: '正在对文件应用筛选……',
   appSortValueModeFormulas:

@@ -339,6 +339,11 @@ export const hu = {
     'A teljes munkafüzet betöltése folyamatban — a rendezés és a szűrés a befejezése után válik elérhetővé…',
   appFullLoadTooLarge:
     'Ez a munkafüzet túl nagy ahhoz, hogy teljesen a memóriába töltődjön; a rendezés és a tartományok mozgatása nem érhető el ennél a fájlnál. A szűrés közvetlenül a fájlon fut.',
+  appViewFullLoadBody:
+    'Ez a munkafüzet nagy, és csak részben töltődött be. A szűréshez az egészre szükség van. Betölti most a teljes munkafüzetet? Csak a saját nézete változik.',
+  appViewFullLoadRunning: 'A teljes munkafüzet betöltése — a szűrés a végén válik elérhetővé…',
+  appViewFullLoadTooLarge:
+    'Ez a munkafüzet túl nagy ahhoz, hogy teljesen a memóriába töltődjön, ezért csak megtekintési joggal nem szűrhető.',
   appLargeFilterLoading: 'A szűrőoszlop beolvasása a fájlból…',
   appLargeFilterApplying: 'A szűrő alkalmazása a fájlon…',
   appSortValueModeFormulas:

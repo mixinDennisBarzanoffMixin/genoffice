@@ -356,6 +356,11 @@ export const de = {
     'Die gesamte Arbeitsmappe wird geladen — Sortieren und Filtern sind danach verfügbar…',
   appFullLoadTooLarge:
     'Diese Arbeitsmappe ist zu groß, um vollständig geladen zu werden; Sortieren und Verschieben von Bereichen sind für diese Datei nicht verfügbar. Das Filtern läuft direkt auf der Datei.',
+  appViewFullLoadBody:
+    'Diese Arbeitsmappe ist groß und nur teilweise geladen. Zum Filtern wird sie vollständig benötigt. Jetzt die gesamte Arbeitsmappe laden? Nur Ihre eigene Ansicht ändert sich.',
+  appViewFullLoadRunning: 'Gesamte Arbeitsmappe wird geladen — Filtern ist danach verfügbar…',
+  appViewFullLoadTooLarge:
+    'Diese Arbeitsmappe ist zu groß, um vollständig in den Speicher geladen zu werden. Mit reinem Lesezugriff kann sie daher nicht gefiltert werden.',
   appLargeFilterLoading: 'Filterspalte wird aus der Datei gelesen …',
   appLargeFilterApplying: 'Filter wird auf die Datei angewendet …',
   appSortValueModeFormulas:

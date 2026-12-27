@@ -335,6 +335,11 @@ export const ms = {
     'Memuatkan seluruh buku kerja — pengisihan dan penapisan tersedia selepas selesai…',
   appFullLoadTooLarge:
     'Buku kerja ini terlalu besar untuk dimuatkan sepenuhnya ke memori; pengisihan dan pemindahan julat tidak tersedia untuk fail ini. Penapisan dijalankan terus pada fail.',
+  appViewFullLoadBody:
+    'Buku kerja ini besar dan hanya dimuatkan sebahagian. Penapisan memerlukan keseluruhannya. Muatkan seluruh buku kerja sekarang? Hanya paparan anda yang berubah.',
+  appViewFullLoadRunning: 'Memuatkan seluruh buku kerja — penapisan tersedia selepas selesai…',
+  appViewFullLoadTooLarge:
+    'Buku kerja ini terlalu besar untuk dimuatkan sepenuhnya ke dalam memori, jadi ia tidak boleh ditapis dengan akses lihat sahaja.',
   appLargeFilterLoading: 'Membaca lajur penapis daripada fail…',
   appLargeFilterApplying: 'Menggunakan penapis pada fail…',
   appSortValueModeFormulas:

@@ -349,6 +349,11 @@ export const pl = {
     'Trwa pełne wczytywanie skoroszytu — sortowanie i filtrowanie będą dostępne po zakończeniu…',
   appFullLoadTooLarge:
     'Ten skoroszyt jest zbyt duży, aby w całości załadować go do pamięci; sortowanie i przenoszenie zakresów są niedostępne dla tego pliku. Filtrowanie działa bezpośrednio na pliku.',
+  appViewFullLoadBody:
+    'Ten skoroszyt jest duży i wczytany tylko częściowo. Filtrowanie wymaga całości. Wczytać teraz cały skoroszyt? Zmieni się tylko Twój widok.',
+  appViewFullLoadRunning: 'Wczytywanie całego skoroszytu — filtrowanie będzie dostępne po zakończeniu…',
+  appViewFullLoadTooLarge:
+    'Ten skoroszyt jest zbyt duży, aby wczytać go w całości do pamięci, dlatego nie można go filtrować z dostępem tylko do odczytu.',
   appLargeFilterLoading: 'Odczyt kolumny filtru z pliku…',
   appLargeFilterApplying: 'Stosowanie filtru do pliku…',
   appSortValueModeFormulas:

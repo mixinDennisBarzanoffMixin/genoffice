@@ -335,6 +335,11 @@ export const ko = {
     '통합 문서 전체를 로드하는 중입니다. 완료되면 정렬과 필터를 사용할 수 있습니다…',
   appFullLoadTooLarge:
     '이 통합 문서는 너무 커서 메모리에 전부 로드할 수 없습니다. 이 파일에서는 정렬과 범위 이동을 사용할 수 없습니다. 필터는 파일에서 직접 실행됩니다.',
+  appViewFullLoadBody:
+    '이 통합 문서는 커서 일부만 로드되었습니다. 필터링하려면 전체가 필요합니다. 지금 전체를 로드할까요? 내 화면만 바뀝니다.',
+  appViewFullLoadRunning: '전체 통합 문서를 로드하는 중입니다. 완료되면 필터링할 수 있습니다…',
+  appViewFullLoadTooLarge:
+    '이 통합 문서는 너무 커서 메모리에 전부 로드할 수 없으므로 보기 전용 권한으로는 필터링할 수 없습니다.',
   appLargeFilterLoading: '파일에서 필터 열을 읽는 중…',
   appLargeFilterApplying: '파일에 필터를 적용하는 중…',
   appSortValueModeFormulas:
