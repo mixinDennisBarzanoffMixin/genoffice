@@ -1490,6 +1490,27 @@ export async function loadVisibleRange(
 
 const filteredViewports = new WeakMap<LazyWorkbookState, Map<string, IRange[]>>()
 
+/** Whether a cell's row is among those read for a filtered sheet's view. */
+export function filteredViewportHolds(
+  state: LazyWorkbookState,
+  sheetId: string,
+  row: number,
+  column: number,
+): boolean {
+  return (
+    filteredViewports
+      .get(state)
+      ?.get(sheetId)
+      ?.some(
+        (range) =>
+          row >= range.startRow &&
+          row <= range.endRow &&
+          column >= range.startColumn &&
+          column <= range.endColumn,
+      ) ?? false
+  )
+}
+
 export function filteredViewportRows(
   anchor: number,
   rowCount: number,

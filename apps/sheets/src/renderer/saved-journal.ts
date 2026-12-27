@@ -15,11 +15,14 @@ import {
   type JournalCellSnapshot,
   type SheetJournal,
 } from './edit-journal'
+import { forgetRemoved } from './shift-pending'
 
 export interface SentSnapshot extends JournalCellSnapshot {
   readonly sheets: SheetJournal
   /** Entries that would be written twice if a later save sent them again. */
   readonly additions: ReadonlySet<unknown>
+  /** The write carries picture or chart changes, whose undo steps go stale. */
+  readonly drawings: boolean
 }
 
 function additions(journal: EditJournal): unknown[] {
@@ -50,6 +53,11 @@ export function snapshotSent(journal: EditJournal): SentSnapshot {
       orderDirty: journal.sheets.orderDirty,
     },
     additions: new Set(additions(journal)),
+    drawings:
+      journal.visualAdds.length > 0 ||
+      journal.visualEdits.size > 0 ||
+      journal.cellImageAdds.length > 0 ||
+      journal.chartEdits.size > 0,
   }
 }
 
@@ -59,6 +67,7 @@ function drop<T>(items: T[], gone: (item: T) => boolean): void {
 
 function forget(journal: EditJournal, sent: SentSnapshot): void {
   const held = (item: unknown) => sent.additions.has(item)
+  forgetRemoved(journal, held)
   drop(journal.tableAdds, held)
   drop(journal.pivotAdds, held)
   drop(journal.cellImageAdds, (image) => held(image.id))

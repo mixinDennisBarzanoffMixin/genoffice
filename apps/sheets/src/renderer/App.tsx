@@ -17,6 +17,7 @@ import {
   lazyWorkbookCellReader,
   loadSnapshotIntoUniver,
   loadVisibleRange,
+  filteredViewportHolds,
   getScrollAnchor,
   loadWorkbookSkeleton,
   matrixBounds,
@@ -464,6 +465,8 @@ import { installMultiRowAutofit } from './autofit-multi-row'
 import { registerExcelJumpNav } from './excel-jump-nav'
 import { registerEditorWordJump } from './editor-word-jump'
 import { registerExcelShortcuts } from './excel-shortcuts'
+import { DeviceInputEventType } from '@univerjs/engine-render'
+import { cellArrived, holdTyping, watchTypedKeys } from './typed-before-load'
 import { InsertDeleteCellsDialog } from './InsertDeleteCellsDialog'
 import { runCellsChoice } from './insert-delete-cells'
 import type { CellsMode } from './insert-delete-cells'
@@ -1423,7 +1426,20 @@ export function App({
     slicersRef.current = next.slicers
     setSlicers(next.slicers)
     slicersDirtyRef.current = changed
+    countSlicers()
   }
+
+  /** Makes a slicer change pending work like any other: it enables Save, and closing asks. */
+  function countSlicers() {
+    const state = lazyWorkbookRef.current
+    // A viewer's slicers only filter what is on screen.
+    if (!state || readonly) return
+    const dirty = slicerState() !== null
+    if (state.editJournal.slicersDirty === dirty) return
+    state.editJournal.slicersDirty = dirty
+    setPendingEdits(journalSize(state.editJournal))
+  }
+  useEffect(countSlicers, [slicers])
 
   function saveContext(): SaveContext {
     return {
@@ -3001,6 +3017,7 @@ export function App({
         queueSparklineInstall(runtime, lazyWorkbookRef, sparklineDisposablesRef, sparklineTimerRef)
       },
     )
+    const unwatchTypedKeys = watchTypedKeys()
     const editDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.BeforeSheetEditStart,
       (event) => {
@@ -3032,35 +3049,33 @@ export function App({
         // Fully-loaded workbooks have nothing left to stream in.
         if (state.flags.preloadComplete) return
         // Editing a cell whose original content hasn't streamed in yet would
-        // silently overwrite data the user never saw. Beyond the file's used
-        // range every cell is genuinely empty, so those edits are safe — and
-        // so are rows/columns inserted this session (journal-owned, nothing
-        // streams into them). Bounds are screen-space: structural ops shift
-        // the data extent.
-        const ops = state.editJournal.structuralOps.get(sheetId) ?? []
-        const beyondData =
-          event.row >= sheet.rowCount + netAxisDelta(ops, 'row') ||
-          event.column >= sheet.columnCount + netAxisDelta(ops, 'column')
-        const journalOwned =
-          ops.length > 0 &&
-          (screenToFile(ops, 'row', event.row) === null ||
-            screenToFile(ops, 'column', event.column) === null)
-        const loaded = state.loadedRanges.get(sheetId)
-        const inLoaded =
-          loaded !== undefined &&
-          event.row >= loaded.startRow &&
-          event.row <= loaded.endRow &&
-          event.column >= loaded.startColumn &&
-          event.column <= loaded.endColumn
-        const inFrozen =
-          loaded !== undefined &&
-          (event.row < (sheet.freeze?.frozenRows ?? 0) ||
-            event.column < (sheet.freeze?.frozenColumns ?? 0))
-        const seen = typedAfterSave(state, sheetId, event)
-        if (!beyondData && !journalOwned && !inLoaded && !inFrozen && !seen) {
-          event.cancel = true
-          setMessage(t('appAreaStreaming'))
-        }
+        // silently overwrite data the user never saw.
+        const arrived = (row: number, column: number): boolean =>
+          cellArrived(state, sheet, row, column) ||
+          filteredViewportHolds(state, sheetId, row, column)
+        if (arrived(event.row, event.column)) return
+        if (typedAfterSave(state, sheetId, event)) return
+        event.cancel = true
+        setMessage(t('appAreaStreaming'))
+        if (event.eventType !== DeviceInputEventType.Keyboard) return
+        const current = (): boolean => lazyWorkbookRef.current === state
+        holdTyping(
+          {
+            runtime,
+            current,
+            arrived: (cell) => arrived(cell.row, cell.column),
+            load: async (cell) => {
+              const target = runtime.univerAPI.getActiveWorkbook()?.getSheetBySheetId(cell.sheetId)
+              if (target) {
+                await loadVisibleRange(runtime, lazyWorkbookRef, target, setMessage, cell)
+              }
+            },
+            done: (entered) => {
+              if (current()) setMessage(entered ? '' : t('appAreaStreaming'))
+            },
+          },
+          { sheetId, row: event.row, column: event.column },
+        )
       },
     )
     const calcEndDisposable = runtime.univerAPI.getFormula().calculationEnd((executed) => {
@@ -4340,6 +4355,7 @@ export function App({
       editEndDisposable.dispose()
       sheetDisposable.dispose()
       editDisposable.dispose()
+      unwatchTypedKeys()
       calcEndDisposable.dispose()
       journalDisposable.dispose()
       structuralDisposable.dispose()
