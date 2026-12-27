@@ -778,14 +778,13 @@ export function updateTableAdd(
     (t) => t.sheetId === sheetId && t.name.toLowerCase() === name.toLowerCase(),
   )
   if (index < 0) return false
-  const existing = journal.tableAdds[index]!
-  const next: WorkbookTableAdd = { ...existing }
+  // In place, like a moved one: a running save knows what it sent by the object itself.
+  const table = journal.tableAdds[index]!
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue
-    ;(next as Record<string, unknown>)[key] =
+    ;(table as Record<string, unknown>)[key] =
       key === 'columnNames' ? [...(value as readonly string[])] : value
   }
-  journal.tableAdds[index] = next
   return true
 }
 

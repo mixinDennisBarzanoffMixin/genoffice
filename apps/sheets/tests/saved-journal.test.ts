@@ -5,6 +5,10 @@ import {
   journalSize,
   recordCellImageAdd,
   recordHyperlinkEdit,
+  recordConnectionRemoval,
+  recordPivotAdd,
+  recordTableAdd,
+  updateTableAdd,
   recordProjectQuery,
   recordSetRangeValues,
   recordStructuralOp,
@@ -18,6 +22,7 @@ import {
   toSaveSheetOps,
 } from '../src/renderer/edit-journal'
 import {
+  hasLateAdditions,
   rebaseJournal,
   rekeyWritten,
   snapshotSent,
@@ -119,5 +124,31 @@ describe('rebaseJournal', () => {
 
     expect(journal.cellImageAdds).toEqual([])
     expect(journalSize(journal)).toBe(1)
+  })
+})
+
+describe('hasLateAdditions', () => {
+  it.each([
+    ['a table', (journal) => recordTableAdd(journal, { sheetId: 'sheet-1' } as never)],
+    ['a pivot table', (journal) => recordPivotAdd(journal, { sheetId: 'sheet-1' } as never)],
+    ['a connection removal', (journal) => recordConnectionRemoval(journal, '2')],
+  ] as Array<[string, (journal: ReturnType<typeof createEditJournal>) => void]>)(
+    'sees %s made after the write was sent',
+    (_, act) => {
+      const journal = createEditJournal()
+      const sent = snapshotSent(journal)
+      expect(hasLateAdditions(journal, sent)).toBe(false)
+      act(journal)
+      expect(hasLateAdditions(journal, sent)).toBe(true)
+      expect(hasLateAdditions(journal, snapshotSent(journal))).toBe(false)
+    },
+  )
+
+  it('does not count a sent table restyled meanwhile, which would be written twice', () => {
+    const journal = createEditJournal()
+    recordTableAdd(journal, { sheetId: 'sheet-1', name: 'Table1' } as never)
+    const sent = snapshotSent(journal)
+    updateTableAdd(journal, 'sheet-1', 'Table1', { style: 'TableStyleLight1' })
+    expect(hasLateAdditions(journal, sent)).toBe(false)
   })
 })
