@@ -319,7 +319,8 @@ export const de = {
   appSaveSecondCanceled:
     'Die zweite Speicherphase wurde abgebrochen — die Struktur ist gespeichert; PivotTables/Tabellen/definierte Namen sind noch nicht geschrieben.',
   appSavedTwoPhase: 'Gespeichert.',
-  appSavedStale: 'Gespeichert, aber die Formelergebnisse konnten nicht aktualisiert werden und sind möglicherweise veraltet.',
+  appSavedStale:
+    'Gespeichert, aber die Formelergebnisse konnten nicht aktualisiert werden und sind möglicherweise veraltet.',
   appSaveSecondFailed:
     'Die Struktur ist gespeichert, aber die zweite Phase (PivotTables/Tabellen/definierte Namen) ist fehlgeschlagen: {reason}',
   appReadyInitial: 'Bereit für einen lokalen, deterministischen KI-Befehl.',
@@ -636,6 +637,8 @@ export const de = {
   appNoEditsToSave: 'Noch keine Bearbeitungen zu speichern.',
   appSheetOrderReadFailed:
     'Die Blattreihenfolge kann nicht gelesen werden — versuchen Sie es erneut.',
+  appUndoSheetBeingDeleted:
+    'Das gelöschte Blatt wird bereits gespeichert, daher kann „Rückgängig“ es nicht zurückholen.',
   appSavingEdits: '{count} Bearbeitung(en) werden gespeichert…',
   appSaveCanceled: 'Speichern abgebrochen.',
   appSaved: 'Gespeichert.',
@@ -1280,7 +1283,7 @@ export const de = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'Die Adresse verwendet kein https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

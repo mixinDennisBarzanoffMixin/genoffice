@@ -588,6 +588,8 @@ export const hi = {
     'रंग फ़िल्टर अभी XLSX के रूप में सहेजे नहीं जा सकते — सहेजने से पहले उन्हें साफ़ करें।',
   appNoEditsToSave: 'सहेजने के लिए अभी कोई संपादन नहीं।',
   appSheetOrderReadFailed: 'शीट क्रम पढ़ा नहीं जा सका — फिर प्रयास करें।',
+  appUndoSheetBeingDeleted:
+    'हटाई गई शीट पहले से सहेजी जा रही है, इसलिए पूर्ववत करें उसे वापस नहीं ला सकता।',
   appSavingEdits: '{count} संपादन सहेजे जा रहे हैं…',
   appSaveCanceled: 'सहेजना रद्द किया गया।',
   appSaved: 'सहेजा गया।',
@@ -1225,7 +1227,7 @@ export const hi = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'पता https का उपयोग नहीं करता',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

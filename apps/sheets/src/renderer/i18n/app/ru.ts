@@ -305,7 +305,8 @@ export const ru = {
   appSaveSecondCanceled:
     'Вторая фаза сохранения отменена — структура сохранена; сводные таблицы/таблицы/определённые имена ещё не записаны.',
   appSavedTwoPhase: 'Сохранено.',
-  appSavedStale: 'Сохранено, но результаты формул не удалось обновить, и они могут быть устаревшими.',
+  appSavedStale:
+    'Сохранено, но результаты формул не удалось обновить, и они могут быть устаревшими.',
   appSaveSecondFailed:
     'Структура сохранена, но вторая фаза (сводные таблицы/таблицы/определённые имена) не удалась: {reason}',
   appReadyInitial: 'Готов к локальной детерминированной команде ИИ.',
@@ -602,6 +603,7 @@ export const ru = {
     'Фильтры по цвету пока нельзя сохранить в XLSX — очистите их перед сохранением.',
   appNoEditsToSave: 'Пока нет изменений для сохранения.',
   appSheetOrderReadFailed: 'Не удаётся прочитать порядок листов — повторите попытку.',
+  appUndoSheetBeingDeleted: 'Удаление листа уже сохраняется, поэтому отмена не может его вернуть.',
   appSavingEdits: 'Сохранение изменений: {count}…',
   appSaveCanceled: 'Сохранение отменено.',
   appSaved: 'Сохранено.',
@@ -1244,7 +1246,7 @@ export const ru = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'Адрес не использует https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

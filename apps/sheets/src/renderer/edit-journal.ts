@@ -181,6 +181,11 @@ export interface EditJournal {
   /// Ops a save in progress is writing. Their undo is recorded as an inverse
   /// op instead of taking them back out: the file is about to hold them.
   readonly sending: Set<StructuralJournalOp>
+  /// Sheets a save in progress is removing. The file is about to lose their
+  /// cells, so Undo cannot bring them back.
+  readonly deleting: Set<string>
+  /// Grid sheet id → the id an earlier save gave the sheet in the file.
+  readonly aliases: Map<string, string>
   /// Keyed by chart part path; successive edits to one chart merge.
   readonly chartEdits: Map<string, Omit<WorkbookChartEdit, 'chartPath'>>
   /// Floating visuals created this session; the save writes each as a new
@@ -326,6 +331,8 @@ export function createEditJournal(): EditJournal {
     bulkConstantFills: new Map(),
     structuralOps: new Map(),
     sending: new Set(),
+    deleting: new Set(),
+    aliases: new Map(),
     chartEdits: new Map(),
     visualAdds: [],
     visualEdits: new Map(),
@@ -2545,9 +2552,7 @@ export interface JournalCellSnapshot {
 export function snapshotJournalCells(journal: EditJournal): JournalCellSnapshot {
   return {
     cells: new Map([...journal.cells].map(([sheetId, entries]) => [sheetId, new Map(entries)])),
-    structuralOps: new Map(
-      [...journal.structuralOps].map(([sheetId, ops]) => [sheetId, [...ops]]),
-    ),
+    structuralOps: new Map([...journal.structuralOps].map(([sheetId, ops]) => [sheetId, [...ops]])),
     sheetOps: JSON.stringify(toSaveSheetOps(journal)),
   }
 }
@@ -2600,15 +2605,15 @@ export function carryLateJournalCells(
   return carried
 }
 
-/// Settles what a stored save has written while the workbook stays installed.
-/// Cell entries are marked. Structural ops and sheet changes leave the journal:
-/// the saved file states them itself, and the caller moves what it read from the
-/// file into the saved coordinates. What was recorded (or merged) since
-/// `snapshot` stays pending. The snapshot's sheet changes are only order,
-/// visibility or tab colour, and stay pending too if any was made since.
+/// Marks the cells and drops the row and column ops a stored save has written
+/// while the workbook stays installed (saved-journal.ts settles the rest): the
+/// saved file states them itself, and the caller moves what it read from the file
+/// into the saved coordinates. What was recorded (or merged) since `snapshot`
+/// stays pending.
 export function markSaved(journal: EditJournal, snapshot: JournalCellSnapshot): void {
+  // A sheet copied during the save shares its source's ops, written with them.
+  const before = new Set([...snapshot.structuralOps.values()].flat())
   for (const [sheetId, ops] of journal.structuralOps) {
-    const before = new Set(snapshot.structuralOps.get(sheetId))
     const late = ops.filter((op) => !before.has(op))
     if (late.length === 0) journal.structuralOps.delete(sheetId)
     else journal.structuralOps.set(sheetId, late)
@@ -2619,11 +2624,6 @@ export function markSaved(journal: EditJournal, snapshot: JournalCellSnapshot): 
       if (before?.get(key) === entry) journal.saved.add(entry)
     }
   }
-  // A tab hidden or coloured while the save ran is in no request yet.
-  if (JSON.stringify(toSaveSheetOps(journal)) !== snapshot.sheetOps) return
-  journal.sheets.hidden.clear()
-  journal.sheets.tabColor.clear()
-  journal.sheets.orderDirty = false
 }
 
 /// Counts what a save would actually write, so entries on removed sheets

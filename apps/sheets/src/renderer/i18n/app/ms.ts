@@ -588,6 +588,8 @@ export const ms = {
     'Penapis warna belum boleh disimpan sebagai XLSX — kosongkannya sebelum menyimpan.',
   appNoEditsToSave: 'Belum ada suntingan untuk disimpan.',
   appSheetOrderReadFailed: 'Tidak dapat membaca susunan helaian — cuba lagi.',
+  appUndoSheetBeingDeleted:
+    'Pemadaman helaian sedang disimpan, jadi Buat Asal tidak dapat mengembalikannya.',
   appSavingEdits: 'Menyimpan {count} suntingan…',
   appSaveCanceled: 'Penyimpanan dibatalkan.',
   appSaved: 'Disimpan.',
@@ -1226,7 +1228,7 @@ export const ms = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'Alamat tidak menggunakan https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

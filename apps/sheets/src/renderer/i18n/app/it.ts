@@ -321,7 +321,8 @@ export const it = {
   appSaveSecondCanceled:
     'La seconda fase di salvataggio è stata annullata — la struttura è salvata; tabelle pivot/tabelle/nomi definiti non sono ancora stati scritti.',
   appSavedTwoPhase: 'Salvato.',
-  appSavedStale: 'Salvato, ma non è stato possibile aggiornare i risultati delle formule, che potrebbero non essere aggiornati.',
+  appSavedStale:
+    'Salvato, ma non è stato possibile aggiornare i risultati delle formule, che potrebbero non essere aggiornati.',
   appSaveSecondFailed:
     'La struttura è salvata, ma la seconda fase (tabelle pivot/tabelle/nomi definiti) non è riuscita: {reason}',
   appReadyInitial: 'Pronto per un comando IA locale e deterministico.',
@@ -359,7 +360,8 @@ export const it = {
     'Questa cartella di lavoro è troppo grande per essere caricata completamente in memoria; ordinamento e spostamento di intervalli non sono disponibili per questo file. Il filtro viene eseguito direttamente sul file.',
   appViewFullLoadBody:
     'Questa cartella di lavoro è grande ed è caricata solo in parte. Per filtrare serve tutta. Caricarla ora per intero? Cambia solo la tua visualizzazione.',
-  appViewFullLoadRunning: 'Caricamento dell’intera cartella di lavoro: il filtro sarà disponibile al termine…',
+  appViewFullLoadRunning:
+    'Caricamento dell’intera cartella di lavoro: il filtro sarà disponibile al termine…',
   appViewFullLoadTooLarge:
     'Questa cartella di lavoro è troppo grande per essere caricata interamente in memoria, quindi non può essere filtrata con accesso di sola lettura.',
   appLargeFilterLoading: 'Lettura della colonna del filtro dal file…',
@@ -622,6 +624,8 @@ export const it = {
     'I filtri per colore non possono ancora essere salvati come XLSX — cancellali prima di salvare.',
   appNoEditsToSave: 'Nessuna modifica da salvare per ora.',
   appSheetOrderReadFailed: "Impossibile leggere l'ordine dei fogli — riprova.",
+  appUndoSheetBeingDeleted:
+    'Il foglio eliminato è già in fase di salvataggio, quindi Annulla non può ripristinarlo.',
   appSavingEdits: 'Salvataggio di {count} modifica/e…',
   appSaveCanceled: 'Salvataggio annullato.',
   appSaved: 'Salvato.',
@@ -1265,7 +1269,7 @@ export const it = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'L’indirizzo non usa https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',
