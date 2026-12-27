@@ -366,6 +366,11 @@ export const fr = {
     'Chargement complet du classeur en cours — le tri et le filtrage seront disponibles une fois terminé…',
   appFullLoadTooLarge:
     "Ce classeur est trop volumineux pour être chargé entièrement en mémoire ; le tri et le déplacement de plages sont indisponibles pour ce fichier. Le filtrage s'exécute directement sur le fichier.",
+  appViewFullLoadBody:
+    'Ce classeur est volumineux et n’est chargé qu’en partie. Le filtrage nécessite le classeur entier. Le charger maintenant ? Seul votre affichage change.',
+  appViewFullLoadRunning: 'Chargement de tout le classeur — le filtrage sera disponible à la fin…',
+  appViewFullLoadTooLarge:
+    'Ce classeur est trop volumineux pour être chargé entièrement en mémoire ; il ne peut donc pas être filtré avec un accès en lecture seule.',
   appLargeFilterLoading: 'Lecture de la colonne de filtre depuis le fichier…',
   appLargeFilterApplying: 'Application du filtre sur le fichier…',
   appSortValueModeFormulas:

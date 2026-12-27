@@ -357,6 +357,11 @@ export const it = {
     'Caricamento della cartella completa in corso: ordinamento e filtri saranno disponibili al termine…',
   appFullLoadTooLarge:
     'Questa cartella di lavoro è troppo grande per essere caricata completamente in memoria; ordinamento e spostamento di intervalli non sono disponibili per questo file. Il filtro viene eseguito direttamente sul file.',
+  appViewFullLoadBody:
+    'Questa cartella di lavoro è grande ed è caricata solo in parte. Per filtrare serve tutta. Caricarla ora per intero? Cambia solo la tua visualizzazione.',
+  appViewFullLoadRunning: 'Caricamento dell’intera cartella di lavoro: il filtro sarà disponibile al termine…',
+  appViewFullLoadTooLarge:
+    'Questa cartella di lavoro è troppo grande per essere caricata interamente in memoria, quindi non può essere filtrata con accesso di sola lettura.',
   appLargeFilterLoading: 'Lettura della colonna del filtro dal file…',
   appLargeFilterApplying: 'Applicazione del filtro sul file…',
   appSortValueModeFormulas:
