@@ -114,14 +114,20 @@ export interface Typing {
 }
 
 let typed: KeyboardEvent | null = null
-/** Keys are being taken for a cell; a click ends that before the cell arrives. */
-let capturing = false
+/** Takes the keys for a cell that is on its way; a click ends that before it arrives. */
+let taking: ((event: KeyboardEvent) => void) | null = null
 let holding: Promise<void> | null = null
 
-/** Remembers the key being pressed: a refused edit does not say what was typed. */
+/**
+ * Listens for the keys a held cell takes. Call it before the editor runtime is
+ * created: the editor listens on the window too and moves on Tab and Enter, so
+ * a listener added after its own cannot keep a held key from it.
+ */
 export function watchTypedKeys(): () => void {
   const down = (event: KeyboardEvent): void => {
-    typed = event
+    if (taking) taking(event)
+    // A refused edit does not say what was typed, so the key is remembered.
+    else typed = event
   }
   const up = (): void => {
     typed = null
@@ -152,7 +158,7 @@ const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 export function holdTyping(typing: Typing, cell: CellToType): boolean {
   const first = typed
   typed = null
-  if (capturing || !first || first.key.length !== 1 || isShortcut(first)) return false
+  if (taking || !first || first.key.length !== 1 || isShortcut(first)) return false
   const keys: HeldKey[] = [first]
   let clicked = false
   const hold = (event: KeyboardEvent): void => {
@@ -165,8 +171,7 @@ export function holdTyping(typing: Typing, cell: CellToType): boolean {
   const release = (): void => {
     if (!held) return
     held = false
-    capturing = false
-    window.removeEventListener('keydown', hold, true)
+    if (taking === hold) taking = null
     window.removeEventListener('pointerdown', click, true)
   }
   // What is typed after a click belongs where the click went.
@@ -174,8 +179,7 @@ export function holdTyping(typing: Typing, cell: CellToType): boolean {
     clicked = true
     release()
   }
-  capturing = true
-  window.addEventListener('keydown', hold, true)
+  taking = hold
   window.addEventListener('pointerdown', click, true)
   const run: Promise<void> = (holding ?? Promise.resolve())
     .then(() => enter(typing, cell, keys, () => clicked, release))
@@ -298,7 +302,11 @@ async function enter(
     }
     if (move || elsewhere) {
       if (isCellEditing(runtime)) await workbook.endEditingAsync(true)
-      if (move) at = await leave(typing.runtime, at, move)
+      if (move) {
+        // Committing moves the selection by itself: the key moves on from the cell.
+        select(at)
+        at = await leave(typing.runtime, at, move)
+      }
     }
     // Back to where the user clicked, also between cells: the next look reads it.
     if (elsewhere) {

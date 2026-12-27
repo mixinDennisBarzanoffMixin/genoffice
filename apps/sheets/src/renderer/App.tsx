@@ -2481,6 +2481,7 @@ export function App({
         (!document.documentElement.hasAttribute('data-theme') && prefersDark.matches)
       )
     }
+    const unwatchTypedKeys = watchTypedKeys()
     const runtime = createUniver({
       readonly,
       // green selection/highlight instead of Univer's default blue
@@ -3023,7 +3024,6 @@ export function App({
         queueSparklineInstall(runtime, lazyWorkbookRef, sparklineDisposablesRef, sparklineTimerRef)
       },
     )
-    const unwatchTypedKeys = watchTypedKeys()
     const editDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.BeforeSheetEditStart,
       (event) => {
