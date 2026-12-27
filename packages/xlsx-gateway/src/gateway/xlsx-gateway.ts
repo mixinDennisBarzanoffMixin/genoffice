@@ -1464,11 +1464,13 @@ export async function planCellEditsToXlsx(
     )
     const materialized = materializeEditedSharedFormulaGroups(worksheetXml, cellMutations)
     const dimensionPatch = worksheetDimensionPatcher(cellMutations, materialized)
+    const inherited = inheritedStyles(materialized)
     const edited = transformWorksheetCells(
       materialized,
       cellMutations,
       (cellXml, rowNumber, column, mutation) => {
         let result = cellXml
+        const style = cellXml === '' ? inherited(rowNumber, column) : undefined
         if (mutation.fill) {
           result = applyEditToCellXml(
             result,
@@ -1481,10 +1483,11 @@ export async function planCellEditsToXlsx(
               cell: { value: mutation.fill.value },
             },
             stylesheet,
+            style,
           )
         }
         return mutation.edits
-          ? applyCellEdits(result, rowNumber, column, mutation.edits, stylesheet)
+          ? applyCellEdits(result, rowNumber, column, mutation.edits, stylesheet, style)
           : result
       },
       true,
@@ -2922,20 +2925,21 @@ function applyEditToCellXml(
   address: string,
   edit: CellEdit,
   stylesheet: StylesheetEditor | null,
+  inherited: number | undefined,
 ): string {
   let styleOverride: number | undefined
   if (edit.styleReset) {
     styleOverride = edit.style && stylesheet ? stylesheet.resolveStyle(0, edit.style) : 0
   } else if (edit.style && stylesheet) {
-    const baseIndex = (cellXml === '' ? undefined : readCellStyleIndex(cellXml, address)) ?? 0
+    const baseIndex = (cellXml === '' ? inherited : readCellStyleIndex(cellXml, address)) ?? 0
     styleOverride = stylesheet.resolveStyle(baseIndex, edit.style)
   }
   if (edit.writeValue) {
     if (cellXml !== '') {
       return patchCellKeepingStyle(cellXml, address, edit.cell, styleOverride, edit.rich)
     }
-    const styleIndex = styleOverride === undefined ? undefined : String(styleOverride)
-    return serializeStyledCell(address, edit.cell, styleIndex, edit.rich)
+    const styleIndex = styleOverride ?? (cellXml === '' ? inherited : undefined)
+    return serializeStyledCell(address, edit.cell, styleIndex?.toString(), edit.rich)
   }
   if (styleOverride === undefined) return cellXml
   if (cellXml === '') return `<c r="${address}" s="${styleOverride}"/>`
@@ -3040,13 +3044,34 @@ function applyCellEdits(
   column: number,
   item: CellEdit | CellEdit[],
   stylesheet: StylesheetEditor | null,
+  inherited: number | undefined,
 ): string {
   const address = toA1Address(rowNumber - 1, column)
-  if (!Array.isArray(item)) return applyEditToCellXml(cellXml, address, item, stylesheet)
+  if (!Array.isArray(item)) return applyEditToCellXml(cellXml, address, item, stylesheet, inherited)
   return item.reduce(
-    (current, edit) => applyEditToCellXml(current, address, edit, stylesheet),
+    (current, edit) => applyEditToCellXml(current, address, edit, stylesheet, inherited),
     cellXml,
   )
+}
+
+/// The style a cell that is not in the sheet yet shows: its row's, else its column's. A cell written without
+/// it would drop the format the person sees there.
+function inheritedStyles(worksheetXml: string): (rowNumber: number, column: number) => number | undefined {
+  const rows = new Map(
+    [...worksheetXml.matchAll(/<row\b[^>]*>/g)].flatMap(([tag]) =>
+      ['1', 'true'].includes(readXmlAttribute(tag, 'customFormat') ?? '')
+        ? [[Number(readXmlAttribute(tag, 'r')), Number(readXmlAttribute(tag, 's') ?? 0)] as const]
+        : [],
+    ),
+  )
+  const columns = [...worksheetXml.matchAll(/<col\b[^>]*>/g)].flatMap(([tag]) => {
+    const style = readXmlAttribute(tag, 'style')
+    return style === undefined
+      ? []
+      : [{ min: Number(readXmlAttribute(tag, 'min')), max: Number(readXmlAttribute(tag, 'max')), style: Number(style) }]
+  })
+  return (rowNumber, column) =>
+    rows.get(rowNumber) ?? columns.find((span) => span.min <= column + 1 && column + 1 <= span.max)?.style
 }
 
 function groupFormulaValuesByCell(
