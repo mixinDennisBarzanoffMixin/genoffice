@@ -5,6 +5,7 @@
  * the range the query loads to so that every fetched row lands.
  */
 import { IUndoRedoService, type ICellData } from '@univerjs/core'
+import type { z } from 'zod'
 import {
   a1RangeToTarget,
   planTableRefresh,
@@ -12,16 +13,29 @@ import {
 } from '@genoffice/xlsx-gateway/gateway/xlsx-connection-refresh'
 import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 
-import type { WorkbookConnection, WorkbookQueriesResult } from '../shared/desktop-api'
+import type {
+  WorkbookConnection,
+  WorkbookQueriesResult,
+  WorkbookSaveRequest,
+  projectTargetSchema,
+} from '../shared/desktop-api'
+import { recordProjectQuery, type EditJournal } from './edit-journal'
 import { MAX_SHEET_ROWS } from './formula-cost'
 import { growGridTo } from './grid-growth'
 import { fileTableId } from './file-tables'
 import { ensureRowsLoaded, resizeTable, type TableDesignContext } from './table-design-actions'
 import { effectiveSheetProtection } from './sheet-protection'
-import { installQueryNames, queryAnchors, queryDestination, univerDefinedNames } from './univer-sync'
+import {
+  installQueryName,
+  installQueryNames,
+  queryAnchors,
+  queryDestination,
+  univerDefinedNames,
+} from './univer-sync'
 import type { LazyWorkbookState, UniverRuntime, UniverWorksheet } from './univer-state'
 
 export type Query = WorkbookQueriesResult[number]
+export type ProjectTarget = z.infer<typeof projectTargetSchema>
 
 export type QueryFailure =
   | 'blocked'
@@ -37,13 +51,24 @@ export type QueryFailure =
   | 'empty'
   | 'target'
   | 'table'
+  | 'occupied'
+  | 'columns'
+  | 'data'
 
 export type QueryState =
   | { readonly phase: 'idle' }
   | { readonly phase: 'refreshing' }
-  | { readonly phase: 'failed'; readonly reason: QueryFailure; readonly status?: number }
+  /// `message` is the data service's own, written for the person who asked.
+  | { readonly phase: 'failed'; readonly reason: QueryFailure; readonly status?: number; readonly message?: string }
   /// `dropped` counts fetched columns the query has no room for.
-  | { readonly phase: 'done'; readonly at: number; readonly rows: number; readonly dropped: number }
+  | {
+      readonly phase: 'done'
+      readonly at: number
+      readonly rows: number
+      readonly dropped: number
+      /// The data holds more rows than one query loads.
+      readonly truncated: boolean
+    }
 
 type Listener = () => void
 
@@ -273,9 +298,15 @@ export function queryNames(runtime: UniverRuntime, ref: { readonly current: Lazy
   return next
 }
 
+interface Fetched {
+  readonly headers: string[]
+  readonly rows: string[][]
+  readonly truncated?: boolean
+}
+
 /**
- * Refreshes one web query. Main resolves the address from the workbook and
- * fetches it; the rows replace the query's range, which grows when more rows
+ * Refreshes one query. A web query's address is resolved from the workbook by
+ * main; a project query reads the project's data as this person. The rows replace the query's range, which grows when more rows
  * come back (rows are inserted when the cells below are taken, as Excel does)
  * and shrinks when fewer do, so no fetched row is dropped and no stale row
  * stays. A ListObject keeps its header cells and its totals row.
@@ -284,6 +315,12 @@ export async function refreshQuery(
   ctx: RefreshContext,
   connection: WorkbookConnection,
 ): Promise<QueryState> {
+  if (connection.kind === 'project') {
+    const found = await window.desktopApi.loadProjectData(connection.data)
+    if (!found.ok) return { phase: 'failed', reason: 'data', message: found.message }
+    if (found.headers.length === 0) return { phase: 'failed', reason: 'empty' }
+    return queriesStore.write(() => land(ctx, connection, found))
+  }
   const result = await window.desktopApi.refreshWorkbookConnection({
     sessionId: ctx.sessionId,
     connectionId: connection.id,
@@ -297,10 +334,25 @@ export async function refreshQuery(
   return queriesStore.write(() => land(ctx, connection, result))
 }
 
+/// The fetched columns in the order of a table's own header cells, which a refresh keeps. Null when the
+/// table has a column the data lacks: its rows would land under the wrong names.
+function underHeaders(worksheet: UniverWorksheet, target: RefreshTarget, header: number, result: Fetched): Fetched | null {
+  const titles = worksheet
+    .getRange(target.startRow + header - 1, target.startColumn, 1, target.width)
+    .getDisplayValues()[0]
+  if (!titles) return null
+  const lower = result.headers.map((name) => name.toLowerCase())
+  const order = titles.map((title) => lower.indexOf(title.toLowerCase()))
+  if (order.includes(-1)) return null
+  const rest = lower.map((_, index) => index).filter((index) => !order.includes(index))
+  const pick = (row: string[]) => [...order, ...rest].map((index) => row[index] ?? '')
+  return { ...result, headers: pick(result.headers), rows: result.rows.map(pick) }
+}
+
 async function land(
   ctx: RefreshContext,
   connection: WorkbookConnection,
-  result: { readonly headers: string[]; readonly rows: string[][] },
+  fetched: Fetched,
 ): Promise<QueryState> {
   const runtime = ctx.tables.univerRef.current
   // The workbook as it is now: a save during the fetch reopened it under a new session.
@@ -313,6 +365,9 @@ async function land(
   if (!runtime || !workbook || !worksheet || !target) return { phase: 'failed', reason: 'target' }
   const preserve = connection.hasTable && connection.headerRows > 0
   const top = preserve ? Math.min(connection.headerRows, target.height) : 0
+  // A web page's columns are the query's own; a database table tied to other data may not be.
+  const result = preserve && connection.kind === 'project' ? underHeaders(worksheet, target, top, fetched) : fetched
+  if (!result) return { phase: 'failed', reason: 'columns' }
   const totals = place.totalsRows
   const body = preserve ? result.rows.length : result.rows.length + 1
   // A table keeps at least one data row; a range keeps at least its first row.
@@ -416,7 +471,13 @@ async function land(
       if (!resized) return { phase: 'failed', reason: 'table' }
     }
     if (extra !== 0 && place.defined !== undefined) moveName(ctx.tables, { ...place, defined: place.defined }, sheetId, grown)
-    return { phase: 'done', at: Date.now(), rows: result.rows.length, dropped: plan.droppedColumns }
+    return {
+      phase: 'done',
+      at: Date.now(),
+      rows: result.rows.length,
+      dropped: plan.droppedColumns,
+      truncated: result.truncated === true,
+    }
   }
   // Not beginUndoBatch: its budget for AI changes drops a large step and leaves older entries to run at
   // addresses the inserted rows have moved.
@@ -439,5 +500,110 @@ async function land(
       }
     }
     batch.dispose()
+  })
+}
+
+const MAX_COLUMNS = 16_384
+
+/// The next `ExternalData_N` no query of this workbook loads to.
+function freeName(runtime: UniverRuntime): string {
+  const used = [
+    ...univerDefinedNames(runtime).map((defined) => defined.getName()),
+    ...queryAnchors(runtime).map((anchor) => anchor.name),
+  ].map((name) => Number(/^ExternalData_(\d+)$/i.exec(name)?.[1]))
+  return `ExternalData_${Math.max(0, ...used.filter(Number.isFinite)) + 1}`
+}
+
+/**
+ * Loads project data into empty cells as a new query. The journal holds it for
+ * the next save, which writes the connection and the name its rows are found by.
+ */
+export async function addQuery(
+  ctx: RefreshContext,
+  input: {
+    readonly name: string
+    readonly data: ProjectTarget
+    /// Asked once the rows are here, so a failed read adds no sheet.
+    readonly destination: () => { readonly sheet: string; readonly row: number; readonly column: number } | null
+  },
+): Promise<QueryState> {
+  const found = await window.desktopApi.loadProjectData(input.data)
+  if (!found.ok) return { phase: 'failed', reason: 'data', message: found.message }
+  if (found.headers.length === 0) return { phase: 'failed', reason: 'empty' }
+  return queriesStore.write(async () => {
+    const runtime = ctx.tables.univerRef.current
+    if (runtime) await queryNames(runtime, ctx.tables.lazyWorkbookRef)
+    const state = ctx.tables.lazyWorkbookRef.current
+    const at = input.destination()
+    const worksheet = at && runtime?.univerAPI.getActiveWorkbook()?.getSheetByName(at.sheet)
+    if (!runtime || !at || !worksheet || !state) return { phase: 'failed', reason: 'target' }
+    const sheetId = worksheet.getSheetId()
+    // A sheet this session added has no protection to read yet.
+    const protection = effectiveSheetProtection(state, sheetId)
+    if (protection?.protected) return { phase: 'failed', reason: 'locked' }
+    const target: RefreshTarget = {
+      sheetName: at.sheet,
+      startRow: at.row,
+      startColumn: at.column,
+      height: found.rows.length + 1,
+      width: found.headers.length,
+    }
+    if (target.startRow + target.height > MAX_SHEET_ROWS || target.startColumn + target.width > MAX_COLUMNS) {
+      return { phase: 'failed', reason: 'room' }
+    }
+    growGridTo(
+      runtime,
+      worksheet,
+      Math.max(worksheet.getMaxRows(), target.startRow + target.height),
+      Math.max(worksheet.getMaxColumns(), target.startColumn + target.width),
+    )
+    if (!state.editJournal.sheets.added.has(sheetId)) {
+      await ensureRowsLoaded(
+        ctx.tables,
+        { runtime, state, worksheet, sheetId },
+        {
+          startRow: target.startRow,
+          endRow: target.startRow + target.height - 1,
+          startColumn: target.startColumn,
+          endColumn: target.startColumn + target.width - 1,
+        },
+      )
+    }
+    const taken = sheetTables(worksheet).some(
+      ({ range }) =>
+        range.startRow < target.startRow + target.height &&
+        range.endRow >= target.startRow &&
+        range.startColumn < target.startColumn + target.width &&
+        range.endColumn >= target.startColumn,
+    )
+    if (taken || !emptyRows(worksheet, target.startRow, target.height, target)) {
+      return { phase: 'failed', reason: 'occupied' }
+    }
+    const defined = freeName(runtime)
+    const values = planTableRefresh(target, found, { headerRows: 1, totalsRows: 0, hasTable: false }).values
+    worksheet
+      .getRange(target.startRow, target.startColumn, values.length, target.width)
+      .setValues(values.map((row) => row.map((value): ICellData => ({ v: value, f: null, si: null, p: null }))))
+    installQueryName(runtime, { id: sheetId, name: at.sheet }, defined, a1(target))
+    recordProjectQuery(state.editJournal, { kind: 'add', name: input.name, defined, sheetId, data: input.data })
+    return { phase: 'done', at: Date.now(), rows: found.rows.length, dropped: 0, truncated: found.truncated }
+  })
+}
+
+/// The queries the next save writes: a new one says where its rows are now, and one undone is dropped.
+export function pendingQueries(
+  runtime: UniverRuntime | null,
+  journal: EditJournal,
+): WorkbookSaveRequest['projectQueries'] {
+  return [...journal.projectQueries.values()].flatMap((change): WorkbookSaveRequest['projectQueries'] => {
+    if (change.kind === 'tie') return [change]
+    const worksheet = runtime?.univerAPI.getActiveWorkbook()?.getSheetBySheetId(change.sheetId)
+    if (!worksheet) return []
+    const sheet = worksheet.getSheetName()
+    const name = queryDestination(runtime, { id: change.sheetId, name: sheet }, change.defined)
+    if (!name) return []
+    const target = a1RangeToTarget(reference(name.getFormulaOrRefString()).range, sheet)
+    if (!target || emptyRows(worksheet, target.startRow, target.height, target)) return []
+    return [{ kind: 'add', name: change.name, defined: change.defined, sheet, range: a1(target), data: change.data }]
   })
 }

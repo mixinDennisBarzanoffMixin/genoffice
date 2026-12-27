@@ -8,6 +8,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
+  Add16Regular,
   ArrowSync16Regular,
   Database16Regular,
   DocumentTable16Regular,
@@ -17,7 +18,7 @@ import {
 } from '@fluentui/react-icons'
 import { dataRows } from '@genoffice/xlsx-gateway/gateway/xlsx-connections'
 
-import type { WorkbookConnection, WorkbookQueriesResult } from '../shared/desktop-api'
+import type { ProjectSources, ProjectTables, WorkbookConnection, WorkbookQueriesResult } from '../shared/desktop-api'
 import { useI18n } from './i18n/locale'
 import {
   connectionOf,
@@ -27,6 +28,7 @@ import {
   type QueryFailure,
   type QueryState,
 } from './queries'
+import { QueriesPicker, type ProjectChoice } from './QueriesPicker'
 
 const KIND_ICON = {
   powerQuery: TableLightning16Regular,
@@ -34,6 +36,7 @@ const KIND_ICON = {
   text: DocumentTable16Regular,
   database: Database16Regular,
   other: PlugConnected16Regular,
+  project: Database16Regular,
 } as const
 
 const KIND_KEY = {
@@ -42,6 +45,7 @@ const KIND_KEY = {
   text: 'dlgQueriesKindText',
   database: 'dlgQueriesKindDatabase',
   other: 'dlgQueriesKindOther',
+  project: 'appQueriesKindProject',
 } as const
 
 const FAILURE_KEY = {
@@ -58,7 +62,9 @@ const FAILURE_KEY = {
   room: 'appQueriesFailRoom',
   beside: 'appQueriesFailBeside',
   locked: 'appQueriesFailLocked',
-} as const satisfies Record<QueryFailure, string>
+  occupied: 'appQueriesFailOccupied',
+  columns: 'appQueriesFailColumns',
+} as const satisfies Record<Exclude<QueryFailure, 'data'>, string>
 
 /// Rows a preview reads from the grid.
 const PREVIEW_ROWS = 6
@@ -84,6 +90,11 @@ export function QueriesPane({
   onGo,
   onRead,
   onDelete,
+  listSources,
+  listTables,
+  selected: selection,
+  onAdd,
+  onTie,
 }: {
   readonly readonly: boolean
   /// The workbook's queries, read when the pane opens and after a save.
@@ -91,7 +102,7 @@ export function QueriesPane({
   readonly connections: readonly WorkbookConnection[]
   /// Changes when the listing must be read again (a new workbook, a save).
   readonly reload: unknown
-  readonly onRefresh: (id: string, connection: WorkbookConnection) => Promise<void>
+  readonly onRefresh: (id: string, connection: WorkbookConnection) => Promise<unknown>
   /// The A1 range a query's rows fill now; null when the sheet no longer holds them.
   readonly onLocate: (place: QueryPlace) => string | null
   /// Returns an error message, or null on success (Go To's resolver).
@@ -100,6 +111,15 @@ export function QueriesPane({
   readonly onRead: (sheet: string, range: string, rows: number, columns: number) => string[][]
   /// Removes the query from the workbook at the next save; its rows stay.
   readonly onDelete: (id: string) => void
+  /// The project's data connections; null where the editor has no project.
+  readonly listSources: () => Promise<ProjectSources>
+  readonly listTables: (source: string) => Promise<ProjectTables>
+  /// The selected cell, `C4`.
+  readonly selected: string
+  /// Loads project data as a new query and saves it into the workbook.
+  readonly onAdd: (choice: ProjectChoice) => Promise<QueryState>
+  /// Ties a database connection of the file to project data, refreshes and saves it.
+  readonly onTie: (query: WorkbookQueriesResult[number], data: ProjectChoice['data']) => Promise<QueryState>
 }): React.JSX.Element | null {
   const { t } = useI18n()
   useSyncExternalStore(queriesStore.subscribe, queriesStore.getVersion)
@@ -108,6 +128,23 @@ export function QueriesPane({
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [section, setSection] = useState<'preview' | 'details' | 'delete' | null>(null)
+  const [sources, setSources] = useState<ProjectSources>(null)
+  /// 'new', or the database query being tied.
+  const [picking, setPicking] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open || readonly) return
+    let alive = true
+    listSources().then(
+      (found) => alive && setSources(found),
+      (err: unknown) => alive && setError(err instanceof Error ? err.message : String(err)),
+    )
+    return () => {
+      alive = false
+    }
+    // read once per open and workbook
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, readonly, reload])
 
   useEffect(() => {
     if (!open) return
@@ -160,15 +197,34 @@ export function QueriesPane({
       const time = new Date(row.state.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
       parts.push(t('appQueriesRefreshedAt', { time }))
       if (row.state.dropped > 0) parts.push(t('appQueriesColumnsLeft', { count: row.state.dropped }))
+      if (row.state.truncated) parts.push(t('appQueriesTruncated', { count: row.state.rows }))
     }
     // wraps between the parts, never inside one
     return parts.map((part) => part.replaceAll(' ', '\u00a0')).join(' · ')
   }
 
-  const failure = (state: QueryState, source: string | undefined): string | null =>
-    state.phase === 'failed'
-      ? t(FAILURE_KEY[state.reason], { host: host(source), status: state.status ?? '' })
-      : null
+  const failure = (state: QueryState, source: string | undefined): string | null => {
+    if (state.phase !== 'failed') return null
+    if (state.reason === 'data') return state.message ? state.message : null
+    return t(FAILURE_KEY[state.reason], { host: host(source), status: state.status ?? '' })
+  }
+  const connected = !readonly && sources && sources.length > 0 ? sources : null
+
+  /// `Sales database · public.orders`, for a query of the project's data.
+  const origin = (connection: WorkbookConnection): string => {
+    if (connection.kind === 'web') return connection.source
+    const name = sources?.find((item) => item.source === connection.data.source)?.name
+    const table = connection.data.table
+    return [name, table ? `${table.schema}.${table.table}` : undefined].filter(Boolean).join(' · ')
+  }
+
+  const pick = async (choice: ProjectChoice): Promise<string | null> => {
+    const tying = rows.find((row) => row.query.id === picking)
+    const state = tying ? await onTie(tying.query, choice.data) : await onAdd(choice)
+    const message = failure(state, undefined)
+    if (message === null) setPicking(null)
+    return message
+  }
 
   return (
     <aside className="queries-pane" aria-label={t('appQueriesConnections')}>
@@ -176,6 +232,12 @@ export function QueriesPane({
         <span className="qp-title" title={t('appQueriesConnections')}>
           {t('appQueriesConnections')}
         </span>
+        {connected && (
+          <button type="button" className="qp-button" onClick={() => setPicking('new')}>
+            <Add16Regular />
+            {t('appQueriesNew')}
+          </button>
+        )}
         {refreshable.length > 0 && (
           <button
             type="button"
@@ -196,7 +258,17 @@ export function QueriesPane({
           ×
         </button>
       </header>
-      <div className="qp-list" role="listbox" aria-label={t('appQueriesConnections')}>
+      {connected && picking !== null && (
+        <QueriesPicker
+          key={picking}
+          sources={connected}
+          tables={listTables}
+          {...(picking === 'new' ? { cell: selection } : {})}
+          onPick={pick}
+          onCancel={() => setPicking(null)}
+        />
+      )}
+      <div hidden={picking !== null} className="qp-list" role="listbox" aria-label={t('appQueriesConnections')}>
         {queries?.length === 0 && <p className="qp-empty">{t('appQueriesEmpty')}</p>}
         {error && (
           <p className="qp-empty qp-error" role="alert">
@@ -206,7 +278,7 @@ export function QueriesPane({
         {rows.map((row) => {
           const Icon = KIND_ICON[row.query.kind]
           const active = selected === row.id
-          const reason = failure(row.state, row.connection?.source)
+          const reason = failure(row.state, row.connection?.kind === 'web' ? row.connection.source : undefined)
           const destination = row.query.destination
           return (
             <div key={row.id} className={`qp-item${active ? ' selected' : ''}`}>
@@ -281,6 +353,11 @@ export function QueriesPane({
                   >
                     {t('appQueriesDetails')}
                   </button>
+                  {connected && row.query.kind === 'database' && destination && row.range && (
+                    <button type="button" className="qp-link" onClick={() => setPicking(row.query.id)}>
+                      {t('appQueriesTie')}
+                    </button>
+                  )}
                   {row.query.kind !== 'powerQuery' && !row.query.bound && (
                     <button
                       type="button"
@@ -320,11 +397,14 @@ export function QueriesPane({
                 <dl className="qp-details">
                   <dt>{t('appQueriesKind')}</dt>
                   <dd>{t(KIND_KEY[row.query.kind])}</dd>
-                  {row.query.source && (
+                  {(row.connection?.kind === 'project' ? origin(row.connection) : row.query.source) && (
                     <>
                       <dt>{t('appQueriesSource')}</dt>
-                      <dd className="qp-source" title={row.query.source}>
-                        {row.query.source}
+                      <dd
+                        className="qp-source"
+                        title={row.connection?.kind === 'project' ? origin(row.connection) : row.query.source}
+                      >
+                        {row.connection?.kind === 'project' ? origin(row.connection) : row.query.source}
                       </dd>
                     </>
                   )}

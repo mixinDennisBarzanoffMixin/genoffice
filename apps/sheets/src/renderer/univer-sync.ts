@@ -1234,6 +1234,41 @@ export function queryDestination(
   return own ? own : queryAnchors(runtime).find((anchor) => anchor.sheetId === sheet.id && anchor.name === name)?.defined
 }
 
+function writeQueryName(
+  runtime: UniverRuntime,
+  sheet: { readonly id: string; readonly name: string },
+  defined: string,
+  range: string,
+): void {
+  const workbook = runtime.univerAPI.getActiveWorkbook()
+  if (!workbook) return
+  const name = `${QUERY_NAME}${sheet.id}|${defined}`
+  // Not the builder: it validates the name as a user's.
+  runtime.univer.__getInjector().get(ICommandService).syncExecuteCommand(SetDefinedNameMutation.id, {
+    unitId: workbook.getId(),
+    id: name,
+    name,
+    formulaOrRefString: `'${sheet.name.replaceAll("'", "''")}'!${range}`,
+    localSheetId: sheet.id,
+    hidden: true,
+  })
+}
+
+/** The editor's name for a query added this session, over its `A1:C4`. */
+export function installQueryName(
+  runtime: UniverRuntime,
+  sheet: { readonly id: string; readonly name: string },
+  defined: string,
+  range: string,
+): void {
+  journalSuppression.active = true
+  try {
+    writeQueryName(runtime, sheet, defined, range.replace(/([A-Z]+)(\d+)/g, '$$$1$$$2'))
+  } finally {
+    journalSuppression.active = false
+  }
+}
+
 /**
  * The name a query table without a table loads to is what says where its rows
  * are. Excel hides most of them and gives several sheets the same one, so Univer
@@ -1263,16 +1298,7 @@ export function installQueryNames(
         return row === null || column === null ? null : formatAddress(row, column).replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2')
       })
       if (cells.includes(null)) continue
-      const name = `${QUERY_NAME}${sheet.id}|${destination.defined}`
-      // Not the builder: it validates the name as a user's.
-      runtime.univer.__getInjector().get(ICommandService).syncExecuteCommand(SetDefinedNameMutation.id, {
-        unitId: workbook.getId(),
-        id: name,
-        name,
-        formulaOrRefString: `'${destination.sheet.replaceAll("'", "''")}'!${cells.join(':')}`,
-        localSheetId: sheet.id,
-        hidden: true,
-      })
+      writeQueryName(runtime, { id: sheet.id, name: destination.sheet }, destination.defined, cells.join(':'))
     }
   } finally {
     journalSuppression.active = false

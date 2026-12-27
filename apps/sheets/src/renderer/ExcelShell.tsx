@@ -3172,7 +3172,7 @@ function Ribbon({
                   label={t('appRefreshQuery')}
                   options={queryConnections.map((c) => ({
                     value: `query-refresh:${c.id}`,
-                    label: `${c.name} — ${queryConnectionHost(c.source)}`,
+                    label: c.kind === 'web' ? `${c.name} — ${queryConnectionHost(c.source)}` : c.name,
                   }))}
                   onPick={onCommand}
                 />

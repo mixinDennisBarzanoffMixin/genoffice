@@ -12,8 +12,9 @@ import {
   readAttribute,
   tableDisplayName,
 } from './xlsx-sheets'
+import { projectDataOf, type ProjectData } from './xlsx-project-query'
 
-export type WorkbookQueryKind = 'powerQuery' | 'web' | 'text' | 'database' | 'other'
+export type WorkbookQueryKind = 'powerQuery' | 'web' | 'text' | 'database' | 'project' | 'other'
 
 export interface WorkbookQuery {
   /// The `<connection>`'s id, which the query's refresh and removal name.
@@ -26,6 +27,8 @@ export interface WorkbookQuery {
   /// connection string can carry credentials).
   readonly source?: string
   readonly description?: string
+  /// The project data a `project` query reads.
+  readonly data?: ProjectData
   /// A PivotTable or the data model reads this connection, so it cannot be removed.
   readonly bound?: true
   /// Where the query's rows are loaded; absent for a connection-only query.
@@ -105,8 +108,11 @@ export function parseConnections(connectionsXml: string): ParsedConnection[] {
     const connectionString = dbPr ? (attribute(dbPr, 'connection') ?? '') : ''
     const webUrl = /<webPr\b[^>]*>/.exec(xml)?.[0]
     const textPr = /<textPr\b[^>]*>/.exec(xml)?.[0]
+    const data = projectDataOf(xml)
     let query: ParsedConnection['query']
-    if (/Provider=Microsoft\.Mashup\.OleDb/i.test(connectionString)) {
+    if (data) {
+      query = { name: connectionName, kind: 'project', data }
+    } else if (/Provider=Microsoft\.Mashup\.OleDb/i.test(connectionString)) {
       query = {
         name: clip(powerQueryName(connectionString) ?? connectionName, MAX_NAME_LENGTH),
         kind: 'powerQuery',

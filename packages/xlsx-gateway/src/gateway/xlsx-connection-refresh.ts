@@ -15,18 +15,20 @@
 /// through the app's normal grid edits, and the save path stores them.
 
 import { listWorkbookQueries, parseConnections, type PartReader } from './xlsx-connections'
+import type { ProjectData } from './xlsx-project-query'
 
 export type { PartReader }
 
 /// A connection the Data menu can refresh, with the range its rows fill.
-export interface RefreshableQuery {
+export type RefreshableQuery = (
+  /// A web query, at the URL the connection reads. A text query reads a local path, which the SSRF gate rejects,
+  /// so text connections are left out of the listing.
+  | { readonly kind: 'web'; readonly source: string }
+  /// A query of the project's own data.
+  | { readonly kind: 'project'; readonly data: ProjectData }
+) & {
   readonly id: string
   readonly name: string
-  /// Always a web query for now: a text query reads a local path, which the
-  /// SSRF gate rejects, so text connections are left out of the listing.
-  readonly kind: 'web'
-  /// The URL the connection reads.
-  readonly source: string
   readonly sheetName: string
   /// The table, or else the defined name, that holds the rows: where they are now is read from it.
   readonly table?: string
@@ -96,12 +98,18 @@ export interface TableRefreshPlan {
 export async function refreshableQueriesOf(read: PartReader): Promise<RefreshableQuery[]> {
   const out: RefreshableQuery[] = []
   for (const query of await listWorkbookQueries(read)) {
-    if (query.kind !== 'web' || !query.source || !query.destination) continue
+    if (!query.destination) continue
+    const from =
+      query.kind === 'project' && query.data
+        ? { kind: 'project' as const, data: query.data }
+        : query.kind === 'web' && query.source
+          ? { kind: 'web' as const, source: query.source }
+          : null
+    if (!from) continue
     out.push({
       id: query.id,
       name: query.name,
-      kind: 'web',
-      source: query.source,
+      ...from,
       sheetName: query.destination.sheet,
       ...(query.destination.table === undefined ? {} : { table: query.destination.table }),
       ...(query.destination.defined === undefined ? {} : { defined: query.destination.defined }),

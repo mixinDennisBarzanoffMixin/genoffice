@@ -10,6 +10,7 @@ import { MAX_PATCH_ENTRY_BYTES } from '../shared/edit-schemas'
 import type { WorkbookChartEdit, WorkbookVisualEdit } from '../shared/edit-schemas'
 import type { SheetFilterState } from './xlsx-filter'
 import type { DefinedNamesState } from './xlsx-defined-names'
+import type { ProjectQueryChange } from './xlsx-project-query'
 import type { SheetPageSetupState } from './xlsx-page-setup'
 import type { SheetRedactionState } from './xlsx-redaction'
 import type {
@@ -109,6 +110,7 @@ export interface StreamingSaveRequest {
   readonly pivotCacheRefreshPaths?: readonly string[] | undefined
   /// Ids of the connections this save removes, with their query tables.
   readonly removedConnections?: readonly string[] | undefined
+  readonly projectQueries?: readonly ProjectQueryChange[] | undefined
   readonly pivotRefreshUpdates?: readonly PivotRefreshUpdate[] | undefined
   readonly visualEdits?: readonly WorkbookVisualEdit[] | undefined
   readonly sparklineAdditions?: readonly SheetSparklineAddition[] | undefined
@@ -241,6 +243,7 @@ export async function saveWorkbookViaSidecar(
       request.redactionStates ?? null,
       request.slicerState ?? null,
       request.removedConnections ?? [],
+      request.projectQueries ?? [],
     )
 
     const replacements = await writePlanContents(workDir, 'replace', plan.replaced)

@@ -62,6 +62,7 @@ import {
   collectFilterStates,
   collectNoteStates,
 } from './univer-sync'
+import { pendingQueries } from './queries'
 import type { LazyWorkbookState, PinnedClosureCell, UniverRuntime } from './univer-state'
 
 export type WorkbookOpen = { reason: WorkbookTransition; onInitialRangeLoaded?: () => void }
@@ -274,6 +275,7 @@ async function save(
   const noteStates = collectNoteStates(ctx.univerRef.current, state)
   const pivotCacheRefreshPaths = [...state.editJournal.pivotCacheRefresh]
   const removedConnections = [...state.editJournal.removedConnections]
+  const projectQueries = pendingQueries(ctx.univerRef.current, state.editJournal)
   // Output-area expansion after layout growth (location ref write-back); the
   // count folds into cacheRefresh.
   const pivotRefreshUpdates = [...state.editJournal.pivotRefreshUpdates].map(
@@ -353,12 +355,15 @@ async function save(
   // Slicer parts address their host sheet by name; the same rename hazard as
   // pivots, so they ride phase two of a split save.
   const heldSlicerState = hasShifts ? slicerState : null
+  // A new query names its sheet and cells as they are after this save's shifts.
+  const heldQueries = hasShifts ? projectQueries : []
   const splitSave =
     heldPivots.length > 0 ||
     heldTables.length > 0 ||
     heldTableEdits.length > 0 ||
     heldNames !== null ||
-    heldSlicerState !== null
+    heldSlicerState !== null ||
+    heldQueries.length > 0
   if (splitSave) {
     const addedSheetIds = state.editJournal.sheets.added
     const strandedHeld = [
@@ -388,6 +393,7 @@ async function save(
     noteStates.length +
     pivotCacheRefreshPaths.length +
     removedConnections.length +
+    projectQueries.length +
     sheetProtections.length +
     (definedNamesState === null ? 0 : 1) +
     (workbookProtectionState === null ? 0 : 1) +
@@ -533,6 +539,7 @@ async function save(
     noteStates,
     pivotCacheRefreshPaths,
     removedConnections,
+    projectQueries,
     pivotRefreshUpdates,
     sheetProtections,
     sparklineAdditions,
@@ -593,6 +600,7 @@ async function save(
       noteStates,
       pivotCacheRefreshPaths,
       removedConnections,
+      projectQueries: hasShifts ? [] : projectQueries,
       pivotRefreshUpdates,
       sheetProtections,
       sparklineAdditions,
@@ -727,6 +735,7 @@ async function save(
         noteStates: [],
         pivotCacheRefreshPaths: [],
         removedConnections: [],
+        projectQueries: heldQueries,
         pivotRefreshUpdates: [],
         sheetProtections: [],
         sparklineAdditions: [],
