@@ -34,6 +34,7 @@ import {
 } from './csv-export'
 import { untilCellDone } from './cell-done'
 import { FORMULA_SETTLE_TIMEOUT_MS, settleFormulas } from './formula-settle'
+import { formulasApplied } from './formula-stream-hold'
 import { isManualCalculation } from './calc-options'
 import {
   gridHolds,
@@ -230,16 +231,8 @@ async function save(
     state?.formulaMode === true &&
     state.flags.preloadComplete &&
     !isManualCalculation(ctx.univerRef.current) &&
-    (await ctx.univerRef.current?.univerAPI
-      .getFormula()
-      .onCalculationResultApplied(FORMULA_SETTLE_TIMEOUT_MS)
-      .then(
-        () => true,
-        (error: unknown) => {
-          console.warn('[sheets] the formulas did not finish calculating', error)
-          return false
-        },
-      ))
+    ctx.univerRef.current !== null &&
+    (await formulasApplied(ctx.univerRef.current, FORMULA_SETTLE_TIMEOUT_MS))
   if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
   if (!state) {
     if (mode !== 'recovery') ctx.setMessage(t('appDemoNoSave'))

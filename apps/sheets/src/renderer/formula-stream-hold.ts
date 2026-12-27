@@ -23,6 +23,8 @@ const NOTIFICATION_MUTATION = 'formula.mutation.set-formula-calculation-notifica
 export const FORMULA_STREAM_HOLD_MS = 1000
 
 interface TriggerControllerInternals {
+  /** the edits waiting out the controller's 100 ms debounce */
+  _waitingCommandQueue?: unknown[]
   _executingDirtyData?: Record<string, unknown>
   _executionInProgressParams?: unknown
   _restartCalculation?: boolean
@@ -35,6 +37,7 @@ interface HoldState {
   timer: ReturnType<typeof setTimeout> | null
   fullRecalc: boolean
   schedule: (() => void) | null
+  release: (() => void) | null
 }
 
 const states = new WeakMap<UniverRuntime, HoldState>()
@@ -82,6 +85,7 @@ export function installFormulaStreamHold(runtime: UniverRuntime): void {
     timer: null,
     fullRecalc: false,
     schedule: null,
+    release: null,
   }
   states.set(runtime, state)
   current = state
@@ -89,12 +93,11 @@ export function installFormulaStreamHold(runtime: UniverRuntime): void {
   const commandService = injector.get(ICommandService)
   const holding = () => Date.now() - state.lastChunkAt < FORMULA_STREAM_HOLD_MS
 
-  const flush = () => {
+  /** Starts the one cycle that covers everything a veto or an interrupted run left uncalculated. */
+  const release = () => {
+    if (state.timer) clearTimeout(state.timer)
     state.timer = null
-    if (holding() || state.inProgress) {
-      schedule()
-      return
-    }
+    state.lastChunkAt = 0
     state.vetoed = false
     const controller = injector.get(TriggerCalculationController) as unknown as
       TriggerControllerInternals | undefined
@@ -113,6 +116,16 @@ export function installFormulaStreamHold(runtime: UniverRuntime): void {
         onlyLocal: true,
       },
     )
+  }
+  state.release = release
+
+  const flush = () => {
+    state.timer = null
+    if (holding() || state.inProgress) {
+      schedule()
+      return
+    }
+    release()
   }
   const schedule = () => {
     if (state.timer) clearTimeout(state.timer)
@@ -139,4 +152,38 @@ export function installFormulaStreamHold(runtime: UniverRuntime): void {
     const params = command.params as { stageInfo?: unknown } | undefined
     state.inProgress = params?.stageInfo != null
   })
+}
+
+/** How often a save looks again while a calculation is owed or running. */
+const APPLIED_POLL_MS = 20
+
+/**
+ * Whether the grid's results include every edit made so far, waiting up to
+ * `timeout` for that. Univer's `onCalculationResultApplied` answers yes when no
+ * cycle starts within 500 ms, so a kick-off the hold vetoed reads as done. This
+ * asks what is still owed instead, and starts what is only being held.
+ */
+export async function formulasApplied(runtime: UniverRuntime, timeout: number): Promise<boolean> {
+  const state = states.get(runtime)
+  if (!state) return false
+  const controller = runtime.univer
+    .__getInjector()
+    .get(TriggerCalculationController) as unknown as TriggerControllerInternals
+  const deadline = Date.now() + timeout
+  while (Date.now() < deadline) {
+    // Without the queue there is no telling whether an edit still waits for its cycle.
+    const queue = controller._waitingCommandQueue
+    if (!queue) return false
+    const running =
+      state.inProgress || (!state.vetoed && controller._executionInProgressParams != null)
+    if (!queue.length && !running) {
+      // A run that ended before it could be restarted dropped the newer edits' dirty ranges.
+      if (!state.vetoed && controller._restartCalculation) state.fullRecalc = true
+      if (!state.fullRecalc && !hasDirtyData(controller._executingDirtyData)) return true
+      state.release?.()
+    }
+    await new Promise((resolve) => setTimeout(resolve, APPLIED_POLL_MS))
+  }
+  console.warn('[sheets] the formulas did not finish calculating')
+  return false
 }
