@@ -68,6 +68,7 @@ import {
   collectFilterStates,
   collectNoteStates,
 } from './univer-sync'
+import { pendingQueries } from './project-queries'
 import type { LazyWorkbookState, PinnedClosureCell, UniverRuntime } from './univer-state'
 
 export type WorkbookOpen = { reason: WorkbookTransition; onInitialRangeLoaded?: () => void }
@@ -294,6 +295,7 @@ async function save(
   const noteStates = collectNoteStates(ctx.univerRef.current, state)
   const pivotCacheRefreshPaths = [...state.editJournal.pivotCacheRefresh]
   const removedConnections = [...state.editJournal.removedConnections]
+  const projectQueries = pendingQueries(ctx.univerRef.current, state.editJournal)
   // Output-area expansion after layout growth (location ref write-back); the
   // count folds into cacheRefresh.
   const pivotRefreshUpdates = [...state.editJournal.pivotRefreshUpdates].map(
@@ -373,12 +375,15 @@ async function save(
   // Slicer parts address their host sheet by name; the same rename hazard as
   // pivots, so they ride phase two of a split save.
   const heldSlicerState = hasShifts ? slicerState : null
+  // A new query names its sheet and cells as they are after this save's shifts.
+  const heldQueries = hasShifts ? projectQueries : []
   const splitSave =
     heldPivots.length > 0 ||
     heldTables.length > 0 ||
     heldTableEdits.length > 0 ||
     heldNames !== null ||
-    heldSlicerState !== null
+    heldSlicerState !== null ||
+    heldQueries.length > 0
   if (splitSave) {
     const addedSheetIds = state.editJournal.sheets.added
     const strandedHeld = [
@@ -408,6 +413,7 @@ async function save(
     noteStates.length +
     pivotCacheRefreshPaths.length +
     removedConnections.length +
+    projectQueries.length +
     sheetProtections.length +
     (definedNamesState === null ? 0 : 1) +
     (workbookProtectionState === null ? 0 : 1) +
@@ -553,6 +559,7 @@ async function save(
     noteStates,
     pivotCacheRefreshPaths,
     removedConnections,
+    projectQueries,
     pivotRefreshUpdates,
     sheetProtections,
     sparklineAdditions,
@@ -619,6 +626,7 @@ async function save(
           noteStates,
           pivotCacheRefreshPaths,
           removedConnections,
+          projectQueries: hasShifts ? [] : projectQueries,
           pivotRefreshUpdates,
           sheetProtections,
           sparklineAdditions,
@@ -673,7 +681,11 @@ async function save(
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
       const slicersLate =
         JSON.stringify(ctx.slicerState ? ctx.slicerState() : null) !== JSON.stringify(slicerState)
+      // A query added or tied meanwhile is in no file yet, and a reinstall would forget it.
       const late =
+        [...state.editJournal.projectQueries.values()].some(
+          (query) => !cellsAtSave.additions.has(query),
+        ) ||
         hasLateStructuralChanges(state.editJournal, cellsAtSave) ||
         movedTabs(ctx, state, sheetOrder) ||
         slicersLate
@@ -754,6 +766,7 @@ async function save(
         ...(heldPivots.length > 0 ? state.editJournal.pivotAdds : []),
         ...(heldTables.length > 0 ? state.editJournal.tableAdds : []),
         ...heldTableEdits,
+        ...(heldQueries.length > 0 ? state.editJournal.projectQueries.values() : []),
       ])
       const additions = new Set([...cellsAtSave.additions].filter((item) => !held.has(item)))
       takeLate(
@@ -795,6 +808,7 @@ async function save(
             noteStates: [],
             pivotCacheRefreshPaths: [],
             removedConnections: [],
+            projectQueries: heldQueries,
             pivotRefreshUpdates: [],
             sheetProtections: [],
             sparklineAdditions: [],

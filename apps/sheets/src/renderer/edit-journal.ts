@@ -11,6 +11,7 @@ import type {
   WorkbookSheetOp,
   WorkbookStructuralOp,
   WorkbookPivotAdd,
+  WorkbookSaveRequest,
   WorkbookStyleEdit,
   WorkbookTableAdd,
   WorkbookTableEdit,
@@ -262,6 +263,8 @@ export interface EditJournal {
   readonly pivotCacheRefresh: Set<string>
   /// Ids of the workbook's connections the next save removes.
   readonly removedConnections: Set<string>
+  /// Project queries the next save writes, by new query name or tied connection.
+  readonly projectQueries: Map<string, ProjectQueryEdit>
   /// Pivots whose layout grew during refresh: cachePath → new output area. On
   /// save, the pivotTableDefinition's location ref is widened to the new area
   /// (multiple refreshes of the same pivot keep only the last one). When relayout
@@ -374,6 +377,7 @@ export function createEditJournal(): EditJournal {
     notePictures: [],
     pivotCacheRefresh: new Set(),
     removedConnections: new Set(),
+    projectQueries: new Map(),
     pivotRefreshUpdates: new Map(),
   }
 }
@@ -382,8 +386,25 @@ export function recordNoteChange(journal: EditJournal, sheetId: string): void {
   journal.noteDirty.add(sheetId)
 }
 
+type ProjectData = Extract<WorkbookSaveRequest['projectQueries'][number], { kind: 'tie' }>['data']
+
+export type ProjectQueryEdit =
+  | {
+      readonly kind: 'add'
+      readonly name: string
+      readonly defined: string
+      readonly sheetId: string
+      readonly data: ProjectData
+    }
+  | { readonly kind: 'tie'; readonly connectionId: string; readonly data: ProjectData }
+
+export function recordProjectQuery(journal: EditJournal, edit: ProjectQueryEdit): void {
+  journal.projectQueries.set(edit.kind === 'add' ? `add:${edit.sheetId}:${edit.defined}` : `tie:${edit.connectionId}`, edit)
+}
+
 export function recordConnectionRemoval(journal: EditJournal, id: string): void {
   journal.removedConnections.add(id)
+  journal.projectQueries.delete(`tie:${id}`)
 }
 
 export function recordPivotCacheRefresh(journal: EditJournal, cachePath: string): void {
@@ -2711,7 +2732,7 @@ export function journalSize(journal: EditJournal): number {
   for (const picture of journal.notePictures) {
     if (!isSheetRemoved(journal, picture.sheetId)) total += 1
   }
-  total += journal.pivotCacheRefresh.size + journal.removedConnections.size
+  total += journal.pivotCacheRefresh.size + journal.removedConnections.size + journal.projectQueries.size
   for (const [sheetId, links] of journal.hyperlinks) {
     if (!isSheetRemoved(journal, sheetId)) total += links.size
   }

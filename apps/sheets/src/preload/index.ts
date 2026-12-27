@@ -72,6 +72,12 @@ import type {
   WorkbookTabsResult,
 } from '../shared/desktop-api'
 import {
+  projectRowsSchema,
+  projectSourcesSchema,
+  projectTablesSchema,
+  projectTargetSchema,
+} from '../shared/project-data'
+import {
   HEADER_FOOTER_PICTURE_POSITION,
   IPC_CHANNELS,
   MAX_CREATE_DOCUMENT_CONTENT_CHARS,
@@ -450,6 +456,18 @@ const desktopApi: DesktopApi = {
     })
     return parseWorkbookRedactionsResult(result)
   },
+  async listProjectSources() {
+    return projectSourcesSchema.parse(await ipcRenderer.invoke(IPC_CHANNELS.listProjectSources))
+  },
+
+  async listProjectTables(request) {
+    return projectTablesSchema.parse(await ipcRenderer.invoke(IPC_CHANNELS.listProjectTables, request))
+  },
+
+  async loadProjectData(target) {
+    return projectRowsSchema.parse(await ipcRenderer.invoke(IPC_CHANNELS.loadProjectData, target))
+  },
+
   async readWorkbookQueries(request) {
     if (!isRecord(request) || !isUuid(request.sessionId)) {
       throw new Error('Invalid queries request.')
@@ -1570,8 +1588,8 @@ function parseWorkbookConnection(input: unknown): WorkbookConnection {
     !isRecord(input) ||
     typeof input.id !== 'string' ||
     typeof input.name !== 'string' ||
-    input.kind !== 'web' ||
-    typeof input.source !== 'string' ||
+    (input.kind !== 'web' && input.kind !== 'project') ||
+    (input.kind === 'web' && typeof input.source !== 'string') ||
     typeof input.sheetName !== 'string' ||
     typeof input.range !== 'string' ||
     !isRowCount(input.headerRows) ||
@@ -1585,8 +1603,9 @@ function parseWorkbookConnection(input: unknown): WorkbookConnection {
   return {
     id: input.id,
     name: input.name,
-    kind: input.kind,
-    source: input.source,
+    ...(input.kind === 'web'
+      ? { kind: input.kind, source: input.source as string }
+      : { kind: input.kind, data: projectTargetSchema.parse(input.data) }),
     sheetName: input.sheetName,
     range: input.range,
     headerRows: input.headerRows,
@@ -2783,6 +2802,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
   cappedArray('data-validation states', input.dvStates, 1_000)
   cappedArray('page-setup states', input.pageSetupStates, 1_000)
   cappedArray('note states', input.noteStates, 1_000)
+  cappedArray('project queries', input.projectQueries, 1_000)
   cappedArray('removed connections', input.removedConnections, 1_000)
   if (input.removedConnections.some((id) => typeof id !== 'string'))
     invalid('removed connections: malformed entry')
@@ -2902,6 +2922,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
     input.noteStates.length === 0 &&
     input.pivotCacheRefreshPaths.length === 0 &&
     input.removedConnections.length === 0 &&
+    input.projectQueries.length === 0 &&
     input.pivotRefreshUpdates.length === 0 &&
     input.sheetProtections.length === 0 &&
     input.definedNamesState === null &&

@@ -87,6 +87,7 @@ import {
 } from '@genoffice/electron-utils'
 import { createMainProcessProxyDispatcher } from '@genoffice/electron-utils/main-proxy'
 import { fetchRemoteTable } from '@genoffice/electron-utils/remote-table'
+import { projectRows, projectSources, projectTables } from './project-data'
 import { createI18n, getUiLang, type Lang, normalizeLang, setUiLang } from '@genoffice/i18n'
 import { ProjectStore } from '@genoffice/project-store'
 
@@ -180,6 +181,11 @@ import {
   workbookMediaResultSchema,
   workbookConnectionsRequestSchema,
   workbookConnectionsResultSchema,
+  projectRowsSchema,
+  projectSourcesSchema,
+  projectTablesRequestSchema,
+  projectTablesSchema,
+  projectTargetSchema,
   workbookPivotRequestSchema,
   workbookRefreshRequestSchema,
   workbookRefreshResultSchema,
@@ -3845,6 +3851,22 @@ export function registerSheetsIpc(): void {
     })
   })
 
+  ipcMain.handle(IPC_CHANNELS.listProjectSources, async (event) => {
+    sessionFor(event)
+    return projectSourcesSchema.parse(await projectSources())
+  })
+
+  ipcMain.handle(IPC_CHANNELS.listProjectTables, async (event, input: unknown) => {
+    sessionFor(event)
+    return projectTablesSchema.parse(await projectTables(projectTablesRequestSchema.parse(input).source))
+  })
+
+  // The data service reads the named table under the permissions of the person at the editor.
+  ipcMain.handle(IPC_CHANNELS.loadProjectData, async (event, input: unknown) => {
+    sessionFor(event)
+    return projectRowsSchema.parse(await projectRows(projectTargetSchema.parse(input)))
+  })
+
   ipcMain.handle(IPC_CHANNELS.readWorkbookRedactions, async (event, input: unknown) => {
     const entry = sessionFor(event)
     const request = workbookRedactionsRequestSchema.parse(input)
@@ -5151,6 +5173,7 @@ async function writeWorkbookTo(
       formulaValues,
       pivotCacheRefreshPaths: request.pivotCacheRefreshPaths,
       removedConnections: request.removedConnections,
+      projectQueries: request.projectQueries,
       // Output-area expansion from layout growth: sheetId → sheet name; the part
       // path is resolved by the gateway.
       pivotRefreshUpdates: request.pivotRefreshUpdates.map((update) => ({

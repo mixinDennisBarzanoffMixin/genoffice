@@ -5,6 +5,7 @@ import {
   journalSize,
   recordCellImageAdd,
   recordHyperlinkEdit,
+  recordProjectQuery,
   recordSetRangeValues,
   recordStructuralOp,
   recordSheetDuplicate,
@@ -27,6 +28,23 @@ const workbook = (...sheets: Array<[string, string]>) =>
   ({ sheets: sheets.map(([id, name]) => ({ id, name })) }) as unknown as WorkbookFile
 
 describe('rebaseJournal', () => {
+  it('does not send again a new query that a save has written', () => {
+    const journal = createEditJournal()
+    recordProjectQuery(journal, {
+      kind: 'add',
+      name: 'orders',
+      defined: 'ExternalData_1',
+      sheetId: 'sheet-1',
+      data: { source: 'source_1', table: { schema: 'public', table: 'orders' } },
+    })
+    const sent = snapshotSent(journal)
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 0, count: 1 })
+    const file = workbook(['sheet-1', 'Sheet 1'])
+    rebaseJournal(journal, sent, file, file, false)
+
+    expect(journal.projectQueries.size).toBe(0)
+  })
+
   it('removes and renames in the saved file what was undone while it was written', () => {
     const journal = createEditJournal()
     recordSheetInsert(journal, 'grid-1', 'Added')
