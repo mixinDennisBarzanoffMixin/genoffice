@@ -4,6 +4,7 @@
 /// — stay byte-verbatim.
 
 import { withFutureFunctionMarkers } from './future-functions'
+import { qualifierMatches } from './xlsx-structure'
 
 export class DefinedNameError extends Error {}
 
@@ -12,6 +13,9 @@ export interface DefinedNameEntry {
   readonly formula: string
   /// localSheetId (position in workbook sheet order) for sheet-scoped names.
   readonly sheetIndex?: number | undefined
+  /// A query table's destination: only the reference of the name the file
+  /// already has is rewritten, whatever else that name is.
+  readonly query?: true | undefined
 }
 
 export interface DefinedNamesState {
@@ -27,6 +31,9 @@ export interface DefinedNamesState {
 const NAME_PATTERN = /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u
 const CELL_REF_PATTERN = /^(?:[A-Za-z]{1,3}[0-9]+|[Rr][0-9]*[Cc][0-9]*)$/
 
+/// The sheet qualifier of a reference; a quoted sheet name may hold a `!`.
+const sheetOf = (ref: string) => ref.slice(0, ref.lastIndexOf('!'))
+
 export function applyDefinedNamesState(workbookXml: string, state: DefinedNamesState): string {
   const preserved = new Set(state.preserveNames)
   const preservedKeys = new Set<string>()
@@ -37,7 +44,8 @@ export function applyDefinedNamesState(workbookXml: string, state: DefinedNamesS
     preservedKeys.add(`${unescapeXml(name)}\u0000${scope === undefined ? -1 : Number(scope)}`)
   }
   const seen = new Set<string>()
-  for (const entry of state.names) {
+  const modeled = state.names.filter((entry) => !entry.query)
+  for (const entry of modeled) {
     validateName(entry.name)
     const key = `${entry.name}\u0000${entry.sheetIndex ?? -1}`
     if (preservedKeys.has(key)) {
@@ -52,9 +60,31 @@ export function applyDefinedNamesState(workbookXml: string, state: DefinedNamesS
     seen.add(key)
   }
 
+  const rewritten = new Set<string>()
+  const moved = workbookXml.replace(
+    /(<definedName\b[^>]*>)([\s\S]*?)<\/definedName>/g,
+    (element, open: string, text: string) => {
+      const name = unescapeXml(/\bname="([^"]*)"/.exec(open)?.[1] ?? '')
+      const scope = /\blocalSheetId="(\d+)"/.exec(open)?.[1]
+      const query = state.names.find(
+        (entry) =>
+          entry.query &&
+          entry.name === name &&
+          (scope === undefined
+            ? // The file may leave a sheet name bare that the editor writes quoted.
+              qualifierMatches(sheetOf(unescapeXml(text)), sheetOf(entry.formula).replace(/^'|'$/g, '').replaceAll("''", "'"))
+            : entry.sheetIndex === Number(scope)),
+      )
+      if (!query) return element
+      const next = `${open}${escapeXmlText(query.formula)}</definedName>`
+      rewritten.add(next)
+      return next
+    },
+  )
+
   // Drop every modeled entry from the existing section, keeping built-ins,
   // hidden names, and preserve-listed ones in place.
-  const xml = workbookXml.replace(
+  const xml = moved.replace(
     /<definedName\b[^>]*>[\s\S]*?<\/definedName>|<definedName\b[^>]*\/>/g,
     (element) => {
       const name = /\bname="([^"]*)"/.exec(element)?.[1] ?? ''
@@ -62,12 +92,13 @@ export function applyDefinedNamesState(workbookXml: string, state: DefinedNamesS
       const keep =
         unescaped.startsWith('_xlnm') ||
         /\bhidden="(?:1|true)"/.test(element) ||
-        preserved.has(unescaped)
+        preserved.has(unescaped) ||
+        rewritten.has(element)
       return keep ? element : ''
     },
   )
 
-  const additions = state.names
+  const additions = modeled
     .map(
       (entry) =>
         `<definedName name="${escapeXmlAttribute(entry.name)}"` +

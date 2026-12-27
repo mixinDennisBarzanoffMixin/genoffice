@@ -28,6 +28,9 @@ export interface RefreshableQuery {
   /// The URL the connection reads.
   readonly source: string
   readonly sheetName: string
+  /// The table, or else the defined name, that holds the rows: where they are now is read from it.
+  readonly table?: string
+  readonly defined?: string
   /// A1 range of the loaded rows, header included.
   readonly range: string
   /// Rows at the top of the range that are the query's header (0 or 1).
@@ -100,6 +103,8 @@ export async function refreshableQueriesOf(read: PartReader): Promise<Refreshabl
       kind: 'web',
       source: query.source,
       sheetName: query.destination.sheet,
+      ...(query.destination.table === undefined ? {} : { table: query.destination.table }),
+      ...(query.destination.defined === undefined ? {} : { defined: query.destination.defined }),
       range: query.destination.range,
       headerRows: query.destination.headerRows,
       totalsRows: query.destination.totalsRows,

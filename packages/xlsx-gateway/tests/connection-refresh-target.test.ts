@@ -81,6 +81,7 @@ describe('refreshableQueriesOf', () => {
         headerRows: 1,
         totalsRows: 0,
         hasTable: true,
+        table: 'Rates',
       },
       {
         id: '4',
@@ -92,6 +93,7 @@ describe('refreshableQueriesOf', () => {
         headerRows: 1,
         totalsRows: 0,
         hasTable: false,
+        defined: 'ExternalData_1',
       },
     ])
   })
