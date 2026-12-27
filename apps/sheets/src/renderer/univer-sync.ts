@@ -26,7 +26,9 @@ import {
   VerticalAlign,
   WrapStrategy,
   type CustomData,
+  generateRandomId,
 } from '@univerjs/core'
+import { SetDefinedNameMutation } from '@univerjs/engine-formula'
 import { IFindReplaceService } from '@univerjs/preset-sheets-find-replace'
 import type { IFilterColumn } from '@univerjs/preset-sheets-filter'
 import { CustomFilterOperator, SheetsFilterService } from '@univerjs/sheets-filter'
@@ -58,6 +60,7 @@ import type {
 import {
   columnIndex,
   columnLabel,
+  formatAddress,
   parseAddress,
   parseRange,
   rangeCellCount,
@@ -155,6 +158,7 @@ import {
 import { INDENT_STEP_PX } from './selection-format'
 import type { StructuralOp } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 import {
+  fileToScreen,
   fileRangeToScreenRange,
   fileRangeToScreenRanges,
   indexedThroughScreenRow,
@@ -1145,7 +1149,7 @@ export function applyDefinedNames(
   state: LazyWorkbookState,
 ): void {
   const workbook = runtime?.univerAPI.getActiveWorkbook()
-  if (!workbook) return
+  if (!runtime || !workbook) return
   // Excel allows one definition per (name, scope) and resolves sheet-scope
   // first, workbook-scope second. Univer's name table is keyed by name alone
   // (first insert wins), so a #REF! sheet-scoped residue — Excel leaves those
@@ -1173,6 +1177,11 @@ export function applyDefinedNames(
         if (defined.sheetIndex !== undefined && localSheetId === undefined) {
           throw new Error('Scope index out of range.')
         }
+        // Excel scopes names such as ExternalData_1 to a sheet each; Univer's builder refuses a name twice.
+        if (localSheetId !== undefined && univerDefinedNames(runtime).some((other) => other.getName() === defined.name)) {
+          registerDefinedName(runtime, { name: defined.name, formula: defined.formula, localSheetId, hidden: false })
+          continue
+        }
         const wb = workbook as unknown as {
           newDefinedNameBuilder(): {
             load(param: Record<string, unknown>): { build(): unknown }
@@ -1194,6 +1203,67 @@ export function applyDefinedNames(
         // Names the engine can't model stay file-only; the save keeps them.
         state.uninstalledDefinedNames.add(defined.name)
       }
+    }
+  } finally {
+    journalSuppression.active = false
+  }
+}
+
+/// Puts a sheet-scoped name in Univer's table under an id of its own.
+function registerDefinedName(
+  runtime: UniverRuntime,
+  name: { readonly name: string; readonly formula: string; readonly localSheetId: string; readonly hidden: boolean },
+): void {
+  const workbook = runtime.univerAPI.getActiveWorkbook()
+  if (!workbook) return
+  runtime.univer.__getInjector().get(ICommandService).syncExecuteCommand(SetDefinedNameMutation.id, {
+    unitId: workbook.getId(),
+    id: generateRandomId(),
+    name: name.name,
+    formulaOrRefString: name.formula,
+    localSheetId: name.localSheetId,
+    hidden: name.hidden,
+  })
+}
+
+/**
+ * The name a query table without a table loads to is what says where its rows
+ * are, and Excel hides most of them, so they are not among the workbook's
+ * modeled names. Univer has to hold them to move them with rows and undo.
+ */
+export function installQueryNames(
+  runtime: UniverRuntime,
+  state: LazyWorkbookState,
+  queries: readonly { readonly destination?: { readonly sheet: string; readonly range: string; readonly defined?: string | undefined } | undefined }[],
+): void {
+  // The workbook may have been closed or reopened while its queries were read.
+  if (!runtime.univerAPI.getActiveWorkbook()) return
+  journalSuppression.active = true
+  try {
+    for (const query of queries) {
+      const destination = query.destination
+      if (destination?.defined === undefined) continue
+      const sheet = state.file.sheets.find((candidate) => candidate.name === destination.sheet)
+      if (!sheet) continue
+      const known = univerDefinedNames(runtime).some(
+        (other) => other.getName() === destination.defined && other.getLocalSheetId() === sheet.id,
+      )
+      if (known) continue
+      // Rows and columns may have moved since the file was read.
+      const ops = state.editJournal.structuralOps.get(sheet.id) ?? []
+      const cells = destination.range.split(':').map((cell) => {
+        const parsed = parseAddress(cell)
+        const row = fileToScreen(ops, 'row', parsed.row)
+        const column = fileToScreen(ops, 'column', parsed.column)
+        return row === null || column === null ? null : formatAddress(row, column).replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2')
+      })
+      if (cells.includes(null)) continue
+      registerDefinedName(runtime, {
+        name: destination.defined,
+        formula: `'${destination.sheet.replaceAll("'", "''")}'!${cells.join(':')}`,
+        localSheetId: sheet.id,
+        hidden: true,
+      })
     }
   } finally {
     journalSuppression.active = false

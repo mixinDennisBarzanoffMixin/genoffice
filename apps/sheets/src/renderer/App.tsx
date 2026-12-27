@@ -499,7 +499,7 @@ import { installThreadedCommentAffordances, type ThreadHover } from './threaded-
 import { threadPane, threadStore } from './threaded-comments'
 import { ThreadHoverCard, ThreadedCommentsPane } from './ThreadedCommentsPane'
 import { QueriesPane } from './QueriesPane'
-import { a1, presentRange, queriesStore, refreshQuery } from './queries'
+import { a1, presentRange, queriesStore, queryNames, refreshQuery } from './queries'
 import { NotePictureHoverCard, NotePicturesPane } from './NotePicturesPane'
 import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
@@ -5720,6 +5720,12 @@ export function App({
     // a save reopens the same workbook: the user goes on with the comment they were on
     if (opts.reason !== 'saved') threadPane.close()
     applyDefinedNames(univerRef.current, selected, state)
+    // A viewer's listing comes without what refreshing needs, and a viewer refreshes nothing.
+    if (!selected.readOnly && univerRef.current) {
+      void queryNames(univerRef.current, state).catch((err: unknown) =>
+        console.error('queries: the names they load to could not be read', err),
+      )
+    }
     const runtime = univerRef.current
     if (runtime) {
       const restore = viewRestoreRef.current

@@ -18,8 +18,8 @@ import { growGridTo } from './grid-growth'
 import { fileTableId } from './file-tables'
 import { ensureRowsLoaded, resizeTable, type TableDesignContext } from './table-design-actions'
 import { effectiveSheetProtection } from './sheet-protection'
-import { univerDefinedNames } from './univer-sync'
-import type { UniverWorksheet } from './univer-state'
+import { installQueryNames, univerDefinedNames } from './univer-sync'
+import type { LazyWorkbookState, UniverRuntime, UniverWorksheet } from './univer-state'
 
 export type Query = WorkbookQueriesResult[number]
 
@@ -259,6 +259,23 @@ function moveName(
   name.setRef(`${qualifiedRange(place.sheet, absolute)}`)
 }
 
+const names = new WeakMap<LazyWorkbookState, Promise<void>>()
+
+/** Has Univer hold the names this opening of the workbook's queries load to, read once. */
+export function queryNames(runtime: UniverRuntime, state: LazyWorkbookState): Promise<void> {
+  const known = names.get(state)
+  if (known) return known
+  const next = window.desktopApi.readWorkbookQueries({ sessionId: state.file.sessionId }).then(
+    (queries) => installQueryNames(runtime, state, queries),
+    (err: unknown) => {
+      names.delete(state)
+      throw err
+    },
+  )
+  names.set(state, next)
+  return next
+}
+
 /**
  * Refreshes one web query. Main resolves the address from the workbook and
  * fetches it; the rows replace the query's range, which grows when more rows
@@ -289,6 +306,9 @@ async function land(
   result: { readonly headers: string[]; readonly rows: string[][] },
 ): Promise<QueryState> {
   const runtime = ctx.tables.univerRef.current
+  // The workbook as it is now: a save during the fetch reopened it under a new session.
+  const reopened = ctx.tables.lazyWorkbookRef.current
+  if (connection.table === undefined && runtime && reopened) await queryNames(runtime, reopened)
   const workbook = runtime?.univerAPI.getActiveWorkbook()
   const worksheet = workbook?.getSheetByName(connection.sheetName)
   const place = { ...connection, sheet: connection.sheetName, totalsRows: Math.max(0, connection.totalsRows) }

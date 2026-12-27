@@ -60,7 +60,6 @@ const FAILURE_KEY = {
   locked: 'appQueriesFailLocked',
 } as const satisfies Record<QueryFailure, string>
 
-/// Data rows of an A1 range such as `A1:D21`, without its header and totals rows.
 /// Rows a preview reads from the grid.
 const PREVIEW_ROWS = 6
 const PREVIEW_COLUMNS = 4
