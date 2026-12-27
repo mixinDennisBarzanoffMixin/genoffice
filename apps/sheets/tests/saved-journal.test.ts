@@ -5,9 +5,11 @@ import {
   recordHyperlinkEdit,
   recordStructuralOp,
   recordSheetDuplicate,
+  recordSheetHidden,
   recordSheetInsert,
   recordSheetRemove,
   recordSheetRename,
+  recordSheetTabColor,
   toSaveHyperlinkEdits,
   toSaveSheetOps,
 } from '../src/renderer/edit-journal'
@@ -46,6 +48,9 @@ describe('rebaseJournal', () => {
   it('sends nothing more for a removed sheet, and no row change twice for a copied one', () => {
     const journal = createEditJournal()
     recordHyperlinkEdit(journal, 'sheet-2', 0, 0, 'https://example.com')
+    recordSheetRename(journal, 'sheet-2', 'Gone', 'Sheet 2')
+    recordSheetHidden(journal, 'sheet-2', true, false)
+    recordSheetTabColor(journal, 'sheet-2', '#FF0000', undefined)
     recordSheetRemove(journal, 'sheet-2')
     recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 0, count: 1 })
     const sent = snapshotSent(journal)
@@ -56,6 +61,7 @@ describe('rebaseJournal', () => {
 
     expect(toSaveHyperlinkEdits(journal)).toEqual([])
     expect([...journal.structuralOps]).toEqual([])
+    expect(toSaveSheetOps(journal)).toEqual([expect.objectContaining({ kind: 'duplicate-sheet' })])
   })
 
   it('moves the marks that withhold cells with the rows the save wrote', () => {

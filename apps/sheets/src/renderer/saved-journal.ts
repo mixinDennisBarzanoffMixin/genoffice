@@ -179,12 +179,6 @@ export function rebaseJournal(
     sheets.added.delete(sheetId)
     if (name !== undefined && name !== sheet.name) sheets.renamed.set(sheetId, name)
   }
-  // A removal that is written cannot be undone while it is (see `deleting`).
-  for (const sheetId of sent.sheets.removed) {
-    if (sent.sheets.added.has(sheetId)) continue
-    sheets.removed.delete(sheetId)
-    purge(journal, sheetId)
-  }
   settle(sheets.renamed, sent.sheets.renamed, (sheetId) => must(journal, before, sheetId).name)
   // Back under its old name: nothing to rename.
   for (const [sheetId, name] of sheets.renamed) {
@@ -197,6 +191,12 @@ export function rebaseJournal(
     const color = original(sheetId)?.tabColor
     return color === undefined ? null : color
   })
+  // After the settings, which may name a removed sheet again. A removal that is written cannot be undone while it is (see `deleting`).
+  for (const sheetId of sent.sheets.removed) {
+    if (sent.sheets.added.has(sheetId)) continue
+    sheets.removed.delete(sheetId)
+    purge(journal, sheetId)
+  }
   sheets.orderDirty = moved
 }
 
