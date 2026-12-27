@@ -1,6 +1,7 @@
 import { DeviceInputEventType } from '@univerjs/engine-render'
 import { KeyCode } from '@univerjs/ui'
 import { untilCellDone } from './cell-done'
+import { untilTyped } from './typed-before-load'
 import {
   carryLateJournalCells,
   journalSize,
@@ -11,7 +12,7 @@ import {
 } from './edit-journal'
 import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
 import { growGridTo } from './grid-growth'
-import { dropUndo } from './undo-carry'
+import { dropClosureUndo, dropUndo } from './undo-carry'
 import { rebaseJournal, rekeyWritten, type SentSnapshot } from './saved-journal'
 import type { SaveContext } from './save-actions'
 import { getScrollAnchor } from './univer-sync'
@@ -99,6 +100,9 @@ export function takeLate(
   // back, also when the save that follows fails and the grid stays.
   const { added, removed } = sent.snapshot.sheets
   if ([...removed].some((sheetId) => !added.has(sheetId))) dropUndo(ctx.univerRef.current)
+  // Picture and chart steps restore the journal as it was before the write:
+  // after it they would leave a picture in the cell and bring its drawing back.
+  else if (sent.snapshot.drawings) dropClosureUndo(ctx.univerRef.current)
 }
 
 /**
@@ -248,6 +252,7 @@ export async function reopenCarryingLateEdits(
   cellsAtSave: JournalCellSnapshot,
   file: WorkbookFile,
 ): Promise<boolean> {
+  await untilTyped()
   await untilCellDone(ctx.univerRef.current, () => ctx.lazyWorkbookRef.current === state)
   if (ctx.lazyWorkbookRef.current !== state) return true
   ctx.stashViewRestore(currentView(ctx))

@@ -163,10 +163,12 @@ export function applyAiTableRowAdd(
   // Absolute sheet row: header is tableEntry.area.startRow (0-based),
   // data starts at startRow + 1.  Insert before this row in the sheet.
   const sheetRow = tableEntry.area.startRow + insertDataRow
+  // Changing the sheet's rows or columns moves the entry too: read it first.
+  const area = { ...tableEntry.area }
   worksheet.insertRowsBefore(sheetRow, count)
   // Expand the journal entry's area
   updateTableAdd(state.editJournal, op.sheetId, op.tableName, {
-    area: { ...tableEntry.area, endRow: tableEntry.area.endRow + count },
+    area: { ...area, endRow: area.endRow + count },
   })
 }
 
@@ -184,9 +186,11 @@ export function applyAiTableRowDelete(
   if (!worksheet) throw new Error(`Unknown sheet: ${op.sheetId}`)
   const count = op.count ?? 1
   const sheetRow = tableEntry.area.startRow + op.row // 1-based data row → absolute
+  // Changing the sheet's rows or columns moves the entry too: read it first.
+  const area = { ...tableEntry.area }
   worksheet.deleteRows(sheetRow, count)
   updateTableAdd(state.editJournal, op.sheetId, op.tableName, {
-    area: { ...tableEntry.area, endRow: tableEntry.area.endRow - count },
+    area: { ...area, endRow: area.endRow - count },
   })
 }
 
@@ -204,11 +208,14 @@ export function applyAiTableColumnDelete(
   if (!worksheet) throw new Error(`Unknown sheet: ${op.sheetId}`)
   const count = op.count ?? 1
   const sheetCol = tableEntry.area.startColumn + op.column - 1
+  // Changing the sheet's rows or columns moves the entry too: read it first.
+  const area = { ...tableEntry.area }
+  const columnNames = [...tableEntry.columnNames]
   worksheet.deleteColumns(sheetCol, count)
-  const newCols = [...tableEntry.columnNames]
+  const newCols = [...columnNames]
   newCols.splice(op.column - 1, count)
   updateTableAdd(state.editJournal, op.sheetId, op.tableName, {
-    area: { ...tableEntry.area, endColumn: tableEntry.area.endColumn - count },
+    area: { ...area, endColumn: area.endColumn - count },
     columnNames: newCols,
   })
 }
@@ -228,9 +235,12 @@ export function applyAiTableColumnAdd(
   const tableCols = tableEntry.area.endColumn - tableEntry.area.startColumn + 1
   const insertTableCol = op.column ?? tableCols + 1
   const sheetCol = tableEntry.area.startColumn + insertTableCol - 1
+  // Changing the sheet's rows or columns moves the entry too: read it first.
+  const area = { ...tableEntry.area }
+  const columnNames = [...tableEntry.columnNames]
   worksheet.insertColumnsBefore(sheetCol, count)
   // Update column names list (insert placeholder(s) before insertTableCol-1)
-  const newCols = [...tableEntry.columnNames]
+  const newCols = [...columnNames]
   for (let i = 0; i < count; i += 1) {
     const colName = i === 0 ? op.columnName : `${op.columnName}${i + 1}`
     newCols.splice(insertTableCol - 1 + i, 0, colName)
@@ -238,11 +248,11 @@ export function applyAiTableColumnAdd(
   // Write the header cell(s) so the worksheet reflects the new name(s)
   for (let i = 0; i < count; i += 1) {
     worksheet
-      .getRange(tableEntry.area.startRow, sheetCol + i)
+      .getRange(area.startRow, sheetCol + i)
       .setValue(newCols[insertTableCol - 1 + i] ?? '')
   }
   updateTableAdd(state.editJournal, op.sheetId, op.tableName, {
-    area: { ...tableEntry.area, endColumn: tableEntry.area.endColumn + count },
+    area: { ...area, endColumn: area.endColumn + count },
     columnNames: newCols,
   })
 }

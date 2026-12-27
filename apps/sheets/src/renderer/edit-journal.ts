@@ -1,3 +1,4 @@
+import { shiftPending } from './shift-pending'
 import { BorderStyleTypes, CellValueType } from '@univerjs/core'
 import { input } from '../shared/recalc-input'
 
@@ -216,6 +217,9 @@ export interface EditJournal {
   readonly pivotAdds: WorkbookPivotAdd[]
   /// Sparkline groups created this session (x14 extLst on save).
   readonly sparklineAdds: SparklineAddEntry[]
+  /** Slicers inserted, changed or removed and not yet in the file; the save
+   *  takes their state from the panels. */
+  slicersDirty: boolean
   readonly sheets: SheetJournal
   /// Sheets whose filter changed; the save snapshots their live filter model
   /// instead of replaying mutations.
@@ -350,6 +354,7 @@ export function createEditJournal(): EditJournal {
     tableEdits: new Map(),
     pivotAdds: [],
     sparklineAdds: [],
+    slicersDirty: false,
     sheets: {
       added: new Map(),
       removed: new Set(),
@@ -1660,6 +1665,14 @@ export function recordStructuralOp(
   // Merges don't move cells; covered-cell clears arrive as value mutations.
   // (`in` narrowing: TS doesn't compose `||` checks on multi-literal kinds.)
   if (!('index' in op)) return
+  if (op.kind !== 'move-rows') {
+    shiftPending(journal, sheetId, {
+      axis: op.kind === 'insert-cols' || op.kind === 'remove-cols' ? 'column' : 'row',
+      index: op.index,
+      count: op.count,
+      removing: op.kind === 'remove-rows' || op.kind === 'remove-cols',
+    })
+  }
   const rowColumnOp = op
   const axis = op.kind === 'insert-cols' || op.kind === 'remove-cols' ? 'column' : 'row'
   const removing = op.kind === 'remove-rows' || op.kind === 'remove-cols'
@@ -2703,6 +2716,7 @@ export function journalSize(journal: EditJournal): number {
     if (!isSheetRemoved(journal, sheetId)) total += 1
   }
   if (journal.definedNames.dirty) total += 1
+  if (journal.slicersDirty) total += 1
   if (journal.workbookProtection.desired !== null) total += 1
   for (const sheetId of journal.protectedRangesDirty) {
     if (!isSheetRemoved(journal, sheetId)) total += 1
