@@ -499,16 +499,10 @@ import { installThreadedCommentAffordances, type ThreadHover } from './threaded-
 import { threadPane, threadStore } from './threaded-comments'
 import { ThreadHoverCard, ThreadedCommentsPane } from './ThreadedCommentsPane'
 import { QueriesPane } from './QueriesPane'
-import {
-  addQuery,
-  a1,
-  presentRange,
-  queriesStore,
-  queryNames,
-  refreshQuery,
-  type Query,
-  type QueryState,
-} from './queries'
+import { queriesStore, type Query, type QueryState } from './queries-store'
+import { a1, presentRange, queryNames } from './query-place'
+import { addQuery } from './project-queries'
+import { refreshQuery } from './queries'
 import { nextSheetName } from './op-executor'
 import type { ProjectChoice } from './QueriesPicker'
 import { NotePictureHoverCard, NotePicturesPane } from './NotePicturesPane'

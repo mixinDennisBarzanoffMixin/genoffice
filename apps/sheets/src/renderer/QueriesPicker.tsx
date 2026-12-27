@@ -7,7 +7,7 @@ import { ChevronLeft16Regular, Database16Regular, Table16Regular } from '@fluent
 
 import type { ProjectSources, ProjectTables } from '../shared/desktop-api'
 import { useI18n } from './i18n/locale'
-import type { ProjectTarget } from './queries'
+import type { ProjectTarget } from './project-queries'
 
 export interface ProjectChoice {
   readonly name: string
