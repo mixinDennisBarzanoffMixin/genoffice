@@ -54,6 +54,7 @@ import {
   lazyGateFailure,
   streamedRefSheetList,
   structuralDeleteFormulaError,
+  structuralDeleteFormulaErrorSync,
   type StreamedRefSheet,
 } from './plan-operations'
 import { aiBulkUndoGate, journalSuppression } from './univer-state'
@@ -272,7 +273,12 @@ export async function precheckStructuralDeletes(
     const translated = deleteSpanOf(op)
     if (translated === null) continue
     if (translated !== 'shifts') {
-      const spanError = await structuralDeleteFormulaError(state, workbook, translated)
+      // Ask the grid when it holds every formula: what is typed while a read is
+      // out lands before the delete, and goes with the deleted row.
+      const spanError =
+        state.formulaMode && state.flags.preloadComplete
+          ? structuralDeleteFormulaErrorSync(state, workbook, translated)
+          : await structuralDeleteFormulaError(state, workbook, translated)
       if (spanError) return spanError
     }
     break
