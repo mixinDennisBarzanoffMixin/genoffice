@@ -108,10 +108,14 @@ export interface SaveContext {
    * Timelines are session-only and never ride a save.
    */
   slicerState?: (() => WorkbookSlicerSaveState | null) | undefined
+  /** Settles the panels against a written file while the grid stays. */
+  slicersWritten?: (sent: WorkbookSlicerSaveState, file: WorkbookFile) => Promise<void>
   /** External-link breaks and source retargets pending this save (the links
       panel). Consumed with the save that carries them; the caller clears the
       pending state once the save settles. */
   externalLinkOps?: () => ExternalLinkOps | null
+  /** The write that carried them is stored, whatever becomes of the rest of the save. */
+  externalLinksWritten?: () => void
   /** Saving swaps the session and reinstalls the workbook, which resets the
       view to the first sheet's A1 — stash where the user was so the
       reinstall lands there instead. `viewRow`/`viewColumn` is the viewport's
@@ -651,6 +655,7 @@ async function save(
       ctx.setMessage(t('appSaveCanceled'))
       return { ok: false }
     }
+    if (externalLinkOps !== null) ctx.externalLinksWritten?.()
     const done = (): SaveOutcome => {
       const stale = result.formulaCache.kind === 'not_refreshed'
       const message = t(stale ? 'appSavedStale' : 'appSaved')
@@ -666,26 +671,30 @@ async function save(
       // or sheets: look for late changes only once it is done.
       await untilCellDone(ctx.univerRef.current, () => ctx.lazyWorkbookRef.current === state)
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
+      const slicersLate =
+        JSON.stringify(ctx.slicerState ? ctx.slicerState() : null) !== JSON.stringify(slicerState)
       const late =
         hasLateStructuralChanges(state.editJournal, cellsAtSave) ||
-        movedTabs(ctx, state, sheetOrder)
+        movedTabs(ctx, state, sheetOrder) ||
+        slicersLate
       if (!late) return null
+      // Slicer parts and pivot ranges are read back only by a reinstall.
+      if (reinstall || slicerState !== null || slicersLate || state.pivotDefinitions.size > 0) {
+        state.flags.reinstall = true
+      }
+      takeLate(ctx, state, { snapshot: cellsAtSave, order: sheetOrder }, file)
+      if (slicerState !== null) await ctx.slicersWritten?.(slicerState, file)
+      // Given up only now: the journal has to say what the written file lacks.
       if (pass >= MAX_LATE_SAVE_PASSES) {
         const failed = t('appSaveFailed')
         ctx.setMessage(failed)
         if (!quiet) showToast(failed, 'error')
         return { ok: false, error: failed }
       }
-      // Slicer parts and pivot ranges are read back only by a reinstall.
-      if (reinstall || slicerState !== null || state.pivotDefinitions.size > 0) {
-        state.flags.reinstall = true
-      }
-      takeLate(ctx, state, { snapshot: cellsAtSave, order: sheetOrder }, file)
-      // Link and slicer changes are one-shot and this save wrote them: sent
-      // again, a new slicer is written twice. Save As goes on as a plain save
-      // of the file it named.
+      // Link changes are one-shot and this save wrote them. Save As goes on as
+      // a plain save of the file it named.
       return handleSave(
-        { ...ctx, externalLinkOps: () => null, slicerState: () => null },
+        { ...ctx, externalLinkOps: () => null },
         'save',
         quiet,
         undefined,
@@ -735,11 +744,30 @@ async function save(
       }
       return done()
     }
+    // The second write failed: the grid holds what it left out and what was done
+    // since, so it stays and takes the first write's file, to be saved again.
+    const keep = async () => {
+      await untilCellDone(ctx.univerRef.current, () => ctx.lazyWorkbookRef.current === state)
+      if (ctx.lazyWorkbookRef.current !== state) return
+      state.flags.reinstall = true
+      const held = new Set<unknown>([
+        ...(heldPivots.length > 0 ? state.editJournal.pivotAdds : []),
+        ...(heldTables.length > 0 ? state.editJournal.tableAdds : []),
+        ...heldTableEdits,
+      ])
+      const additions = new Set([...cellsAtSave.additions].filter((item) => !held.has(item)))
+      takeLate(
+        ctx,
+        state,
+        { snapshot: { ...cellsAtSave, additions }, order: sheetOrder },
+        result.file,
+      )
+    }
     // Two-phase saves reopen twice with structural entanglement; v1 does not
     // carry undo history across them (and clears any stale stash).
     stashUndoCarry(null)
-    try {
-      const second = await window.desktopApi.saveWorkbookEdits(
+    const second = await window.desktopApi
+      .saveWorkbookEdits(
         underSavedIds(
           {
             sessionId: result.file.sessionId,
@@ -787,36 +815,33 @@ async function save(
           aliases,
         ),
       )
-      if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
-      if (second.canceled) {
-        if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
-          return { ok: false }
-        }
-        ctx.setMessage(t('appSaveSecondCanceled'))
-        return { ok: false }
-      }
-      const more = await again(second.file, true)
-      if (more) return more
-      if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, second.file))) {
-        return { ok: false }
-      }
-      const stale = [result.formulaCache.kind, second.formulaCache.kind].includes('not_refreshed')
-      const saved = t(stale ? 'appSavedStale' : 'appSavedTwoPhase')
-      ctx.setMessage(saved)
-      if (!quiet || stale) showToast(saved, stale ? 'error' : 'success')
-      return { ok: true, ...(second.file.path !== undefined ? { path: second.file.path } : {}) }
-    } catch (error: unknown) {
-      if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
-      if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
-        return { ok: false }
-      }
-      const failed = t('appSaveSecondFailed', {
-        reason: error instanceof Error ? error.message : String(error),
+      .catch(async (error: unknown) => {
+        if (ctx.lazyWorkbookRef.current !== state) return null
+        await keep()
+        const failed = t('appSaveSecondFailed', {
+          reason: error instanceof Error ? error.message : String(error),
+        })
+        ctx.setMessage(failed)
+        if (!quiet) showToast(failed, 'error')
+        return null
       })
-      ctx.setMessage(failed)
-      if (!quiet) showToast(failed, 'error')
+    if (!second) return { ok: false }
+    if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
+    if (second.canceled) {
+      await keep()
+      ctx.setMessage(t('appSaveSecondCanceled'))
       return { ok: false }
     }
+    const more = await again(second.file, true)
+    if (more) return more
+    if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, second.file))) {
+      return { ok: false }
+    }
+    const stale = [result.formulaCache.kind, second.formulaCache.kind].includes('not_refreshed')
+    const saved = t(stale ? 'appSavedStale' : 'appSavedTwoPhase')
+    ctx.setMessage(saved)
+    if (!quiet || stale) showToast(saved, stale ? 'error' : 'success')
+    return { ok: true, ...(second.file.path !== undefined ? { path: second.file.path } : {}) }
   } catch (error: unknown) {
     // The save may have failed before consuming the chunked transfer (e.g.
     // request validation); freeing it is a no-op when it was consumed.

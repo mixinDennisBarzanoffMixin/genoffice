@@ -355,6 +355,8 @@ export const fr = {
     "Cette formule évalue une grande plage élément par élément — le calcul figerait l'application, elle a donc été annulée. Réduisez la plage référencée et réessayez.",
   appPivotSheetNoStructural:
     'Cette feuille contient un tableau croisé dynamique — les modifications structurelles ne sont pas encore prises en charge.',
+  appDeleteSpanTyped:
+    'Non supprimé : vous avez saisi dans ces lignes ou colonnes pendant la vérification de leurs formules. Supprimez à nouveau si c’est toujours ce que vous voulez.',
   appDeleteSpanFormulas:
     'Une formule ne référence que les lignes/colonnes supprimées — mettez-la à jour ou supprimez-la d’abord.',
   appIconSetUnsupported:

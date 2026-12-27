@@ -323,6 +323,8 @@ export const cs = {
     'Tento vzorec vyhodnocuje velkou oblast jednou pro každý prvek — výpočet by aplikaci zamrazil, proto byl zrušen. Zúžte odkazovanou oblast a zkuste to znovu.',
   appPivotSheetNoStructural:
     'Tento list obsahuje kontingenční tabulku — strukturální změny zatím nejsou podporovány.',
+  appDeleteSpanTyped:
+    'Neodstraněno: během kontroly vzorců jste do těchto řádků nebo sloupců psali. Pokud je chcete stále odstranit, odstraňte je znovu.',
   appDeleteSpanFormulas:
     'Některý vzorec odkazuje pouze na odstraňované řádky/sloupce — nejprve ho upravte nebo odeberte.',
   appIconSetUnsupported:

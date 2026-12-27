@@ -327,6 +327,8 @@ export const tr = {
     'Bu formül büyük bir aralığı her öğe için bir kez değerlendiriyor — hesaplama uygulamayı dondururdu, bu yüzden iptal edildi. Başvurulan aralığı daraltıp yeniden deneyin.',
   appPivotSheetNoStructural:
     'Bu sayfa bir PivotTable içeriyor — yapısal değişiklikler henüz desteklenmiyor.',
+  appDeleteSpanTyped:
+    'Silinmedi: formüller denetlenirken bu satır veya sütunlara yazdınız. Hâlâ istiyorsanız yeniden silin.',
   appDeleteSpanFormulas:
     'Bir formül yalnızca silinen satırlara/sütunlara başvuruyor — önce güncelleyin veya kaldırın.',
   appIconSetUnsupported:

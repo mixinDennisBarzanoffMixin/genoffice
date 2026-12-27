@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { recordSetRangeValues } from '../src/renderer/edit-journal'
+import { t } from '../src/renderer/i18n/locale'
 import { precheckStructuralDeletes } from '../src/renderer/op-executor'
 import { applyAiTableRowDelete } from '../src/renderer/workbook-ops'
 import type { LazyWorkbookState } from '../src/renderer/univer-state'
@@ -13,6 +15,8 @@ function state(): LazyWorkbookState {
       sheets: [{ id: 'sh1', name: 'Data', rowCount: 100, columnCount: 26, pivotRanges: [] }],
       visuals: [],
     },
+    flags: {},
+    closure: { status: 'idle' },
     editJournal: {
       cells: new Map(),
       structuralOps: new Map(),
@@ -87,4 +91,16 @@ describe('delete_table_row precheck row base', () => {
       expect(await rejects(row, 2, firstSheetRow + 2)).toBe(false)
     })
   }
+})
+
+describe('a delete that waits for the file to be read', () => {
+  it('is not done when its rows were typed into meanwhile', async () => {
+    const current = state()
+    stubFormulaOn(50)
+    const check = precheckStructuralDeletes(current, workbook, [
+      { op: 'delete_rows', sheetId: 'sh1', row: 2, count: 1 } as never,
+    ])
+    recordSetRangeValues(current.editJournal, 'sh1', { 1: { 3: { v: 'typed' } } })
+    await expect(check).rejects.toThrow(t('appDeleteSpanTyped'))
+  })
 })

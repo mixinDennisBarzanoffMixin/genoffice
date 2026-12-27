@@ -254,6 +254,7 @@ import type {
   MenuAction,
   RecoveryPromptPayload,
   WorkbookFile,
+  WorkbookSaveRequest,
   WorkbookVisualObject,
 } from '../shared/desktop-api'
 import type { StructuralJournalOp } from './edit-journal'
@@ -348,6 +349,7 @@ import {
   pivotFieldMembers as pivotFieldMembersImpl,
   pivotFieldOptions as pivotFieldOptionsImpl,
   pivotSelectionKey as pivotSelectionKeyImpl,
+  adoptSlicerParts,
   restoreSlicerPanels,
   type PivotActionContext,
   type PivotEditContext,
@@ -536,7 +538,13 @@ import {
   type SaveOutcome,
   type WorkbookOpen,
 } from './save-actions'
-import { restoreSelection, seenBeforeSave, typedAfterSave, type ViewRestore } from './save-handover'
+import {
+  keepSeen,
+  restoreSelection,
+  seenBeforeSave,
+  typedAfterSave,
+  type ViewRestore,
+} from './save-handover'
 import {
   applyChartEdit as applyChartEditImpl,
   applyShapeEdit as applyShapeEditImpl,
@@ -1029,6 +1037,9 @@ export function App({
   /// In-session slicers (persisted on save through the gateway's slicer
   /// parts; restored from the file after each open — see restoreSlicerPanels).
   const [slicers, setSlicers] = useState<readonly SlicerUiState[]>([])
+  /// A save that is running reads the panels as they are by then.
+  const slicersRef = useRef(slicers)
+  slicersRef.current = slicers
   const [watchOpen, setWatchOpen] = useState(false)
   const [linksOpen, setLinksOpen] = useState(false)
   const [linkStatuses, setLinkStatuses] = useState<ExternalLinkRow[]>([])
@@ -1364,6 +1375,56 @@ export function App({
     })
   }
 
+  function slicerState() {
+    // Only a session that changed its slicers rides them on the save:
+    // untouched panels keep their parts byte-identical (raw-copied), and
+    // a file without slicers never gains any.
+    if (!slicersDirtyRef.current) return null
+    if (slicersRef.current.length === 0 && removedSlicerPartsRef.current.length === 0) {
+      return null
+    }
+    return {
+      slicers: slicersRef.current.map((slicer) => ({
+        sheetId: slicer.sheetId,
+        pivotPath: slicer.pivotPath,
+        sourceName: slicer.fieldName,
+        caption: slicer.caption ?? slicer.fieldName,
+        ...(slicer.name === undefined ? {} : { name: slicer.name }),
+        ...(slicer.partPath === undefined ? {} : { partPath: slicer.partPath }),
+        ...(slicer.cachePath === undefined ? {} : { cachePath: slicer.cachePath }),
+        ...(slicer.cacheName === undefined ? {} : { cacheName: slicer.cacheName }),
+        items: slicer.members.map((member) => ({
+          x: member.x,
+          selected: slicer.selected.includes(member.member),
+        })),
+      })),
+      removals: removedSlicerPartsRef.current.map((removal) => ({ ...removal })),
+    }
+  }
+
+  /** A save wrote `sent` and the grid stays: only what was changed since is still to be saved. */
+  async function slicersWritten(
+    sent: NonNullable<WorkbookSaveRequest['slicerState']>,
+    file: WorkbookFile,
+  ): Promise<void> {
+    const state = lazyWorkbookRef.current
+    if (!state) return
+    const parts = sent.slicers.some((item) => item.cachePath === undefined)
+      ? await window.desktopApi.readSlicerState({ sessionId: file.sessionId })
+      : []
+    if (lazyWorkbookRef.current !== state) return
+    const changed = JSON.stringify(slicerState()) !== JSON.stringify(sent)
+    const next = adoptSlicerParts(state, slicersRef.current, sent, parts)
+    const written = new Set(sent.removals.map((removal) => removal.cachePath))
+    removedSlicerPartsRef.current = [
+      ...removedSlicerPartsRef.current.filter((removal) => !written.has(removal.cachePath)),
+      ...next.removals,
+    ]
+    slicersRef.current = next.slicers
+    setSlicers(next.slicers)
+    slicersDirtyRef.current = changed
+  }
+
   function saveContext(): SaveContext {
     return {
       univerRef,
@@ -1385,33 +1446,12 @@ export function App({
         loadedRedactionStatesRef.current = rekey(loaded)
         rebuildRedactionIndex()
       },
-      slicerState: () => {
-        // Only a session that changed its slicers rides them on the save:
-        // untouched panels keep their parts byte-identical (raw-copied), and
-        // a file without slicers never gains any.
-        if (!slicersDirtyRef.current) return null
-        if (slicers.length === 0 && removedSlicerPartsRef.current.length === 0) {
-          return null
-        }
-        return {
-          slicers: slicers.map((slicer) => ({
-            sheetId: slicer.sheetId,
-            pivotPath: slicer.pivotPath,
-            sourceName: slicer.fieldName,
-            caption: slicer.caption ?? slicer.fieldName,
-            ...(slicer.name === undefined ? {} : { name: slicer.name }),
-            ...(slicer.partPath === undefined ? {} : { partPath: slicer.partPath }),
-            ...(slicer.cachePath === undefined ? {} : { cachePath: slicer.cachePath }),
-            ...(slicer.cacheName === undefined ? {} : { cacheName: slicer.cacheName }),
-            items: slicer.members.map((member) => ({
-              x: member.x,
-              selected: slicer.selected.includes(member.member),
-            })),
-          })),
-          removals: removedSlicerPartsRef.current.map((removal) => ({ ...removal })),
-        }
-      },
+      slicerState,
+      slicersWritten,
       externalLinkOps: () => pendingExternalLinkOpsRef.current,
+      externalLinksWritten: () => {
+        pendingExternalLinkOpsRef.current = null
+      },
       stashViewRestore: (view) => {
         viewRestoreRef.current = view
       },
@@ -3547,6 +3587,7 @@ export function App({
           // are gated to fully loaded sheets, and the refetch would re-install
           // cells through undoable commands, burying the move's undo entry.
           if (structuralOp.kind !== 'move-rows') {
+            keepSeen(state, params.subUnitId, structuralOp)
             state.loadedRanges.delete(params.subUnitId)
             state.frozenStripKeys.delete(params.subUnitId)
             state.frozenRowStripKeys.delete(params.subUnitId)
@@ -7010,10 +7051,10 @@ export function App({
                     const restore = (await journalExternalLinkLiterals(runtime, cells)).restore
                     const stateAtJournal = lazyWorkbookRef.current
                     return async () => {
-                      // a split save can land phase one (which carried the ops)
-                      // and then fail phase two after reopening the workbook:
-                      // the file has the break, so putting the formulas back
-                      // would now contradict it
+                      // A save that failed after the write carrying the break
+                      // was stored: the file has it, so the formulas stay
+                      // literals. Nor are they put into another workbook.
+                      if (pendingExternalLinkOpsRef.current === null) return
                       if (lazyWorkbookRef.current !== stateAtJournal) return
                       await restore()
                     }

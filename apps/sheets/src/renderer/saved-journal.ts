@@ -29,8 +29,8 @@ function additions(journal: EditJournal): unknown[] {
     ...journal.pivotAdds,
     ...journal.chartEdits.values(),
     ...journal.visualEdits.values(),
-    ...journal.cellImageAdds,
     // Rows moving under these replaces the object, so they go by id.
+    ...journal.cellImageAdds.map((image) => image.id),
     ...journal.visualAdds.map((visual) => visual.id),
     ...journal.sparklineAdds.map((sparkline) => sparkline.id),
     ...[...journal.bulkConstantFills.values()].flat().map((fill) => fill.journalId),
@@ -61,7 +61,7 @@ function forget(journal: EditJournal, sent: SentSnapshot): void {
   const held = (item: unknown) => sent.additions.has(item)
   drop(journal.tableAdds, held)
   drop(journal.pivotAdds, held)
-  drop(journal.cellImageAdds, held)
+  drop(journal.cellImageAdds, (image) => held(image.id))
   drop(journal.visualAdds, (visual) => held(visual.id))
   drop(journal.sparklineAdds, (sparkline) => held(sparkline.id))
   for (const map of [journal.tableEdits, journal.chartEdits, journal.visualEdits]) {

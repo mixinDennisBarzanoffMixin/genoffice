@@ -345,6 +345,8 @@ export const de = {
     'Diese Formel wertet einen großen Bereich pro Element aus — die Berechnung würde die App einfrieren, daher wurde sie abgebrochen. Verkleinern Sie den referenzierten Bereich und versuchen Sie es erneut.',
   appPivotSheetNoStructural:
     'Dieses Blatt enthält eine PivotTable — Strukturänderungen werden noch nicht unterstützt.',
+  appDeleteSpanTyped:
+    'Nicht gelöscht: Während die Formeln geprüft wurden, haben Sie in diese Zeilen oder Spalten geschrieben. Löschen Sie erneut, wenn Sie das noch möchten.',
   appDeleteSpanFormulas:
     'Eine Formel verweist nur auf die gelöschten Zeilen/Spalten — aktualisieren oder entfernen Sie sie zuerst.',
   appIconSetUnsupported:
