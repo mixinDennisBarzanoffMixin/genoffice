@@ -68,7 +68,7 @@ import {
   collectFilterStates,
   collectNoteStates,
 } from './univer-sync'
-import { pendingQueries } from './queries'
+import { pendingQueries } from './project-queries'
 import type { LazyWorkbookState, PinnedClosureCell, UniverRuntime } from './univer-state'
 
 export type WorkbookOpen = { reason: WorkbookTransition; onInitialRangeLoaded?: () => void }
@@ -681,7 +681,11 @@ async function save(
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
       const slicersLate =
         JSON.stringify(ctx.slicerState ? ctx.slicerState() : null) !== JSON.stringify(slicerState)
+      // A query added or tied meanwhile is in no file yet, and a reinstall would forget it.
       const late =
+        [...state.editJournal.projectQueries.values()].some(
+          (query) => !cellsAtSave.additions.has(query),
+        ) ||
         hasLateStructuralChanges(state.editJournal, cellsAtSave) ||
         movedTabs(ctx, state, sheetOrder) ||
         slicersLate
