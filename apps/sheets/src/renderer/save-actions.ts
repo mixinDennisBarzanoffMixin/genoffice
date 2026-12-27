@@ -114,6 +114,8 @@ export interface SaveContext {
       panel). Consumed with the save that carries them; the caller clears the
       pending state once the save settles. */
   externalLinkOps?: () => ExternalLinkOps | null
+  /** The write that carried them is stored, whatever becomes of the rest of the save. */
+  externalLinksWritten?: () => void
   /** Saving swaps the session and reinstalls the workbook, which resets the
       view to the first sheet's A1 — stash where the user was so the
       reinstall lands there instead. `viewRow`/`viewColumn` is the viewport's
@@ -653,6 +655,7 @@ async function save(
       ctx.setMessage(t('appSaveCanceled'))
       return { ok: false }
     }
+    if (externalLinkOps !== null) ctx.externalLinksWritten?.()
     const done = (): SaveOutcome => {
       const stale = result.formulaCache.kind === 'not_refreshed'
       const message = t(stale ? 'appSavedStale' : 'appSaved')

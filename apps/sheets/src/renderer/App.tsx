@@ -1449,6 +1449,9 @@ export function App({
       slicerState,
       slicersWritten,
       externalLinkOps: () => pendingExternalLinkOpsRef.current,
+      externalLinksWritten: () => {
+        pendingExternalLinkOpsRef.current = null
+      },
       stashViewRestore: (view) => {
         viewRestoreRef.current = view
       },
@@ -7048,10 +7051,10 @@ export function App({
                     const restore = (await journalExternalLinkLiterals(runtime, cells)).restore
                     const stateAtJournal = lazyWorkbookRef.current
                     return async () => {
-                      // a split save can land phase one (which carried the ops)
-                      // and then fail phase two after reopening the workbook:
-                      // the file has the break, so putting the formulas back
-                      // would now contradict it
+                      // A save that failed after the write carrying the break
+                      // was stored: the file has it, so the formulas stay
+                      // literals. Nor are they put into another workbook.
+                      if (pendingExternalLinkOpsRef.current === null) return
                       if (lazyWorkbookRef.current !== stateAtJournal) return
                       await restore()
                     }

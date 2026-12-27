@@ -18,6 +18,10 @@ export function takeSavedShape(
   for (const [sheetId, ops] of reshaped) {
     if (!ops.some((op) => COORDINATE_SHIFTING_OPS.has(op.kind))) continue
     shiftFileState(state, sheetId, ops)
+    if (!state.flags.preloadComplete) {
+      forgetLoaded(state, sheetId)
+      continue
+    }
     const sheet = file.sheets.find((candidate) => candidate.id === sheetId)
     if (!sheet) continue
     state.hiddenRowsCoveredThrough.set(sheetId, sheet.rowCount - 1)
@@ -28,6 +32,16 @@ export function takeSavedShape(
       endColumn: sheet.columnCount - 1,
     })
   }
+}
+
+/// Only part of the sheet is in the grid: it is read again from the saved file,
+/// and what was on screen still takes typing meanwhile.
+function forgetLoaded(state: LazyWorkbookState, sheetId: string): void {
+  const range = state.loadedRanges.get(sheetId)
+  const { seen } = state.flags
+  if (range && seen !== 'all') state.flags.seen = new Map(seen).set(sheetId, range)
+  state.loadedRanges.delete(sheetId)
+  state.hiddenRowsCoveredThrough.delete(sheetId)
 }
 
 type Cells<T> = Map<string, Map<string, T>>

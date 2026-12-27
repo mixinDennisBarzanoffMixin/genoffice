@@ -18,7 +18,7 @@ import {
 } from '../src/renderer/edit-journal'
 import { handleSave, type SaveContext } from '../src/renderer/save-actions'
 import { restoreSelection } from '../src/renderer/save-handover'
-import { shiftFileState, shiftScreenState } from '../src/renderer/saved-shift'
+import { shiftFileState, shiftScreenState, takeSavedShape } from '../src/renderer/saved-shift'
 import type { LazyWorkbookState } from '../src/renderer/univer-state'
 
 const saveWorkbookEdits = vi.fn()
@@ -260,6 +260,27 @@ describe('a slicer changed or a write refused while a save runs', () => {
     ])
   })
 
+  it('says a link break is written although the second write is refused', async () => {
+    const journal = createEditJournal()
+    recordStructuralOp(journal, 'sheet-1', insert)
+    saveWorkbookEdits
+      .mockResolvedValueOnce({ canceled: false, file, formulaCache })
+      .mockRejectedValueOnce(new Error('the file changed on disk'))
+    const { ctx } = context(stateWith(journal), null)
+    const written = vi.fn()
+    const links = { broken: [1], retargets: [] }
+    await handleSave(
+      {
+        ...ctx,
+        slicerState: () => slicers([1]),
+        externalLinkOps: () => links,
+        externalLinksWritten: written,
+      },
+      'save',
+    )
+    expect(written).toHaveBeenCalledTimes(1)
+  })
+
   it('saves a slicer changed while the save ran', async () => {
     const journal = createEditJournal()
     recordSetRangeValues(journal, 'sheet-1', { 0: { 0: { v: 'typed' } } })
@@ -342,6 +363,32 @@ describe('moving what was read from the file', () => {
     expect(state.sheetPageBreaks.get('sheet-1')).toEqual({ rowBreaks: [4], colBreaks: [2] })
     expect(state.restoredFilterSpans.get('sheet-1')).toEqual({ startRow: 2, endRow: 5 })
     expect(state.sharedFormulaGroups.has('sheet-1')).toBe(false)
+  })
+})
+
+describe('a partly loaded workbook that a save leaves installed', () => {
+  it('reads a shifted sheet again instead of counting it as loaded', () => {
+    const state = stateWith(createEditJournal(), [{ id: 'sheet-1', name: 'Data' }])
+    const range = { startRow: 0, endRow: 99, startColumn: 0, endColumn: 9 }
+    const partly = {
+      ...state,
+      flags: { preloadComplete: false },
+      loadedRanges: new Map([['sheet-1', range]]),
+      hiddenRowsCoveredThrough: new Map(),
+      formulaText: new Map(),
+      sheetPageBreaks: new Map(),
+      filterOrigins: new Map(),
+      restoredFilterSpans: new Map(),
+      sharedFormulaGroups: new Map(),
+      measuredWrapRows: new Map(),
+      appliedRowKeys: new Map(),
+      frozenStripKeys: new Map(),
+      frozenRowStripKeys: new Map(),
+    } as unknown as LazyWorkbookState
+    const saved = { ...file, sheets: [{ id: 'sheet-1', rowCount: 5000, columnCount: 10 }] }
+    takeSavedShape(partly, saved as never, new Map([['sheet-1', [insert]]]))
+    expect(partly.loadedRanges.has('sheet-1')).toBe(false)
+    expect(partly.flags.seen).toEqual(new Map([['sheet-1', range]]))
   })
 })
 
