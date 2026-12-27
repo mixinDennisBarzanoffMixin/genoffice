@@ -113,6 +113,7 @@ import {
   worksheetReferencesSheet,
 } from './xlsx-sheets'
 import type { StructuralOp } from './xlsx-structure'
+import { applyProjectQueries, type ProjectQueryChange } from './xlsx-project-query'
 import { applyCfRules, type CfWireRule } from './xlsx-cf'
 import {
   applyDefinedNamesState,
@@ -1119,6 +1120,7 @@ export async function planCellEditsToXlsx(
   // defaults would silently swallow an older caller's array.
   slicerState: SheetSlicerState | null = null,
   removedConnections: readonly string[] = [],
+  projectQueries: readonly ProjectQueryChange[] = [],
 ): Promise<MutationPlan> {
   // A pending pivot pins final coordinates for its source and output; shifts
   // on either sheet, and sheet renames (worksheetSource@sheet), would desync
@@ -1855,6 +1857,11 @@ export async function planCellEditsToXlsx(
 
   if (definedNamesState !== null) {
     workbookXml = applyDefinedNamesState(workbookXml, definedNamesState)
+  }
+
+  // After the defined names, whose snapshot knows nothing of a new query's.
+  if (projectQueries.length > 0) {
+    workbookXml = await applyProjectQueries(pkg, projectQueries, workbookXml, touchedEntries)
   }
 
   // After the defined names, whose snapshot still holds a removed query's name.

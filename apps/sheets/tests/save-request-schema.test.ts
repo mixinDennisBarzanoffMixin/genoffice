@@ -32,6 +32,7 @@ function emptyRequest(mode: 'save' | 'save-as') {
     sparklineAdditions: [],
     definedNamesState: null,
     removedConnections: [],
+    projectQueries: [],
   }
 }
 

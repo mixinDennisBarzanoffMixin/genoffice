@@ -6975,6 +6975,11 @@ body:has(.queries-pane) .threaded-comments-pane {
   right: calc(var(--queries-width) + 24px);
 }
 
+/* Floating slicers stand beside it too: none covers its rows or buttons. */
+body:has(.queries-pane) .slicer-stack {
+  right: calc(var(--queries-width) + 18px);
+}
+
 .queries-pane {
   position: absolute;
   top: anchor(--formula-bar bottom, 0px);
@@ -6995,6 +7000,14 @@ body:has(.queries-pane) .threaded-comments-pane {
   align-items: center;
   gap: 8px;
   padding: 10px 10px 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.qp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -7213,6 +7226,83 @@ body:has(.queries-pane) .threaded-comments-pane {
 .qp-link.danger {
   margin-left: auto;
   color: var(--danger);
+}
+
+.qp-primary {
+  border-color: var(--accent);
+  color: var(--accent-dark);
+  font-weight: 600;
+}
+
+.qp-picker {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 6px;
+}
+
+.qp-picker-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 6px;
+}
+
+.qp-search {
+  margin: 0 2px 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-medium);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.qp-options {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.qp-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-medium);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.qp-option > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qp-option:hover {
+  background: var(--hover);
+}
+
+.qp-load {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.qp-load label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .qp-preview {

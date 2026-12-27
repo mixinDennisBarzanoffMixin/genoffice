@@ -102,6 +102,10 @@ export const IPC_CHANNELS = {
   listWorkbookConnections: 'workbook:list-connections',
   /** Fetch a web query's table; main resolves the URL from the connection id. */
   refreshWorkbookConnection: 'workbook:refresh-connection',
+  /** The project's data connections, their tables, and one table's rows. */
+  listProjectSources: 'workbook:project-sources',
+  listProjectTables: 'workbook:project-tables',
+  loadProjectData: 'workbook:project-rows',
   /** Chunked upload of a large save's cell edits, consumed by the next save */
   saveEditsBegin: 'workbook:save-edits-begin',
   saveEditsChunk: 'workbook:save-edits-chunk',

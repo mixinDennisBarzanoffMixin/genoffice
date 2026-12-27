@@ -499,7 +499,18 @@ import { installThreadedCommentAffordances, type ThreadHover } from './threaded-
 import { threadPane, threadStore } from './threaded-comments'
 import { ThreadHoverCard, ThreadedCommentsPane } from './ThreadedCommentsPane'
 import { QueriesPane } from './QueriesPane'
-import { a1, presentRange, queriesStore, queryNames, refreshQuery } from './queries'
+import {
+  addQuery,
+  a1,
+  presentRange,
+  queriesStore,
+  queryNames,
+  refreshQuery,
+  type Query,
+  type QueryState,
+} from './queries'
+import { nextSheetName } from './op-executor'
+import type { ProjectChoice } from './QueriesPicker'
 import { NotePictureHoverCard, NotePicturesPane } from './NotePicturesPane'
 import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
@@ -572,6 +583,7 @@ import {
   hyperlinkEditAt,
   journalSize,
   recordConnectionRemoval,
+  recordProjectQuery,
   recordCfChange,
   recordPageSetup,
   recordDefinedNamesChange,
@@ -5106,9 +5118,9 @@ export function App({
   }, [workbookFile?.sessionId])
 
   /** Refreshes one query and keeps its pane row in step. */
-  async function refreshConnection(id: string, connection: QueryConnection): Promise<void> {
+  async function refreshConnection(id: string, connection: QueryConnection): Promise<QueryState> {
     const sessionId = workbookFile?.sessionId
-    if (!sessionId) return
+    if (!sessionId) return { phase: 'failed', reason: 'target' }
     queriesStore.set(id, { phase: 'refreshing' })
     const state = await refreshQuery(
       { sessionId, tables: tableDesignContext() },
@@ -5121,6 +5133,58 @@ export function App({
     queriesStore.set(id, state)
     const lazy = lazyWorkbookRef.current
     if (lazy) setPendingEdits(journalSize(lazy.editJournal))
+    return state
+  }
+
+  /** Loads project data as a new query and saves it into the workbook. */
+  async function addProjectQuery(choice: ProjectChoice): Promise<QueryState> {
+    const sessionId = workbookFile?.sessionId
+    if (!sessionId) return { phase: 'failed', reason: 'target' }
+    // The selected cell is of the sheet shown now, not of one switched to while the rows load.
+    const chosen = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet().getSheetId()
+    const state = await addQuery(
+      { sessionId, tables: tableDesignContext() },
+      {
+        name: choice.name,
+        data: choice.data,
+        destination: () => {
+          const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
+          if (!workbook) return null
+          if (!choice.newSheet) {
+            const sheet = chosen && workbook.getSheetBySheetId(chosen)?.getSheetName()
+            if (!sheet) return null
+            const cell = a1RangeToTarget(activeCellA1, sheet)
+            return cell ? { sheet, row: cell.startRow, column: cell.startColumn } : null
+          }
+          const sheet = nextSheetName(workbook.getSheets().map((item) => item.getSheetName()))
+          workbook.setActiveSheet(workbook.insertSheet(sheet))
+          return { sheet, row: 0, column: 0 }
+        },
+      },
+    )
+    // The save writes the query into the file, which is where it is listed from.
+    if (state.phase === 'done') await handleSave('save', true)
+    return state
+  }
+
+  /** Points a database connection of the file at project data, refreshes it and saves. */
+  async function tieProjectQuery(query: Query, data: ProjectChoice['data']): Promise<QueryState> {
+    const destination = query.destination
+    if (!destination) return { phase: 'failed', reason: 'target' }
+    const state = await refreshConnection(`connection:${query.id}`, {
+      ...destination,
+      kind: 'project',
+      data,
+      id: query.id,
+      name: query.name,
+      sheetName: destination.sheet,
+    })
+    const lazy = lazyWorkbookRef.current
+    if (state.phase !== 'done' || !lazy) return state
+    recordProjectQuery(lazy.editJournal, { kind: 'tie', connectionId: query.id, data })
+    setPendingEdits(journalSize(lazy.editJournal))
+    await handleSave('save', true)
+    return state
   }
 
   function handleRibbonCommand(command: string): void {
@@ -6767,6 +6831,11 @@ export function App({
               setPendingEdits(journalSize(lazy.editJournal))
               setQueryConnections((list) => list.filter((connection) => connection.id !== id))
             }}
+            listSources={() => window.desktopApi.listProjectSources()}
+            listTables={(source) => window.desktopApi.listProjectTables({ source })}
+            selected={activeCellA1}
+            onAdd={addProjectQuery}
+            onTie={tieProjectQuery}
             onGo={(ref) => goToReferenceImpl(dataToolsContext(), ref)}
             onRead={(sheet, range, rows, columns) => {
               const target = a1RangeToTarget(range, sheet)

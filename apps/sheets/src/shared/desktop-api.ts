@@ -49,6 +49,8 @@ export {
   workbookStyleEditSchema,
   workbookVisualEditSchema,
 } from '@genoffice/xlsx-gateway/shared/edit-schemas'
+import { projectTargetSchema, type ProjectSources, type ProjectTables, type ProjectRows } from './project-data'
+export * from './project-data'
 export type {
   WorkbookChartEdit,
   WorkbookRichRun,
@@ -2366,6 +2368,26 @@ export const workbookSaveRequestSchema = z
           .strict(),
       )
       .max(MAX_SAVE_EDITS),
+    /// Queries of the project's data to add or tie at this save.
+    projectQueries: z
+      .array(
+        z.discriminatedUnion('kind', [
+          z
+            .object({
+              kind: z.literal('add'),
+              name: z.string().min(1).max(255),
+              defined: z.string().min(1).max(255),
+              sheet: z.string().min(1).max(31),
+              range: z.string().regex(/^[A-Z]{1,3}\d{1,7}(:[A-Z]{1,3}\d{1,7})?$/),
+              data: projectTargetSchema,
+            })
+            .strict(),
+          z
+            .object({ kind: z.literal('tie'), connectionId: z.string().min(1).max(200), data: projectTargetSchema })
+            .strict(),
+        ]),
+      )
+      .max(1_000),
     /// pivotCacheDefinition paths to flag refreshOnLoad (recomputed pivots).
     pivotCacheRefreshPaths: z.array(z.string().regex(/^xl\/[A-Za-z0-9._/-]+\.xml$/)).max(100),
     removedConnections: z.array(z.string().max(200)).max(1_000),
@@ -2594,6 +2616,7 @@ export const workbookSaveRequestSchema = z
       request.noteStates.length > 0 ||
       request.pivotCacheRefreshPaths.length > 0 ||
       request.removedConnections.length > 0 ||
+      request.projectQueries.length > 0 ||
       request.pivotRefreshUpdates.length > 0 ||
       request.sheetProtections.length > 0 ||
       request.definedNamesState !== null ||
@@ -2747,8 +2770,9 @@ export const workbookQueriesResultSchema = z
         id: z.string().max(200),
         bound: z.literal(true).optional(),
         name: z.string().max(1_000),
-        kind: z.enum(['powerQuery', 'web', 'text', 'database', 'other']),
+        kind: z.enum(['powerQuery', 'web', 'text', 'database', 'project', 'other']),
         source: z.string().max(4_000).optional(),
+        data: projectTargetSchema.optional(),
         description: z.string().max(4_000).optional(),
         destination: z
           .object({
@@ -3683,6 +3707,9 @@ export interface DesktopApi {
   readWorkbookRedactions(request: WorkbookRedactionsRequest): Promise<WorkbookRedactionsResult>
   /** Data › Queries & Connections: the workbook's connections and where each loads (read-only) */
   readWorkbookQueries(request: WorkbookQueriesRequest): Promise<WorkbookQueriesResult>
+  listProjectSources(): Promise<ProjectSources>
+  listProjectTables(request: { source: string }): Promise<ProjectTables>
+  loadProjectData(target: z.infer<typeof projectTargetSchema>): Promise<ProjectRows>
   readLocalImage(request: LocalImageRequest): Promise<LocalImageResult>
   captureScreenSources(): Promise<ScreenSourcesResult>
   /// null when the source vanished between listing and capture.
@@ -3841,29 +3868,35 @@ export interface GenerateImageResult {
 /// range on a sheet, and its URL lives in the workbook's connection part.
 /// Text queries are not listed yet: a local path cannot go through the SSRF
 /// gate, so refreshing one would only fail (genoffice#2363 review).
-export const workbookConnectionSchema = z
-  .object({
-    id: z.string(),
-    name: z.string(),
-    /** only web queries are refreshable for now */
-    kind: z.literal('web'),
-    /** the URL the query reads */
-    source: z.string(),
-    /** the sheet the query's rows land on */
-    sheetName: z.string(),
-    /** the table, or else the defined name, that holds the rows */
-    table: z.string().optional(),
-    defined: z.string().optional(),
-    /** the A1 range the query fills, header row included */
-    range: z.string(),
-    /** rows at the top of the range that are the query's header (0 or 1) */
-    headerRows: z.number().int().min(0),
-    /** trailing rows that hold a ListObject's totals row, left untouched */
-    totalsRows: z.number().int().min(0),
-    /** true when the rows live in a ListObject, whose column names pin the header cells */
-    hasTable: z.boolean(),
-  })
-  .strict()
+const connectionPlace = {
+  id: z.string(),
+  name: z.string(),
+  /** the sheet the query's rows land on */
+  sheetName: z.string(),
+  /** the table, or else the defined name, that holds the rows */
+  table: z.string().optional(),
+  defined: z.string().optional(),
+  /** the A1 range the query fills, header row included */
+  range: z.string(),
+  /** rows at the top of the range that are the query's header (0 or 1) */
+  headerRows: z.number().int().min(0),
+  /** trailing rows that hold a ListObject's totals row, left untouched */
+  totalsRows: z.number().int().min(0),
+  /** true when the rows live in a ListObject, whose column names pin the header cells */
+  hasTable: z.boolean(),
+}
+
+export const workbookConnectionSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      ...connectionPlace,
+      kind: z.literal('web'),
+      /** the URL the query reads */
+      source: z.string(),
+    })
+    .strict(),
+  z.object({ ...connectionPlace, kind: z.literal('project'), data: projectTargetSchema }).strict(),
+])
 
 export const workbookConnectionsRequestSchema = z
   .object({
