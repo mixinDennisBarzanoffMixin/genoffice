@@ -29,6 +29,15 @@ describe('applyDefinedNamesState', () => {
     expect(xml).toContain('<definedName name="LocalTotal" localSheetId="0">Data!$C$1</definedName>')
   })
 
+  it('moves a query destination the file names without a scope or quotes', () => {
+    const xml = applyDefinedNamesState(
+      '<workbook><sheets><sheet name="Wide"/></sheets>' +
+        '<definedNames><definedName name="Wide" hidden="1">Wide!$A$1:$C$250</definedName></definedNames></workbook>',
+      { names: [{ name: 'Wide', formula: "'Wide'!$A$1:$C$4", sheetIndex: 0, query: true }], preserveNames: [] },
+    )
+    expect(xml).toContain(`<definedName name="Wide" hidden="1">'Wide'!$A$1:$C$4</definedName></definedNames>`)
+  })
+
   it('removes the section when nothing remains', () => {
     const bare =
       '<workbook><sheets><sheet name="D"/></sheets>' +

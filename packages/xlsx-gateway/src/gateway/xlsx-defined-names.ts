@@ -4,6 +4,7 @@
 /// — stay byte-verbatim.
 
 import { withFutureFunctionMarkers } from './future-functions'
+import { qualifierMatches } from './xlsx-structure'
 
 export class DefinedNameError extends Error {}
 
@@ -29,6 +30,9 @@ export interface DefinedNamesState {
 /// must accept everything definedNameFromLabel produces.
 const NAME_PATTERN = /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u
 const CELL_REF_PATTERN = /^(?:[A-Za-z]{1,3}[0-9]+|[Rr][0-9]*[Cc][0-9]*)$/
+
+/// The sheet qualifier of a reference; a quoted sheet name may hold a `!`.
+const sheetOf = (ref: string) => ref.slice(0, ref.lastIndexOf('!'))
 
 export function applyDefinedNamesState(workbookXml: string, state: DefinedNamesState): string {
   const preserved = new Set(state.preserveNames)
@@ -67,7 +71,8 @@ export function applyDefinedNamesState(workbookXml: string, state: DefinedNamesS
           entry.query &&
           entry.name === name &&
           (scope === undefined
-            ? entry.formula.split('!')[0] === unescapeXml(text).split('!')[0]
+            ? // The file may leave a sheet name bare that the editor writes quoted.
+              qualifierMatches(sheetOf(unescapeXml(text)), sheetOf(entry.formula).replace(/^'|'$/g, '').replaceAll("''", "'"))
             : entry.sheetIndex === Number(scope)),
       )
       if (!query) return element
