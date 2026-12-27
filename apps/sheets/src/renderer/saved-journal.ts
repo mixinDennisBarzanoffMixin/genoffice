@@ -42,6 +42,11 @@ function additions(journal: EditJournal): unknown[] {
   ]
 }
 
+/** Whether something was added or changed that the write in `sent` does not have. */
+export function hasLateAdditions(journal: EditJournal, sent: SentSnapshot): boolean {
+  return additions(journal).some((item) => !sent.additions.has(item))
+}
+
 export function snapshotSent(journal: EditJournal): SentSnapshot {
   return {
     ...snapshotJournalCells(journal),

@@ -43,7 +43,7 @@ import {
   takeLate,
   type ViewRestore,
 } from './save-handover'
-import { rebaseJournal, snapshotSent, underSavedIds } from './saved-journal'
+import { hasLateAdditions, rebaseJournal, snapshotSent, underSavedIds } from './saved-journal'
 import type { WorkbookTransition } from './formula-runtime'
 import type { CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
@@ -681,11 +681,9 @@ async function save(
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
       const slicersLate =
         JSON.stringify(ctx.slicerState ? ctx.slicerState() : null) !== JSON.stringify(slicerState)
-      // A query added or tied meanwhile is in no file yet, and a reinstall would forget it.
+      // A table, pivot table or query made meanwhile is in no file yet, and a reinstall would forget it.
       const late =
-        [...state.editJournal.projectQueries.values()].some(
-          (query) => !cellsAtSave.additions.has(query),
-        ) ||
+        hasLateAdditions(state.editJournal, cellsAtSave) ||
         hasLateStructuralChanges(state.editJournal, cellsAtSave) ||
         movedTabs(ctx, state, sheetOrder) ||
         slicersLate
