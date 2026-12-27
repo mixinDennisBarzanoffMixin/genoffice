@@ -1163,28 +1163,29 @@ export function App({
     // during the silent print load and saw nothing happen) — surface it where
     // the click landed too.
     showToast(t(readonly ? 'appViewFullLoadRunning' : 'appFullLoadRunning'), 'info')
-    if (readonly) void viewFullLoad(state)
+    if (readonly) void loadAll(state)
     else setMessage(t('appFullLoadRunning'))
   }
 
   /**
-   * Loads the workbook for a viewer's filter, or joins the load already running. The load's own messages speak of
-   * editing, so the status says only that it runs or that it failed.
+   * Loads the whole workbook, or joins the load already running, and says how it ended. The load's own messages speak
+   * of editing, so a viewer's status says only that it runs or that it failed.
    */
-  async function viewFullLoad(state: LazyWorkbookState): Promise<void> {
+  async function loadAll(state: LazyWorkbookState): Promise<void> {
     const runtime = univerRef.current
     if (!runtime || lazyWorkbookRef.current !== state) return
-    setMessage(t('appViewFullLoadRunning'))
+    setMessage(t(readonly ? 'appViewFullLoadRunning' : 'appFullLoadRunning'))
     try {
-      await startFullLoad(runtime, lazyWorkbookRef, () => {})
+      await startFullLoad(runtime, lazyWorkbookRef, readonly ? () => {} : setMessage)
     } catch (error: unknown) {
       if (lazyWorkbookRef.current === state)
         setMessage(error instanceof Error ? error.message : t('appLoadRangeFailed'))
       return
     }
+    if (lazyWorkbookRef.current !== state) return
     // A failed read ends the load without an error, so only the flag says whether it finished.
-    if (lazyWorkbookRef.current === state)
-      setMessage(state.flags.preloadComplete ? '' : t('appLoadRangeFailed'))
+    if (!state.flags.preloadComplete) setMessage(t('appLoadRangeFailed'))
+    else if (readonly) setMessage('')
   }
 
   /** A viewer's slicer on a partly loaded workbook is answered like a filter. */
@@ -6476,13 +6477,9 @@ export function App({
                   autoFocus
                   onClick={() => {
                     setFullLoadPrompt(null)
-                    const runtime = univerRef.current
-                    const state = lazyWorkbookRef.current
-                    if (!runtime || !state) return
-                    if (readonly) return void viewFullLoad(state)
-                    setMessage(t('appFullLoadRunning'))
                     // Joins a load that is already running (e.g. from Print).
-                    void startFullLoad(runtime, lazyWorkbookRef, setMessage)
+                    const state = lazyWorkbookRef.current
+                    if (state) void loadAll(state)
                   }}
                 >
                   {t('appFullLoadStart')}
