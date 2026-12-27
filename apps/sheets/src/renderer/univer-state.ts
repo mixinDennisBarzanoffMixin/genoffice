@@ -156,7 +156,7 @@ export interface LazyWorkbookState {
     preloadRunning: boolean
     /** A save wrote what only a reinstall reads afresh, and another follows it. */
     reinstall?: boolean
-    seen?: 'all' | ReadonlyMap<string, IRange>
+    seen?: 'all' | ReadonlyMap<string, IRange> | undefined
   }
   /// Closure mode: on streamed workbooks whose formula dependency closure is
   /// small, the closure cells are installed once and pinned (re-applied after

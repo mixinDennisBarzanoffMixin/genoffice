@@ -699,7 +699,6 @@ export const tr = {
   appReadOnlyMetadataFailed:
     'Sayfa koruması önceden denetlenemedi. Sayfa dizine eklendikten sonra düzenlenebilir.',
   appIndexing: '{name} dizinleniyor: {rows} satır hazır.',
-  appStreamingRows: '{name} akışla yükleniyor: {rows} satır kullanılabilir.',
   appLoadRangeFailed: 'Görünür aralık yüklenemiyor.',
   appFullyLoaded:
     'Çalışma kitabı tamamen yüklendi — formüller canlı yeniden hesaplanır, satırlar/sütunlar düzenlenebilir.',

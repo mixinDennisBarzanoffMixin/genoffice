@@ -690,7 +690,6 @@ export const hu = {
   appReadOnlyMetadataFailed:
     'A lapvédelmet nem sikerült előzetesen ellenőrizni. A munkalap az indexelés végéig írásvédett.',
   appIndexing: 'Indexelés: {name} ({rows} sor kész).',
-  appStreamingRows: 'Betöltés: {name} ({rows} sor érhető el).',
   appLoadRangeFailed: 'Nem sikerült betölteni a látható tartományt.',
   appFullyLoaded:
     'A munkafüzet teljesen betöltve — a képletek folyamatosan újraszámolódnak, a sorok/oszlopok szerkeszthetők.',
