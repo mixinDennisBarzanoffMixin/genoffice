@@ -3,6 +3,10 @@
  * grid stays as it is: what the save wrote leaves the journal, and whatever was
  * done meanwhile, an undo included, stays as a change to that file.
  */
+import {
+  rekeyRedactionStates,
+  type SheetRedactionState,
+} from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
 import type { WorkbookFile } from '../shared/desktop-api'
 import {
   markSaved,
@@ -71,6 +75,72 @@ function forget(journal: EditJournal, sent: SentSnapshot): void {
   for (const id of journal.removedConnections) if (held(id)) journal.removedConnections.delete(id)
 }
 
+/** Drops everything pending for a sheet the file no longer has. */
+function purge(journal: EditJournal, sheetId: string): void {
+  for (const held of [
+    journal.cells,
+    journal.bulkConstantFills,
+    journal.structuralOps,
+    journal.hyperlinks,
+    journal.pageSetup,
+    journal.sheetProtection,
+    journal.protectedRangesDirty,
+    journal.filterDirty,
+    journal.cfDirty,
+    journal.dvDirty,
+    journal.noteDirty,
+    journal.sheets.renamed,
+    journal.sheets.hidden,
+    journal.sheets.tabColor,
+  ]) {
+    held.delete(sheetId)
+  }
+  drop(journal.notePictures, (note) => note.sheetId === sheetId)
+  for (const [path, update] of journal.pivotRefreshUpdates) {
+    if (update.sheetId === sheetId) journal.pivotRefreshUpdates.delete(path)
+  }
+}
+
+/** A sheet as a workbook lists it; one an earlier save added goes by its alias there. */
+function find(journal: EditJournal, workbook: WorkbookFile, sheetId: string) {
+  const saved = journal.aliases.has(sheetId) ? journal.aliases.get(sheetId) : sheetId
+  return workbook.sheets.find((sheet) => sheet.id === saved)
+}
+
+function must(journal: EditJournal, workbook: WorkbookFile, sheetId: string) {
+  const sheet = find(journal, workbook, sheetId)
+  if (!sheet) throw new Error(`The saved workbook has no sheet ${sheetId}`)
+  return sheet
+}
+
+/**
+ * The marks that withhold cells, moved as the save moved those cells: the next
+ * save sends them in the written file's rows, columns and sheet names.
+ */
+export function rekeyWritten(
+  marks: readonly SheetRedactionState[],
+  journal: EditJournal,
+  sent: SentSnapshot,
+  before: WorkbookFile,
+): SheetRedactionState[] {
+  const { added, removed, renamed } = sent.sheets
+  const name = (sheetId: string) => must(journal, before, sheetId).name
+  const held = (sheetId: string) => !added.has(sheetId)
+  return rekeyRedactionStates(
+    marks,
+    [...renamed]
+      .filter(([sheetId]) => held(sheetId))
+      .map(([sheetId, newName]) => ({ sheetName: name(sheetId), newName })),
+    [...removed].filter(held).map(name),
+    [...sent.structuralOps]
+      .filter(([sheetId]) => held(sheetId))
+      .map(([sheetId, ops]) => ({
+        sheetName: renamed.has(sheetId) ? renamed.get(sheetId)! : name(sheetId),
+        ops,
+      })),
+  )
+}
+
 /** A setting that differs from what was written stays; one put back is set back. */
 function settle<T>(
   now: Map<string, T>,
@@ -99,27 +169,26 @@ export function rebaseJournal(
   markSaved(journal, sent)
   forget(journal, sent)
   const sheets = journal.sheets
-  const find = (workbook: WorkbookFile, sheetId: string) => {
-    const saved = journal.aliases.has(sheetId) ? journal.aliases.get(sheetId) : sheetId
-    return workbook.sheets.find((sheet) => sheet.id === saved)
-  }
-  const original = (sheetId: string) => find(before, sheetId)
+  const original = (sheetId: string) => find(journal, before, sheetId)
   for (const [sheetId, sheet] of sent.sheets.added) {
     if (sent.sheets.removed.has(sheetId)) continue
     const saved = file.sheets.find((candidate) => candidate.name === sheet.name)
-    if (saved) journal.aliases.set(sheetId, saved.id)
+    if (!saved) throw new Error(`The saved workbook has no sheet ${sheet.name}`)
+    journal.aliases.set(sheetId, saved.id)
     const name = sheets.added.get(sheetId)?.name
     sheets.added.delete(sheetId)
     if (name !== undefined && name !== sheet.name) sheets.renamed.set(sheetId, name)
   }
   // A removal that is written cannot be undone while it is (see `deleting`).
   for (const sheetId of sent.sheets.removed) {
-    if (!sent.sheets.added.has(sheetId)) sheets.removed.delete(sheetId)
+    if (sent.sheets.added.has(sheetId)) continue
+    sheets.removed.delete(sheetId)
+    purge(journal, sheetId)
   }
-  settle(sheets.renamed, sent.sheets.renamed, (sheetId) => original(sheetId)!.name)
+  settle(sheets.renamed, sent.sheets.renamed, (sheetId) => must(journal, before, sheetId).name)
   // Back under its old name: nothing to rename.
   for (const [sheetId, name] of sheets.renamed) {
-    if (find(file, sheetId)?.name === name) {
+    if (find(journal, file, sheetId)?.name === name) {
       sheets.renamed.delete(sheetId)
     }
   }

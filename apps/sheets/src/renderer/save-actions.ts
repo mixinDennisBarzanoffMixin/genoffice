@@ -97,6 +97,10 @@ export interface SaveContext {
    * claiming nothing is hidden.
    */
   redactionStates?: () => readonly SheetRedactionState[] | null
+  /** Moves the marks, pending and as loaded, the way a save moved their cells. */
+  rekeyRedactions?: (
+    rekey: (marks: readonly SheetRedactionState[]) => SheetRedactionState[],
+  ) => void
   /**
    * Slicer panels to persist as OOXML parts on this save, null when the
    * session changed nothing slicer-related (any file parts stay
@@ -672,11 +676,16 @@ async function save(
         if (!quiet) showToast(failed, 'error')
         return { ok: false, error: failed }
       }
-      takeLate(ctx, state, cellsAtSave, file, sheetOrder, reinstall)
-      // Link changes are one-shot and this save wrote them. Save As goes on as
-      // a plain save of the file it named.
+      // Slicer parts and pivot ranges are read back only by a reinstall.
+      if (reinstall || slicerState !== null || state.pivotDefinitions.size > 0) {
+        state.flags.reinstall = true
+      }
+      takeLate(ctx, state, { snapshot: cellsAtSave, order: sheetOrder }, file)
+      // Link and slicer changes are one-shot and this save wrote them: sent
+      // again, a new slicer is written twice. Save As goes on as a plain save
+      // of the file it named.
       return handleSave(
-        { ...ctx, externalLinkOps: () => null },
+        { ...ctx, externalLinkOps: () => null, slicerState: () => null },
         'save',
         quiet,
         undefined,

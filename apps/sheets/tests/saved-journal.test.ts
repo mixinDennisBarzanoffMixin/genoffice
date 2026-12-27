@@ -2,12 +2,21 @@ import { describe, expect, it } from 'vitest'
 import type { WorkbookFile } from '../src/shared/desktop-api'
 import {
   createEditJournal,
+  recordHyperlinkEdit,
+  recordStructuralOp,
+  recordSheetDuplicate,
   recordSheetInsert,
   recordSheetRemove,
   recordSheetRename,
+  toSaveHyperlinkEdits,
   toSaveSheetOps,
 } from '../src/renderer/edit-journal'
-import { rebaseJournal, snapshotSent, underSavedIds } from '../src/renderer/saved-journal'
+import {
+  rebaseJournal,
+  rekeyWritten,
+  snapshotSent,
+  underSavedIds,
+} from '../src/renderer/saved-journal'
 
 const workbook = (...sheets: Array<[string, string]>) =>
   ({ sheets: sheets.map(([id, name]) => ({ id, name })) }) as unknown as WorkbookFile
@@ -32,5 +41,35 @@ describe('rebaseJournal', () => {
       ]),
     )
     expect(toSaveSheetOps(journal)).toHaveLength(2)
+  })
+
+  it('sends nothing more for a removed sheet, and no row change twice for a copied one', () => {
+    const journal = createEditJournal()
+    recordHyperlinkEdit(journal, 'sheet-2', 0, 0, 'https://example.com')
+    recordSheetRemove(journal, 'sheet-2')
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 0, count: 1 })
+    const sent = snapshotSent(journal)
+    recordSheetDuplicate(journal, 'grid-1', 'Copy', 'sheet-1')
+
+    const before = workbook(['sheet-1', 'Sheet 1'], ['sheet-2', 'Sheet 2'])
+    rebaseJournal(journal, sent, before, workbook(['sheet-1', 'Sheet 1']), false)
+
+    expect(toSaveHyperlinkEdits(journal)).toEqual([])
+    expect([...journal.structuralOps]).toEqual([])
+  })
+
+  it('moves the marks that withhold cells with the rows the save wrote', () => {
+    const journal = createEditJournal()
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 0, count: 1 })
+    const mark = { startRow: 2, endRow: 2, startColumn: 0, endColumn: 0, label: 'phone' }
+
+    const marks = rekeyWritten(
+      [{ sheetName: 'Sheet 1', marks: [mark] }],
+      journal,
+      snapshotSent(journal),
+      workbook(['sheet-1', 'Sheet 1']),
+    )
+
+    expect(marks[0]!.marks).toEqual([{ ...mark, startRow: 3, endRow: 3 }])
   })
 })

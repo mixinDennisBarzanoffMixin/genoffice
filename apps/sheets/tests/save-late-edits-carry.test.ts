@@ -41,6 +41,7 @@ function stateWith(journal: EditJournal, sessionId: string) {
     },
     flags: { preloadComplete: true },
     mergedSheets: new Set<string>(),
+    pivotDefinitions: new Map(),
     file: { sessionId, needsSaveAs: false, restoredFromRecovery: false, sheets: [] },
   }
 }

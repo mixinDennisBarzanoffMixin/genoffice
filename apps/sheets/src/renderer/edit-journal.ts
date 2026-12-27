@@ -2611,8 +2611,9 @@ export function carryLateJournalCells(
 /// into the saved coordinates. What was recorded (or merged) since `snapshot`
 /// stays pending.
 export function markSaved(journal: EditJournal, snapshot: JournalCellSnapshot): void {
+  // A sheet copied during the save shares its source's ops, written with them.
+  const before = new Set([...snapshot.structuralOps.values()].flat())
   for (const [sheetId, ops] of journal.structuralOps) {
-    const before = new Set(snapshot.structuralOps.get(sheetId))
     const late = ops.filter((op) => !before.has(op))
     if (late.length === 0) journal.structuralOps.delete(sheetId)
     else journal.structuralOps.set(sheetId, late)

@@ -3,7 +3,6 @@ import { KeyCode } from '@univerjs/ui'
 import { untilCellDone } from './cell-done'
 import {
   carryLateJournalCells,
-  hasLateStructuralChanges,
   journalSize,
   toSaveSheetOps,
   type EditJournal,
@@ -11,7 +10,7 @@ import {
 } from './edit-journal'
 import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
 import { growGridTo } from './grid-growth'
-import { rebaseJournal, type SentSnapshot } from './saved-journal'
+import { rebaseJournal, rekeyWritten, type SentSnapshot } from './saved-journal'
 import type { SaveContext } from './save-actions'
 import { getScrollAnchor } from './univer-sync'
 import type { LazyWorkbookState, UniverRuntime } from './univer-state'
@@ -85,18 +84,15 @@ export function gridHolds(written: Written): boolean {
 export function takeLate(
   ctx: SaveContext,
   state: LazyWorkbookState,
-  sent: SentSnapshot,
+  sent: { snapshot: SentSnapshot; order: readonly string[] },
   file: WorkbookFile,
-  order: readonly string[],
-  reinstall: boolean,
-): boolean {
-  const moved = movedTabs(ctx, state, order)
-  if (!moved && !hasLateStructuralChanges(state.editJournal, sent)) return false
-  rebaseJournal(state.editJournal, sent, state.file, file, moved)
-  if (reinstall) state.flags.reinstall = true
-  ctx.adoptSavedSession(file, sent.structuralOps)
+): void {
+  const before = state.file
+  const moved = movedTabs(ctx, state, sent.order)
+  rebaseJournal(state.editJournal, sent.snapshot, before, file, moved)
+  ctx.rekeyRedactions?.((marks) => rekeyWritten(marks, state.editJournal, sent.snapshot, before))
+  ctx.adoptSavedSession(file, sent.snapshot.structuralOps)
   ctx.setPendingEdits?.(journalSize(state.editJournal))
-  return true
 }
 
 /**

@@ -1378,6 +1378,13 @@ export function App({
       // would wipe the withheld-cell marks the file already carries.
       redactionStates: () =>
         loadedRedactionStatesRef.current === null ? null : redactionStatesRef.current,
+      rekeyRedactions: (rekey) => {
+        const loaded = loadedRedactionStatesRef.current
+        if (loaded === null) return
+        redactionStatesRef.current = rekey(redactionStatesRef.current)
+        loadedRedactionStatesRef.current = rekey(loaded)
+        rebuildRedactionIndex()
+      },
       slicerState: () => {
         // Only a session that changed its slicers rides them on the save:
         // untouched panels keep their parts byte-identical (raw-copied), and

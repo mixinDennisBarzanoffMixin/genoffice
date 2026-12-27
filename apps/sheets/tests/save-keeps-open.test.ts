@@ -23,7 +23,12 @@ import type { LazyWorkbookState } from '../src/renderer/univer-state'
 
 const saveWorkbookEdits = vi.fn()
 const formulaCache = { kind: 'refreshed', reason: 'complete', count: 0 }
-const file = { sessionId: '22222222-2222-4222-8222-222222222222', path: '/tmp/a.xlsx', sha256: 'b', sheets: [] }
+const file = {
+  sessionId: '22222222-2222-4222-8222-222222222222',
+  path: '/tmp/a.xlsx',
+  sha256: 'b',
+  sheets: [],
+}
 
 beforeEach(() => {
   saveWorkbookEdits.mockReset()
@@ -143,7 +148,8 @@ describe('a save that moved rows or changed the sheets', () => {
   it('saves a row inserted by the click that ended the cell the reinstall waited for', async () => {
     const journal = createEditJournal()
     recordSheetInsert(journal, 'made-by-grid', 'Added')
-    saveWorkbookEdits.mockResolvedValue({ canceled: false, file, formulaCache })
+    const written = { ...file, sheets: [{ id: 'sheet-2', name: 'Added' }] }
+    saveWorkbookEdits.mockResolvedValue({ canceled: false, file: written, formulaCache })
     const runtime = grid([['made-by-grid', 'Added']], 3, () =>
       recordStructuralOp(journal, 'sheet-1', insert),
     )
