@@ -355,6 +355,11 @@ export const es = {
     'Cargando el libro completo: ordenar y filtrar estarán disponibles al terminar…',
   appFullLoadTooLarge:
     'Este libro es demasiado grande para cargarlo por completo en memoria; ordenar y mover rangos no están disponibles para este archivo. El filtrado se ejecuta directamente sobre el archivo.',
+  appViewFullLoadBody:
+    'Este libro es grande y solo se ha cargado en parte. Para filtrar se necesita completo. ¿Cargar ahora todo el libro? Solo cambia tu propia vista.',
+  appViewFullLoadRunning: 'Cargando todo el libro: podrás filtrar cuando termine…',
+  appViewFullLoadTooLarge:
+    'Este libro es demasiado grande para cargarlo por completo en memoria, así que no se puede filtrar con acceso de solo lectura.',
   appLargeFilterLoading: 'Leyendo la columna de filtro desde el archivo…',
   appLargeFilterApplying: 'Aplicando el filtro sobre el archivo…',
   appSortValueModeFormulas:

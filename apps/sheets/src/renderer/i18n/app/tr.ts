@@ -338,6 +338,11 @@ export const tr = {
   appFullLoadRunning: 'Tüm çalışma kitabı yükleniyor — bitince sıralama ve filtreleme açılır…',
   appFullLoadTooLarge:
     'Bu çalışma kitabı belleğe tamamen yüklenemeyecek kadar büyük; bu dosyada sıralama ve aralık taşıma kullanılamaz. Filtreleme doğrudan dosya üzerinde çalışır.',
+  appViewFullLoadBody:
+    'Bu çalışma kitabı büyük ve yalnızca bir kısmı yüklendi. Filtreleme için tamamı gerekir. Tüm çalışma kitabı şimdi yüklensin mi? Yalnızca sizin görünümünüz değişir.',
+  appViewFullLoadRunning: 'Tüm çalışma kitabı yükleniyor — bitince filtreleyebilirsiniz…',
+  appViewFullLoadTooLarge:
+    'Bu çalışma kitabı belleğe tamamen yüklenemeyecek kadar büyük olduğundan yalnızca görüntüleme erişimiyle filtrelenemez.',
   appLargeFilterLoading: 'Filtre sütunu dosyadan okunuyor…',
   appLargeFilterApplying: 'Filtre dosya üzerinde uygulanıyor…',
   appSortValueModeFormulas:

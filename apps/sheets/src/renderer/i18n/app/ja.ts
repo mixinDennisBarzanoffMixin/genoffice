@@ -348,6 +348,11 @@ export const ja = {
   appFullLoadRunning: 'ブック全体を読み込んでいます。完了すると並べ替えとフィルターが使用できます…',
   appFullLoadTooLarge:
     'このブックは大きすぎるため完全に読み込めません。このファイルでは並べ替えと範囲の移動を使用できません。フィルターはファイル上で直接実行されます。',
+  appViewFullLoadBody:
+    'このブックは大きいため、一部しか読み込まれていません。フィルターには全体が必要です。ブック全体を読み込みますか？変わるのはあなたの表示だけです。',
+  appViewFullLoadRunning: 'ブック全体を読み込んでいます。完了するとフィルターを使えます…',
+  appViewFullLoadTooLarge:
+    'このブックは大きすぎてメモリに全体を読み込めないため、閲覧のみの権限ではフィルターできません。',
   appLargeFilterLoading: 'ファイルからフィルター列を読み込んでいます…',
   appLargeFilterApplying: 'ファイルにフィルターを適用しています…',
   appSortValueModeFormulas:

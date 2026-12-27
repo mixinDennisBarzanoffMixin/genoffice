@@ -329,6 +329,11 @@ export const vi = {
   appFullLoadRunning: 'Đang tải toàn bộ sổ làm việc — sắp xếp và lọc sẽ mở khóa khi hoàn tất…',
   appFullLoadTooLarge:
     'Sổ làm việc này quá lớn để tải toàn bộ vào bộ nhớ; sắp xếp và di chuyển vùng không khả dụng cho tệp này. Bộ lọc chạy trực tiếp trên tệp.',
+  appViewFullLoadBody:
+    'Sổ làm việc này lớn và mới tải một phần. Việc lọc cần toàn bộ dữ liệu. Tải toàn bộ sổ làm việc ngay bây giờ? Chỉ chế độ xem của bạn thay đổi.',
+  appViewFullLoadRunning: 'Đang tải toàn bộ sổ làm việc — có thể lọc khi tải xong…',
+  appViewFullLoadTooLarge:
+    'Sổ làm việc này quá lớn để tải toàn bộ vào bộ nhớ nên không thể lọc bằng quyền chỉ xem.',
   appLargeFilterLoading: 'Đang đọc cột lọc từ tệp…',
   appLargeFilterApplying: 'Đang áp dụng bộ lọc trên tệp…',
   appSortValueModeFormulas:
