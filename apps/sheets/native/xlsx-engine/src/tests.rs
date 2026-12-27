@@ -183,6 +183,21 @@ fn strips_future_function_markers_outside_strings() {
 }
 
 #[test]
+fn a_stored_spill_reference_reads_as_typed() {
+    assert_eq!(
+        strip_future_function_markers("SUM(_xlfn.ANCHORARRAY($A$1))+_xlfn.ANCHORARRAY('Q1''s data'!B2)*2"),
+        "SUM($A$1#)+'Q1''s data'!B2#*2"
+    );
+    assert_eq!(strip_future_function_markers("_xlfn.ANCHORARRAY( Sheet2!A1 )"), "Sheet2!A1#");
+    // not one reference: there is no `#` form to type
+    assert_eq!(
+        strip_future_function_markers("_xlfn.ANCHORARRAY(INDIRECT(\"A1\"))"),
+        "ANCHORARRAY(INDIRECT(\"A1\"))"
+    );
+    assert_eq!(strip_future_function_markers("_xlfn.ANCHORARRAY(_xlpm.x)"), "ANCHORARRAY(x)");
+}
+
+#[test]
 fn preserves_future_function_markers_in_sheet_and_defined_names() {
     assert_eq!(
         strip_future_function_markers("='Data_xlfn.Total'!_xlfn.MINIFS(A1:A3,A1:A3,\">0\")"),

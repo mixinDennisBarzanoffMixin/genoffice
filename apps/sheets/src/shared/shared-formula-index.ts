@@ -6,7 +6,7 @@
  */
 import { offsetFormulaRefs } from '@genoffice/xlsx-gateway/domain/formula-shift'
 
-import type { WorkbookSharedFormulaGroup } from '../shared/desktop-api'
+import type { WorkbookSharedFormulaGroup } from './desktop-api'
 
 const ROW_BUCKET = 256
 

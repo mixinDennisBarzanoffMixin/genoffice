@@ -212,7 +212,7 @@ import {
   untilCellFontsLoaded,
 } from './cell-font-fallback'
 import { noteFormulaStreamChunk, requestFullRecalcAfterStream } from './formula-stream-hold'
-import { SharedFormulaLookup, indexedFormulas } from './shared-formula-index'
+import { SharedFormulaLookup, indexedFormulas } from '../shared/shared-formula-index'
 import { threadStore } from './threaded-comments'
 
 export const MINIMUM_SHEET_ROW_COUNT = 1000
