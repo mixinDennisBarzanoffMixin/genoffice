@@ -405,6 +405,7 @@ import { installSupportedFunctionProbe } from './function-registry-probe'
 import { installCellFilenameFunction } from './cell-function'
 import { installRightToLeftCommand, refreshSheetRender, sheetIsRightToLeft } from './sheet-rtl-view'
 import { installFormulaLexerFix } from './formula-lexer-fix'
+import { installFormulaSuggestFix } from './formula-suggest-fix'
 import { installSharedArraysFix } from './formula-shared-arrays'
 import { installErrorValueAlignment } from './error-value-align'
 import { installFormulaNewlineDisplay } from './formula-newline-display'
@@ -2573,6 +2574,7 @@ export function App({
     installInjectorResolutionGuard(runtime)
     // find-bar reveals share scrollToCell's broken freeze offset (r135)
     const findRevealDispose = installFindRevealFix(runtime)
+    const formulaSuggestFix = installFormulaSuggestFix(runtime)
     // the grid is sized to the data, so a blank sheet stops scrolling a few
     // columns past its last cell; this extends it ahead of the viewport
     const gridGrowthDispose = installGridGrowth(runtime)
@@ -4287,6 +4289,7 @@ export function App({
       offAuthorChanged?.()
       undoRedoSub.unsubscribe()
       findRevealDispose()
+      formulaSuggestFix.dispose()
       gridGrowthDispose()
       canvasResizeDispose()
       editorScrollFollow.dispose()
