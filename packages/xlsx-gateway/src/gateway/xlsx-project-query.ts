@@ -83,10 +83,10 @@ function extension(data: ProjectData): string {
 /** The element with its project data set, whatever it named before. */
 function tied(connectionXml: string, data: ProjectData): string {
   const bare = connectionXml.replace(new RegExp(`<ext uri="\\${URI}"[\\s\\S]*?</ext>`), '')
-  if (bare.includes('</extLst>')) return bare.replace('</extLst>', `${extension(data)}</extLst>`)
+  if (bare.includes('</extLst>')) return bare.replace('</extLst>', () => `${extension(data)}</extLst>`)
   const list = `<extLst>${extension(data)}</extLst>`
   if (bare.endsWith('/>')) return `${bare.slice(0, -2)}>${list}</connection>`
-  return bare.replace(/<\/connection>$/, `${list}</connection>`)
+  return bare.replace(/<\/connection>$/, () => `${list}</connection>`)
 }
 
 async function sheetPart(pkg: MutablePackage, workbookXml: string, sheetName: string) {
@@ -151,10 +151,10 @@ export async function applyProjectQueries(
     pkg.write(
       CONNECTIONS,
       connections.includes('</connections>')
-        ? connections.replace('</connections>', `${element}</connections>`)
+        ? connections.replace('</connections>', () => `${element}</connections>`)
         : connections.replace(
             /<connections\b([^>]*)\/>/,
-            `<connections$1>${element}</connections>`,
+            (_, attrs: string) => `<connections${attrs}>${element}</connections>`,
           ),
     )
 

@@ -5099,6 +5099,8 @@ export function App({
   async function addProjectQuery(choice: ProjectChoice): Promise<QueryState> {
     const sessionId = workbookFile?.sessionId
     if (!sessionId) return { phase: 'failed', reason: 'target' }
+    // The selected cell is of the sheet shown now, not of one switched to while the rows load.
+    const chosen = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet().getSheetId()
     const state = await addQuery(
       { sessionId, tables: tableDesignContext() },
       {
@@ -5108,7 +5110,8 @@ export function App({
           const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
           if (!workbook) return null
           if (!choice.newSheet) {
-            const sheet = workbook.getActiveSheet().getSheetName()
+            const sheet = chosen && workbook.getSheetBySheetId(chosen)?.getSheetName()
+            if (!sheet) return null
             const cell = a1RangeToTarget(activeCellA1, sheet)
             return cell ? { sheet, row: cell.startRow, column: cell.startColumn } : null
           }

@@ -34,6 +34,7 @@ function additions(journal: EditJournal): unknown[] {
     ...journal.visualAdds.map((visual) => visual.id),
     ...journal.sparklineAdds.map((sparkline) => sparkline.id),
     ...[...journal.bulkConstantFills.values()].flat().map((fill) => fill.journalId),
+    ...journal.projectQueries.values(),
     ...journal.removedConnections,
   ]
 }
@@ -64,7 +65,7 @@ function forget(journal: EditJournal, sent: SentSnapshot): void {
   drop(journal.cellImageAdds, held)
   drop(journal.visualAdds, (visual) => held(visual.id))
   drop(journal.sparklineAdds, (sparkline) => held(sparkline.id))
-  for (const map of [journal.tableEdits, journal.chartEdits, journal.visualEdits]) {
+  for (const map of [journal.tableEdits, journal.chartEdits, journal.visualEdits, journal.projectQueries]) {
     for (const [key, value] of map) if (held(value)) map.delete(key)
   }
   for (const [sheetId, fills] of journal.bulkConstantFills) {
