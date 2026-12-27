@@ -330,7 +330,8 @@ export const fr = {
   appSaveSecondCanceled:
     "La deuxième phase d'enregistrement a été annulée — la structure est enregistrée ; les tableaux croisés dynamiques/tableaux/noms définis ne sont pas encore écrits.",
   appSavedTwoPhase: 'Enregistré.',
-  appSavedStale: "Enregistré, mais les résultats des formules n'ont pas pu être mis à jour et peuvent être obsolètes.",
+  appSavedStale:
+    "Enregistré, mais les résultats des formules n'ont pas pu être mis à jour et peuvent être obsolètes.",
   appSaveSecondFailed:
     'La structure est enregistrée, mais la deuxième phase (tableaux croisés dynamiques/tableaux/noms définis) a échoué : {reason}',
   appReadyInitial: 'Prêt pour une commande IA locale et déterministe.',
@@ -647,6 +648,8 @@ export const fr = {
     "Les filtres par couleur ne peuvent pas encore être enregistrés en XLSX — effacez-les avant d'enregistrer.",
   appNoEditsToSave: 'Aucune modification à enregistrer pour le moment.',
   appSheetOrderReadFailed: "Impossible de lire l'ordre des feuilles — réessayez.",
+  appUndoSheetBeingDeleted:
+    'La suppression de la feuille est déjà en cours d’enregistrement : Annuler ne peut pas la rétablir.',
   appSavingEdits: 'Enregistrement de {count} modification(s)…',
   appSaveCanceled: 'Enregistrement annulé.',
   appSaved: 'Enregistré.',
@@ -1293,7 +1296,7 @@ export const fr = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'L’adresse n’utilise pas https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

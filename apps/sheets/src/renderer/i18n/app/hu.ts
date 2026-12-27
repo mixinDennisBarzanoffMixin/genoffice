@@ -305,7 +305,8 @@ export const hu = {
   appSaveSecondCanceled:
     'A második mentési fázis megszakadt — a szerkezet mentve; a kimutatások/táblázatok/elnevezett tartományok még nincsenek kiírva.',
   appSavedTwoPhase: 'Mentve.',
-  appSavedStale: 'Mentve, de a képletek eredményeit nem sikerült frissíteni, így elavultak lehetnek.',
+  appSavedStale:
+    'Mentve, de a képletek eredményeit nem sikerült frissíteni, így elavultak lehetnek.',
   appSaveSecondFailed:
     'A szerkezet mentve, de a második fázis (kimutatások/táblázatok/elnevezett tartományok) nem sikerült: {reason}',
   appReadyInitial: 'Kész a helyi, determinisztikus AI-parancs fogadására.',
@@ -605,6 +606,8 @@ export const hu = {
     'A színszűrők egyelőre nem menthetők XLSX-formátumban — töröld őket mentés előtt.',
   appNoEditsToSave: 'Még nincs mentendő módosítás.',
   appSheetOrderReadFailed: 'Nem sikerült beolvasni a munkalapok sorrendjét — próbáld újra.',
+  appUndoSheetBeingDeleted:
+    'A törölt lap mentése már folyamatban van, ezért a Visszavonás nem tudja visszahozni.',
   appSavingEdits: '{count} módosítás mentése…',
   appSaveCanceled: 'Mentés megszakítva.',
   appSaved: 'Mentve.',
@@ -1248,7 +1251,7 @@ export const hu = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'A cím nem https-t használ',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

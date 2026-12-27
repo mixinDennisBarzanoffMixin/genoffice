@@ -298,8 +298,7 @@ export const zh = {
   appViewFullLoadBody:
     '此工作簿较大，目前仅加载了部分数据。筛选需要完整数据。要现在完整加载整个工作簿吗？只有你自己的视图会改变。',
   appViewFullLoadRunning: '正在完整加载工作簿，完成后即可筛选……',
-  appViewFullLoadTooLarge:
-    '此工作簿过大，无法完整载入内存，因此仅有查看权限时无法对其筛选。',
+  appViewFullLoadTooLarge: '此工作簿过大，无法完整载入内存，因此仅有查看权限时无法对其筛选。',
   appLargeFilterLoading: '正在从文件读取筛选列……',
   appLargeFilterApplying: '正在对文件应用筛选……',
   appSortValueModeFormulas:
@@ -529,6 +528,7 @@ export const zh = {
   appColorFiltersUnsaveable: '颜色筛选暂时无法保存为 XLSX——请先清除再保存。',
   appNoEditsToSave: '还没有可保存的编辑。',
   appSheetOrderReadFailed: '无法读取工作表顺序——请重试。',
+  appUndoSheetBeingDeleted: '删除的工作表已在保存中，因此“撤销”无法将其找回。',
   appSavingEdits: '正在保存 {count} 处编辑…',
   appSaveCanceled: '保存已取消。',
   appSaved: '已保存。',
@@ -1161,7 +1161,7 @@ export const zh = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: '网址未使用 https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

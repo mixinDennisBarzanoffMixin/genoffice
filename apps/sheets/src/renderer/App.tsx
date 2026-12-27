@@ -237,9 +237,7 @@ import { createWorkbookSkill } from './ai/workbook-skill'
 import { findWorkbookCells, selectWorkbookRange } from './ai/workbook-search'
 import { ImportProgressCard } from './ImportProgressCard'
 import { useImportProgress } from './import-progress'
-import {
-  a1RangeToTarget,
-} from '@genoffice/xlsx-gateway/gateway/xlsx-connection-refresh'
+import { a1RangeToTarget } from '@genoffice/xlsx-gateway/gateway/xlsx-connection-refresh'
 import { traceWorkbookDependents, traceWorkbookPrecedents } from './ai/formula-audit'
 import { createFilesSkill } from './ai/files-skill'
 import { createMergeSkill } from './ai/merge-skill'
@@ -538,12 +536,7 @@ import {
   type SaveOutcome,
   type WorkbookOpen,
 } from './save-actions'
-import {
-  restoreSelection,
-  seenBeforeSave,
-  typedAfterSave,
-  type ViewRestore,
-} from './save-handover'
+import { restoreSelection, seenBeforeSave, typedAfterSave, type ViewRestore } from './save-handover'
 import {
   applyChartEdit as applyChartEditImpl,
   applyShapeEdit as applyShapeEditImpl,
@@ -621,10 +614,7 @@ import {
 import { applyFillSeries, fillSeriesContext } from './fill-series-apply'
 import { solveGoalSeek } from './goal-seek'
 import { applyDataTable } from './data-table'
-import {
-  awaitFormulaValues,
-  formulaTargetsFromOps,
-} from './formula-values'
+import { awaitFormulaValues, formulaTargetsFromOps } from './formula-values'
 import { SlicerFieldPicker, SlicerPanels, type SlicerUiState } from './SlicerPanel'
 import { WatchWindowPanel, watchKey, type WatchCell, type WatchRowValue } from './WatchWindowPanel'
 import { ExternalLinksPanel } from './ExternalLinksPanel'
@@ -1368,7 +1358,8 @@ export function App({
     void activateFormulaClosure(runtime, lazyWorkbookRef, setMessage)
     if (!loading) return
     void startFullLoad(runtime, lazyWorkbookRef, setMessage).finally(() => {
-      if (lazyWorkbookRef.current === state) void startFullLoad(runtime, lazyWorkbookRef, setMessage)
+      if (lazyWorkbookRef.current === state)
+        void startFullLoad(runtime, lazyWorkbookRef, setMessage)
     })
   }
 
@@ -3662,6 +3653,15 @@ export function App({
         }
       },
     )
+    // The file being written no longer holds a deleted sheet's cells.
+    const undoDisposable = runtime.univerAPI.addEvent(
+      runtime.univerAPI.Event.BeforeUndo,
+      (event) => {
+        if (!lazyWorkbookRef.current?.editJournal.deleting.size) return
+        event.cancel = true
+        showToast(t('appUndoSheetBeingDeleted'), 'info')
+      },
+    )
     const structuralDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.BeforeCommandExecute,
       (event) => {
@@ -3788,7 +3788,9 @@ export function App({
           const isAddedSheet =
             subUnitId !== undefined && state.editJournal.sheets.added.has(subUnitId)
           const isFilter =
-            tabled || FILTER_COMMAND_PATTERN.test(event.id) || event.id === OPEN_FILTER_PANEL_OPERATION
+            tabled ||
+            FILTER_COMMAND_PATTERN.test(event.id) ||
+            event.id === OPEN_FILTER_PANEL_OPERATION
           // Filtering only hides rows, so it is safe on the complete data
           // even without live formulas — after a full preload it unlocks.
           // The panel itself is also gated: opened mid-stream it builds its
@@ -4292,6 +4294,7 @@ export function App({
       calcEndDisposable.dispose()
       journalDisposable.dispose()
       structuralDisposable.dispose()
+      undoDisposable.dispose()
       selectionDisposable.dispose()
       formatEchoDisposable.dispose()
       clickDisposable.dispose()
@@ -6692,7 +6695,9 @@ export function App({
               if (!workbookFile) return []
               // A save opens a new session; its file is read once its cells are on screen.
               await shownRef.current
-              const queries = await window.desktopApi.readWorkbookQueries({ sessionId: workbookFile.sessionId })
+              const queries = await window.desktopApi.readWorkbookQueries({
+                sessionId: workbookFile.sessionId,
+              })
               // A removal waiting for the next save is already gone to the person.
               const removed = lazyWorkbookRef.current?.editJournal.removedConnections
               return queries.filter((query) => !removed?.has(query.id))
@@ -6710,10 +6715,17 @@ export function App({
             onGo={(ref) => goToReferenceImpl(dataToolsContext(), ref)}
             onRead={(sheet, range, rows, columns) => {
               const target = a1RangeToTarget(range, sheet)
-              const worksheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getSheetByName(sheet)
+              const worksheet = univerRef.current?.univerAPI
+                .getActiveWorkbook()
+                ?.getSheetByName(sheet)
               if (!target || !worksheet) return []
               return worksheet
-                .getRange(target.startRow, target.startColumn, Math.min(rows, target.height), Math.min(columns, target.width))
+                .getRange(
+                  target.startRow,
+                  target.startColumn,
+                  Math.min(rows, target.height),
+                  Math.min(columns, target.width),
+                )
                 .getDisplayValues()
             }}
           />

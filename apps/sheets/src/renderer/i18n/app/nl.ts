@@ -314,7 +314,8 @@ export const nl = {
   appSaveSecondCanceled:
     'De tweede opslagfase is geannuleerd — de structuur is opgeslagen; draaitabellen/tabellen/gedefinieerde namen zijn nog niet geschreven.',
   appSavedTwoPhase: 'Opgeslagen.',
-  appSavedStale: 'Opgeslagen, maar de formuleresultaten konden niet worden bijgewerkt en zijn mogelijk verouderd.',
+  appSavedStale:
+    'Opgeslagen, maar de formuleresultaten konden niet worden bijgewerkt en zijn mogelijk verouderd.',
   appSaveSecondFailed:
     'De structuur is opgeslagen, maar de tweede fase (draaitabellen/tabellen/gedefinieerde namen) is mislukt: {reason}',
   appReadyInitial: 'Gereed voor een lokale, deterministische AI-opdracht.',
@@ -622,6 +623,8 @@ export const nl = {
     'Kleurfilters kunnen nog niet als XLSX worden opgeslagen — wis ze voordat u opslaat.',
   appNoEditsToSave: 'Nog geen bewerkingen om op te slaan.',
   appSheetOrderReadFailed: 'Kan de werkbladvolgorde niet lezen — probeer het opnieuw.',
+  appUndoSheetBeingDeleted:
+    'Het verwijderde blad wordt al opgeslagen, dus Ongedaan maken kan het niet terughalen.',
   appSavingEdits: '{count} bewerking(en) opslaan…',
   appSaveCanceled: 'Opslaan geannuleerd.',
   appSaved: 'Opgeslagen.',
@@ -1263,7 +1266,7 @@ export const nl = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'Het adres gebruikt geen https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

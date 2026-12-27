@@ -3,6 +3,7 @@ import { KeyCode } from '@univerjs/ui'
 import { untilCellDone } from './cell-done'
 import {
   carryLateJournalCells,
+  hasLateStructuralChanges,
   journalSize,
   toSaveSheetOps,
   type EditJournal,
@@ -10,6 +11,7 @@ import {
 } from './edit-journal'
 import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
 import { growGridTo } from './grid-growth'
+import { rebaseJournal, type SentSnapshot } from './saved-journal'
 import type { SaveContext } from './save-actions'
 import { getScrollAnchor } from './univer-sync'
 import type { LazyWorkbookState, UniverRuntime } from './univer-state'
@@ -54,6 +56,49 @@ export function movedTabs(
   return now.join('\0') !== sent.join('\0')
 }
 
+type Written = {
+  cells: number
+  total: number
+  structuralOps: WorkbookSaveRequest['structuralOps']
+  sheetOps: WorkbookSaveRequest['sheetOps']
+}
+
+/**
+ * Whether a save wrote nothing the grid does not already show as the file has
+ * it: cells, row and column changes and sheet changes that need no reinstall.
+ * New sheets are numbered by the saved file, a removed one has pending settings
+ * and caches all over, and a renamed one is named in chart ranges, links and
+ * redaction marks.
+ */
+export function gridHolds(written: Written): boolean {
+  return (
+    written.total === written.cells + written.structuralOps.length + written.sheetOps.length &&
+    !written.sheetOps.some((op) => REINSTALLING_SHEET_OPS.has(op.kind))
+  )
+}
+
+/**
+ * Rows or sheets changed, undone included, while a stored save ran: a reinstall
+ * would drop that. The grid stays and takes the saved file's session, the
+ * journal keeps what the file lacks, and the caller saves once more.
+ */
+export function takeLate(
+  ctx: SaveContext,
+  state: LazyWorkbookState,
+  sent: SentSnapshot,
+  file: WorkbookFile,
+  order: readonly string[],
+  reinstall: boolean,
+): boolean {
+  const moved = movedTabs(ctx, state, order)
+  if (!moved && !hasLateStructuralChanges(state.editJournal, sent)) return false
+  rebaseJournal(state.editJournal, sent, state.file, file, moved)
+  if (reinstall) state.flags.reinstall = true
+  ctx.adoptSavedSession(file, sent.structuralOps)
+  ctx.setPendingEdits?.(journalSize(state.editJournal))
+  return true
+}
+
 /**
  * Whether the installed grid already is what a stored save wrote, so that
  * reinstalling it, which drops whatever is typed meanwhile, can be skipped.
@@ -63,21 +108,11 @@ export function movedTabs(
 export function keepsOpen(
   state: LazyWorkbookState,
   snapshot: JournalCellSnapshot,
-  written: {
-    cells: number
-    total: number
-    structuralOps: WorkbookSaveRequest['structuralOps']
-    sheetOps: WorkbookSaveRequest['sheetOps']
-    redactions: readonly SheetRedactionState[] | null | undefined
-  },
+  written: Written & { redactions: readonly SheetRedactionState[] | null | undefined },
 ): boolean {
   const { structuralOps, sheetOps } = written
-  if (written.total !== written.cells + structuralOps.length + sheetOps.length) return false
+  if (state.flags.reinstall || !gridHolds(written)) return false
   if (structuralOps.length === 0 && sheetOps.length === 0) return true
-  // These leave state behind that only a reinstall reads afresh: the saved file
-  // numbers new sheets itself, a removed one has pending settings and caches all
-  // over, and a renamed one is named in chart ranges, links and redaction marks.
-  if (sheetOps.some((op) => REINSTALLING_SHEET_OPS.has(op.kind))) return false
   // Changed again during the save: the second pass saves that first.
   if (JSON.stringify(toSaveSheetOps(state.editJournal)) !== snapshot.sheetOps) return false
   // Formula references follow moved cells only where the grid holds the formulas.
@@ -215,6 +250,8 @@ function carryLate(
   names: ReadonlyMap<string, string>,
 ): number {
   return carryLateJournalCells(journal, snapshot, next.editJournal, (sheetId) => {
+    const saved = journal.aliases.get(sheetId)
+    if (saved) return saved
     if (!journal.sheets.added.has(sheetId)) return sheetId
     return next.file.sheets.find((sheet) => sheet.name === names.get(sheetId))?.id
   })

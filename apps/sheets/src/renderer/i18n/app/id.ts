@@ -587,6 +587,8 @@ export const id = {
     'Filter warna belum dapat disimpan sebagai XLSX — hapus dahulu sebelum menyimpan.',
   appNoEditsToSave: 'Belum ada pengeditan untuk disimpan.',
   appSheetOrderReadFailed: 'Tidak dapat membaca urutan lembar — coba lagi.',
+  appUndoSheetBeingDeleted:
+    'Penghapusan lembar sedang disimpan, jadi Urungkan tidak dapat mengembalikannya.',
   appSavingEdits: 'Menyimpan {count} pengeditan…',
   appSaveCanceled: 'Penyimpanan dibatalkan.',
   appSaved: 'Disimpan.',
@@ -1226,7 +1228,7 @@ export const id = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'Alamat tidak memakai https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

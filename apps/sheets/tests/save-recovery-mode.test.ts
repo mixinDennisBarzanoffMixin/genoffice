@@ -52,10 +52,12 @@ function ctxWith(opts: { dirty: boolean; needsSaveAs?: boolean; restoredFromReco
             overlay,
             externalOverlay,
           },
+          flags: { preloadComplete: true },
           file: {
             sessionId: '11111111-1111-4111-8111-111111111111',
             needsSaveAs: !!opts.needsSaveAs,
             restoredFromRecovery: !!opts.restoredFromRecovery,
+            sheets: [],
           },
         },
       } as never,

@@ -351,7 +351,8 @@ export const pl = {
     'Ten skoroszyt jest zbyt duży, aby w całości załadować go do pamięci; sortowanie i przenoszenie zakresów są niedostępne dla tego pliku. Filtrowanie działa bezpośrednio na pliku.',
   appViewFullLoadBody:
     'Ten skoroszyt jest duży i wczytany tylko częściowo. Filtrowanie wymaga całości. Wczytać teraz cały skoroszyt? Zmieni się tylko Twój widok.',
-  appViewFullLoadRunning: 'Wczytywanie całego skoroszytu — filtrowanie będzie dostępne po zakończeniu…',
+  appViewFullLoadRunning:
+    'Wczytywanie całego skoroszytu — filtrowanie będzie dostępne po zakończeniu…',
   appViewFullLoadTooLarge:
     'Ten skoroszyt jest zbyt duży, aby wczytać go w całości do pamięci, dlatego nie można go filtrować z dostępem tylko do odczytu.',
   appLargeFilterLoading: 'Odczyt kolumny filtru z pliku…',
@@ -611,6 +612,8 @@ export const pl = {
     'Filtrów kolorów nie można jeszcze zapisać jako XLSX — wyczyść je przed zapisaniem.',
   appNoEditsToSave: 'Nie ma jeszcze zmian do zapisania.',
   appSheetOrderReadFailed: 'Nie można odczytać kolejności arkuszy — spróbuj ponownie.',
+  appUndoSheetBeingDeleted:
+    'Usunięcie arkusza jest już zapisywane, więc Cofnij nie może go przywrócić.',
   appSavingEdits: 'Zapisywanie {count} zmian(y)…',
   appSaveCanceled: 'Anulowano zapisywanie.',
   appSaved: 'Zapisano.',
@@ -1252,7 +1255,7 @@ export const pl = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'Adres nie używa https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

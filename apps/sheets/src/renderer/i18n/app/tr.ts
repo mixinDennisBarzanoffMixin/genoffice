@@ -615,6 +615,8 @@ export const tr = {
     'Renk filtreleri henüz XLSX olarak kaydedilemiyor — kaydetmeden önce temizleyin.',
   appNoEditsToSave: 'Henüz kaydedilecek düzenleme yok.',
   appSheetOrderReadFailed: 'Sayfa sırası okunamıyor — yeniden deneyin.',
+  appUndoSheetBeingDeleted:
+    'Silinen sayfa zaten kaydediliyor; bu yüzden Geri Al onu geri getiremez.',
   appSavingEdits: '{count} düzenleme kaydediliyor…',
   appSaveCanceled: 'Kaydetme iptal edildi.',
   appSaved: 'Kaydedildi.',
@@ -1256,7 +1258,7 @@ export const tr = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'Adres https kullanmıyor',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',
