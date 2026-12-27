@@ -28,6 +28,7 @@ const FILE: WorkbookFile = {
   sha256: 'abc123',
   fileBytes: new Uint8Array(),
   visuals: [],
+  styles: [{}],
   sheets: [
     {
       id: 'sheet-1',

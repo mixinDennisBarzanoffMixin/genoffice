@@ -44,6 +44,7 @@ function ctx(ops: ExternalLinkOps | null): SaveContext {
     } as never,
     setMessage: () => {},
     openLazyWorkbook: () => {},
+    adoptSavedSession: () => {},
     stashViewRestore: () => {},
     externalLinkOps: () => ops,
   }

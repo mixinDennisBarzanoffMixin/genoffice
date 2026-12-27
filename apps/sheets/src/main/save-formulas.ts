@@ -207,7 +207,7 @@ function outdated(formulas: readonly Formula[], written: readonly Cell[], kept: 
  * snapshot: the editor's own where it has them, the server's for the rest.
  */
 export async function refresh(
-  access: ReturnType<XlsxSidecarClient['forSave']>,
+  access: Pick<ReturnType<XlsxSidecarClient['forSave']>, 'formulas' | 'recalc'>,
   session: { snapshotPath: string; sheetNames: ReadonlyMap<string, string> },
   request: WorkbookSaveRequest,
   meanwhile: () => Promise<unknown>,
