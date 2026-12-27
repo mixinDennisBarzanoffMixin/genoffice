@@ -550,7 +550,14 @@ async function embedVisualInCell(
   }
   clearVisualSelection(visual.id)
   const after = captureVisualJournal(state, visual.id, chartPath)
-  const entry = { sheetId: visual.sheetId, row, column, mediaType, dataUrl }
+  const entry = {
+    id: crypto.randomUUID(),
+    sheetId: visual.sheetId,
+    row,
+    column,
+    mediaType,
+    dataUrl,
+  }
   const displaced = recordCellImageAdd(journal, entry)
   const refresh = (): void => {
     ctx.setPendingEdits(journalSize(journal))

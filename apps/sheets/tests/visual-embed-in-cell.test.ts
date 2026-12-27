@@ -93,7 +93,14 @@ describe('embed picture in cell', () => {
     expect(cleared).toEqual([[4, 2]])
     expect(editJournal.visualAdds).toHaveLength(0)
     expect(editJournal.cellImageAdds).toEqual([
-      { sheetId: 'sheet-1', row: 4, column: 2, mediaType: 'image/png', dataUrl: PNG },
+      {
+        id: expect.any(String),
+        sheetId: 'sheet-1',
+        row: 4,
+        column: 2,
+        mediaType: 'image/png',
+        dataUrl: PNG,
+      },
     ])
     expect(journalSize(editJournal)).toBe(1)
     expect(pending).toEqual([1])
@@ -120,8 +127,22 @@ describe('embed picture in cell', () => {
       { id: 'file-b', row: 7, column: 7 },
     ]
     const adds = [
-      { sheetId: 'sheet-1', row: 4, column: 2, mediaType: 'image/png' as const, dataUrl: PNG },
-      { sheetId: 'sheet-2', row: 7, column: 7, mediaType: 'image/png' as const, dataUrl: PNG },
+      {
+        id: 'a',
+        sheetId: 'sheet-1',
+        row: 4,
+        column: 2,
+        mediaType: 'image/png' as const,
+        dataUrl: PNG,
+      },
+      {
+        id: 'b',
+        sheetId: 'sheet-2',
+        row: 7,
+        column: 7,
+        mediaType: 'image/png' as const,
+        dataUrl: PNG,
+      },
     ]
     expect(mergeCellImages(fileImages, adds, 'sheet-1')).toEqual([
       { id: 'file-b', row: 7, column: 7 },

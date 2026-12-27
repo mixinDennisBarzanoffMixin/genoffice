@@ -1320,6 +1320,7 @@ describe('cell picture journal', () => {
   it('counts an embedded picture as a pending edit unless its sheet is removed', () => {
     const journal = createEditJournal()
     recordCellImageAdd(journal, {
+      id: 'picture-1',
       sheetId: 's1',
       row: 1,
       column: 1,
@@ -1327,6 +1328,7 @@ describe('cell picture journal', () => {
       dataUrl: png,
     })
     recordCellImageAdd(journal, {
+      id: 'picture-2',
       sheetId: 's2',
       row: 1,
       column: 1,
@@ -1341,6 +1343,7 @@ describe('cell picture journal', () => {
   it('a second picture in the same cell displaces the first', () => {
     const journal = createEditJournal()
     const first = {
+      id: 'picture-3',
       sheetId: 's1',
       row: 3,
       column: 4,

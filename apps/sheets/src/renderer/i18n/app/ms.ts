@@ -324,6 +324,8 @@ export const ms = {
     'Formula ini menilai julat besar bagi setiap elemen — pengiraan akan membekukan aplikasi, jadi ia dibatalkan. Kecilkan julat yang dirujuk dan cuba lagi.',
   appPivotSheetNoStructural:
     'Helaian ini mengandungi Jadual Pangsi — perubahan struktur belum disokong.',
+  appDeleteSpanTyped:
+    'Tidak dipadamkan: anda menaip dalam baris atau lajur ini semasa formulanya disemak. Padam sekali lagi jika masih mahu.',
   appDeleteSpanFormulas:
     'Ada formula yang hanya merujuk baris/lajur yang dipadam — kemas kini atau padam formula itu dahulu.',
   appIconSetUnsupported: 'Gabungan ikon ini tidak boleh disimpan ke xlsx — pilih set ikon lain.',

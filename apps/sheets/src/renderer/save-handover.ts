@@ -7,9 +7,11 @@ import {
   toSaveSheetOps,
   type EditJournal,
   type JournalCellSnapshot,
+  type StructuralJournalOp,
 } from './edit-journal'
 import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
 import { growGridTo } from './grid-growth'
+import { dropUndo } from './undo-carry'
 import { rebaseJournal, rekeyWritten, type SentSnapshot } from './saved-journal'
 import type { SaveContext } from './save-actions'
 import { getScrollAnchor } from './univer-sync'
@@ -93,6 +95,10 @@ export function takeLate(
   ctx.rekeyRedactions?.((marks) => rekeyWritten(marks, state.editJournal, sent.snapshot, before))
   ctx.adoptSavedSession(file, sent.snapshot.structuralOps)
   ctx.setPendingEdits?.(journalSize(state.editJournal))
+  // The file no longer has a removed sheet's cells, so no step may bring it
+  // back, also when the save that follows fails and the grid stays.
+  const { added, removed } = sent.snapshot.sheets
+  if ([...removed].some((sheetId) => !added.has(sheetId))) dropUndo(ctx.univerRef.current)
 }
 
 /**
@@ -205,6 +211,22 @@ export function typedAfterSave(
     event.column >= range.startColumn &&
     event.column <= range.endColumn
   )
+}
+
+/**
+ * A row or column change on a partly loaded sheet drops the loaded range until
+ * the view is read again, while the cells on screen have only moved: they stay
+ * typable meanwhile, so what is typed right after the change is not refused.
+ */
+export function keepSeen(state: LazyWorkbookState, sheetId: string, op: StructuralJournalOp): void {
+  const { seen } = state.flags
+  if (seen === 'all') return
+  const range = state.loadedRanges.get(sheetId) || seen?.get(sheetId)
+  if (!range) return
+  // What moved into the far end of a removal was never on screen.
+  const endRow = range.endRow - (op.kind === 'remove-rows' ? op.count : 0)
+  const endColumn = range.endColumn - (op.kind === 'remove-cols' ? op.count : 0)
+  state.flags.seen = new Map(seen).set(sheetId, { ...range, endRow, endColumn })
 }
 
 /** The sheets of the installed grid by id, to find them again in a reinstalled one. */

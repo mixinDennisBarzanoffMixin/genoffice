@@ -2352,6 +2352,7 @@ export function adoptSession(
   reshaped?: ReadonlyMap<string, readonly StructuralJournalOp[]>,
 ): void {
   switchSession(state, file.sessionId)
+  state.flags.staleFormulas = true
   if (reshaped) {
     takeSavedShape(state, file, reshaped)
     return

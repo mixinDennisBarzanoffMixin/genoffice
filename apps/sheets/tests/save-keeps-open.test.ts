@@ -237,6 +237,47 @@ describe('a save that moved rows or changed the sheets', () => {
   })
 })
 
+const slicers = (caches: number[]) => ({ slicers: [], caches }) as never
+
+describe('a slicer changed or a write refused while a save runs', () => {
+  it('keeps the row change made while the refused second write ran', async () => {
+    const journal = createEditJournal()
+    recordStructuralOp(journal, 'sheet-1', insert)
+    saveWorkbookEdits
+      .mockResolvedValueOnce({ canceled: false, file, formulaCache })
+      .mockImplementationOnce(async () => {
+        recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 7, count: 1 })
+        throw new Error('the file changed on disk')
+      })
+    const state = stateWith(journal)
+    const { ctx, openLazyWorkbook, adoptSavedSession } = context(state, null)
+    const save = handleSave({ ...ctx, slicerState: () => slicers([1]) }, 'save')
+    await expect(save).resolves.toMatchObject({ ok: false })
+    expect(openLazyWorkbook).not.toHaveBeenCalled()
+    expect(adoptSavedSession).toHaveBeenCalledTimes(1)
+    expect(journal.structuralOps.get('sheet-1')).toEqual([
+      expect.objectContaining({ kind: 'insert-rows', index: 7 }),
+    ])
+  })
+
+  it('saves a slicer changed while the save ran', async () => {
+    const journal = createEditJournal()
+    recordSetRangeValues(journal, 'sheet-1', { 0: { 0: { v: 'typed' } } })
+    let shown: ReturnType<typeof slicers> | null = slicers([1])
+    saveWorkbookEdits
+      .mockImplementationOnce(async () => {
+        shown = slicers([2])
+        return { canceled: false, file, formulaCache }
+      })
+      .mockImplementationOnce(async () => {
+        throw new Error('stop here')
+      })
+    const { ctx } = context(stateWith(journal), null)
+    await handleSave({ ...ctx, slicerState: () => shown }, 'save')
+    expect(saveWorkbookEdits.mock.calls[1]![0].slicerState).toEqual(slicers([2]))
+  })
+})
+
 describe('undo of a row insert while it is being saved', () => {
   it('records the removal instead of cancelling the insert the file is getting', () => {
     const journal = createEditJournal()

@@ -22,6 +22,7 @@ import type {
   WorkbookFile,
   WorkbookPivotAdd,
   WorkbookPivotDefinition,
+  WorkbookSaveRequest,
   WorkbookSlicerPart,
 } from '../shared/desktop-api'
 import { journalSize, recordPivotCacheRefresh, recordPivotRefreshUpdate } from './edit-journal'
@@ -1137,6 +1138,45 @@ export function handleRemoveTimeline(ctx: PivotActionContext, timelineId: string
   }
   ctx.setTimelines((current) => current.filter((entry) => entry.id !== timelineId))
   ctx.setMessage(t('appTimelineRemoved', { name: timeline.fieldName }))
+}
+
+/// The panels after a save wrote `sent`: a new one takes the identity of the
+/// part written for it, so a later save updates that part instead of adding a
+/// second one, and one closed meanwhile is a removal of it.
+export function adoptSlicerParts(
+  state: LazyWorkbookState,
+  slicers: readonly SlicerUiState[],
+  sent: NonNullable<WorkbookSaveRequest['slicerState']>,
+  parts: readonly WorkbookSlicerPart[],
+) {
+  const pivots = state.file.sheets.flatMap((sheet) => sheet.pivotTables)
+  const known = new Set(sent.slicers.map((item) => item.cachePath))
+  const added = sent.slicers
+    .filter((item) => item.cachePath === undefined)
+    .map((item) => {
+      const cache = pivots.find((pivot) => pivot.path === item.pivotPath)?.cachePath
+      const part = parts.find(
+        (entry) =>
+          !known.has(entry.cachePath) &&
+          entry.pivotCacheDefinitionPath === cache &&
+          entry.sourceName === item.sourceName,
+      )
+      if (!part) throw new Error(`The saved workbook has no slicer for ${item.sourceName}`)
+      return { pivotPath: item.pivotPath, fieldName: item.sourceName, part }
+    })
+  const same = (slicer: SlicerUiState, item: (typeof added)[number]) =>
+    slicer.pivotPath === item.pivotPath && slicer.fieldName === item.fieldName
+  return {
+    slicers: slicers.map((slicer) => {
+      const found = slicer.cachePath === undefined && added.find((item) => same(slicer, item))
+      if (!found) return slicer
+      const { name, partPath, cachePath, cacheName } = found.part
+      return { ...slicer, name, partPath, cachePath, cacheName }
+    }),
+    removals: added
+      .filter((item) => !slicers.some((slicer) => same(slicer, item)))
+      .map(({ part }) => ({ partPath: part.partPath, cachePath: part.cachePath })),
+  }
 }
 
 /// Restores slicer panels from the file's x14 parts after the pivot

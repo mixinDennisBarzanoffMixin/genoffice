@@ -46,6 +46,8 @@ import {
 import { indexedFormulaText } from './formula-view'
 import { buildLazyChangePlan } from './lazy-plan'
 import { t } from './i18n/locale'
+import { untilCellDone } from './cell-done'
+import { showToast } from './toast-bus'
 import type { PivotActionContext } from './pivot-actions'
 import { refreshPivotTables } from './pivot-actions'
 import {
@@ -80,6 +82,7 @@ import {
   applyJournalOverlay,
   applyRangeInLoadedChunks,
   ensureSheetFileState,
+  formulaClosureStatus,
   lazyWorkbookCellReader,
   loadVisibleRange,
   measureImage,
@@ -229,6 +232,8 @@ export async function precheckStructuralDeletes(
   state: LazyWorkbookState,
   workbook: ActiveWorkbook,
   ops: readonly PlannedOp[],
+  /** Where an open cell is looked for; without it none is. */
+  runtime: UniverRuntime | null = null,
 ): Promise<string | null> {
   const deleteSpanOf = (
     op: PlannedOp,
@@ -273,13 +278,39 @@ export async function precheckStructuralDeletes(
     const translated = deleteSpanOf(op)
     if (translated === null) continue
     if (translated !== 'shifts') {
-      // Ask the grid when it holds every formula: what is typed while a read is
-      // out lands before the delete, and goes with the deleted row.
-      const spanError =
-        state.formulaMode && state.flags.preloadComplete
-          ? structuralDeleteFormulaErrorSync(state, workbook, translated)
-          : await structuralDeleteFormulaError(state, workbook, translated)
-      if (spanError) return spanError
+      // Answered at once where every formula is at hand: what is typed while a
+      // read is out lands before the delete.
+      const held = state.formulaMode
+        ? state.flags.preloadComplete
+        : !state.flags.staleFormulas &&
+          state.file.sheets.every(
+            (sheet) =>
+              formulaClosureStatus(state, sheet.id) === 'active' &&
+              !state.formulaTextTruncated.has(sheet.id),
+          )
+      if (held) {
+        const spanError = structuralDeleteFormulaErrorSync(state, workbook, translated)
+        if (spanError) return spanError
+      } else {
+        const before = new Set(state.editJournal.cells.get(translated.sheetId)?.values())
+        const spanError = await structuralDeleteFormulaError(state, workbook, translated)
+        if (spanError) return spanError
+        await untilCellDone(runtime, () => true)
+        // Typed into the doomed span while the file was read: keep it all.
+        const start =
+          translated.op === 'delete_rows' ? translated.row - 1 : columnIndex(translated.column)
+        const typed = [...(state.editJournal.cells.get(translated.sheetId)?.values() ?? [])].some(
+          (entry) => {
+            const at = translated.op === 'delete_rows' ? entry.row : entry.column
+            return !before.has(entry) && at >= start && at < start + translated.count
+          },
+        )
+        if (typed) {
+          // The status line is written over by the formula pass; the toast stays.
+          showToast(t('appDeleteSpanTyped'), 'error')
+          throw new Error(t('appDeleteSpanTyped'))
+        }
+      }
     }
     break
   }
@@ -393,7 +424,7 @@ async function applyChangePlanNow(
   let imageData: Map<string, LoadedImage>
   try {
     imageData = await prefetchOpImages(plannedOps)
-    const spanError = await precheckStructuralDeletes(state, workbook, plannedOps)
+    const spanError = await precheckStructuralDeletes(state, workbook, plannedOps, runtime)
     if (spanError) throw new Error(options.userFacing ? t('appDeleteSpanFormulas') : spanError)
     for (const sheetId of planTargetSheets(plan)) {
       if (!(await ensureSheetFileState(state, sheetId, lazyWorkbookRef))) {
