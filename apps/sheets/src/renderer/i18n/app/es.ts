@@ -319,7 +319,8 @@ export const es = {
   appSaveSecondCanceled:
     'La segunda fase de guardado se canceló — la estructura está guardada; las tablas dinámicas/tablas/nombres definidos aún no se escribieron.',
   appSavedTwoPhase: 'Guardado.',
-  appSavedStale: 'Guardado, pero no se pudieron actualizar los resultados de las fórmulas y pueden estar desactualizados.',
+  appSavedStale:
+    'Guardado, pero no se pudieron actualizar los resultados de las fórmulas y pueden estar desactualizados.',
   appSaveSecondFailed:
     'La estructura está guardada, pero la segunda fase (tablas dinámicas/tablas/nombres definidos) falló: {reason}',
   appReadyInitial: 'Listo para un comando de IA local y determinista.',
@@ -628,6 +629,8 @@ export const es = {
     'Los filtros por color aún no se pueden guardar como XLSX — bórrelos antes de guardar.',
   appNoEditsToSave: 'Aún no hay ediciones que guardar.',
   appSheetOrderReadFailed: 'No se puede leer el orden de las hojas — inténtelo de nuevo.',
+  appUndoSheetBeingDeleted:
+    'La hoja eliminada ya se está guardando, así que Deshacer no puede recuperarla.',
   appSavingEdits: 'Guardando {count} edición(es)…',
   appSaveCanceled: 'Guardado cancelado.',
   appSaved: 'Guardado.',
@@ -1270,7 +1273,7 @@ export const es = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'La dirección no usa https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

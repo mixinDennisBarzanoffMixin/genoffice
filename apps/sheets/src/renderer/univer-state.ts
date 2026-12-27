@@ -154,7 +154,9 @@ export interface LazyWorkbookState {
   readonly flags: {
     preloadComplete: boolean
     preloadRunning: boolean
-    seen?: 'all' | ReadonlyMap<string, IRange>
+    /** A save wrote what only a reinstall reads afresh, and another follows it. */
+    reinstall?: boolean
+    seen?: 'all' | ReadonlyMap<string, IRange> | undefined
   }
   /// Closure mode: on streamed workbooks whose formula dependency closure is
   /// small, the closure cells are installed once and pinned (re-applied after

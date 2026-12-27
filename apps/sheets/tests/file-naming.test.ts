@@ -164,6 +164,7 @@ function saveContext(): SaveContext {
     } as never,
     setMessage: () => {},
     openLazyWorkbook: () => {},
+    adoptSavedSession: () => {},
     stashViewRestore: () => {},
   }
 }

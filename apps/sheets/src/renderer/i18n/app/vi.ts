@@ -579,6 +579,8 @@ export const vi = {
     'Chưa thể lưu bộ lọc màu dưới dạng XLSX — hãy xóa chúng trước khi lưu.',
   appNoEditsToSave: 'Chưa có chỉnh sửa nào để lưu.',
   appSheetOrderReadFailed: 'Không thể đọc thứ tự trang tính — vui lòng thử lại.',
+  appUndoSheetBeingDeleted:
+    'Việc xóa trang tính đang được lưu nên Hoàn tác không thể khôi phục trang đó.',
   appSavingEdits: 'Đang lưu {count} chỉnh sửa…',
   appSaveCanceled: 'Đã hủy lưu.',
   appSaved: 'Đã lưu.',
@@ -661,7 +663,6 @@ export const vi = {
   appReadOnlyMetadataFailed:
     'Không thể kiểm tra trước chế độ bảo vệ trang tính. Bạn có thể chỉnh sửa sau khi lập chỉ mục xong.',
   appIndexing: 'Đang lập chỉ mục {name}: {rows} hàng đã sẵn sàng.',
-  appStreamingRows: 'Đang tải theo luồng {name}: {rows} hàng khả dụng.',
   appLoadRangeFailed: 'Không thể tải vùng hiển thị.',
   appFullyLoaded:
     'Đã tải đầy đủ sổ làm việc — công thức tính toán trực tiếp, có thể chỉnh sửa hàng/cột.',
@@ -1216,7 +1217,7 @@ export const vi = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'Địa chỉ không dùng https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

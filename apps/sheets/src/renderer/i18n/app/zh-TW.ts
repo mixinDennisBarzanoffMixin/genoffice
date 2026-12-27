@@ -297,8 +297,7 @@ export const zhTW = {
   appViewFullLoadBody:
     '此活頁簿較大，目前僅載入部分資料。篩選需要完整資料。要現在完整載入整個活頁簿嗎？只有您自己的檢視會改變。',
   appViewFullLoadRunning: '正在完整載入活頁簿，完成後即可篩選……',
-  appViewFullLoadTooLarge:
-    '此活頁簿過大，無法完整載入記憶體，因此僅有檢視權限時無法篩選。',
+  appViewFullLoadTooLarge: '此活頁簿過大，無法完整載入記憶體，因此僅有檢視權限時無法篩選。',
   appLargeFilterLoading: '正在從檔案讀取篩選欄……',
   appLargeFilterApplying: '正在對檔案套用篩選……',
   appSortValueModeFormulas:
@@ -519,6 +518,7 @@ export const zhTW = {
   appColorFiltersUnsaveable: '色彩篩選暫時無法儲存為 XLSX——請先清除再儲存。',
   appNoEditsToSave: '還沒有可儲存的編輯。',
   appSheetOrderReadFailed: '無法讀取工作表順序——請重試。',
+  appUndoSheetBeingDeleted: '刪除的工作表已在儲存中，因此「復原」無法將它找回。',
   appSavingEdits: '正在儲存 {count} 處編輯…',
   appSaveCanceled: '儲存已取消。',
   appSaved: '已儲存。',
@@ -1136,7 +1136,7 @@ export const zhTW = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: '網址未使用 https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',

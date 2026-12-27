@@ -319,7 +319,8 @@ export const pt = {
   appSaveSecondCanceled:
     'A segunda fase de salvamento foi cancelada — a estrutura foi salva; Tabelas Dinâmicas/tabelas/nomes definidos ainda não foram gravados.',
   appSavedTwoPhase: 'Salvo.',
-  appSavedStale: 'Salvo, mas não foi possível atualizar os resultados das fórmulas, que podem estar desatualizados.',
+  appSavedStale:
+    'Salvo, mas não foi possível atualizar os resultados das fórmulas, que podem estar desatualizados.',
   appSaveSecondFailed:
     'A estrutura foi salva, mas a segunda fase (Tabelas Dinâmicas/tabelas/nomes definidos) falhou: {reason}',
   appReadyInitial: 'Pronto para um comando de IA local e determinístico.',
@@ -357,7 +358,8 @@ export const pt = {
     'Esta pasta de trabalho é grande demais para ser carregada por completo na memória; ordenar e mover intervalos não estão disponíveis para este arquivo. A filtragem é executada diretamente no arquivo.',
   appViewFullLoadBody:
     'Esta pasta de trabalho é grande e foi carregada apenas em parte. Para filtrar, ela precisa estar completa. Carregar tudo agora? Só a sua visualização muda.',
-  appViewFullLoadRunning: 'Carregando a pasta de trabalho inteira — a filtragem ficará disponível ao terminar…',
+  appViewFullLoadRunning:
+    'Carregando a pasta de trabalho inteira — a filtragem ficará disponível ao terminar…',
   appViewFullLoadTooLarge:
     'Esta pasta de trabalho é grande demais para ser carregada por completo na memória, por isso não pode ser filtrada com acesso somente para visualização.',
   appLargeFilterLoading: 'Lendo a coluna do filtro a partir do arquivo…',
@@ -626,6 +628,8 @@ export const pt = {
     'Filtros de cor ainda não podem ser salvos como XLSX — limpe-os antes de salvar.',
   appNoEditsToSave: 'Ainda não há edições para salvar.',
   appSheetOrderReadFailed: 'Não foi possível ler a ordem das planilhas — tente novamente.',
+  appUndoSheetBeingDeleted:
+    'A planilha excluída já está sendo salva, então Desfazer não pode recuperá-la.',
   appSavingEdits: 'Salvando {count} edição(ões)…',
   appSaveCanceled: 'Salvamento cancelado.',
   appSaved: 'Salvo.',
@@ -1266,7 +1270,7 @@ export const pt = {
   appQueriesLoadsTo: 'Loads to',
   appQueriesFailBlocked: 'This address is not allowed',
   appQueriesFailInsecure: 'O endereço não usa https',
-  appQueriesFailUnreachable: '{host} didn\'t respond',
+  appQueriesFailUnreachable: "{host} didn't respond",
   appQueriesFailTooLarge: 'The page is larger than 8 MB',
   appQueriesFailStatus: '{host} answered {status}',
   appQueriesFailNotTable: 'No table found at {host}',
