@@ -328,6 +328,8 @@ export const hu = {
     'Ez a képlet egy nagy tartomány minden elemét külön kiértékeli — a számítás lefagyasztaná az alkalmazást, ezért megszakítottuk. Szűkítsd a hivatkozott tartományt, és próbáld újra.',
   appPivotSheetNoStructural:
     'Ez a munkalap kimutatást tartalmaz — a szerkezeti módosítások még nem támogatottak.',
+  appDeleteSpanTyped:
+    'Nem törlődött: a képletek ellenőrzése közben ezekbe a sorokba vagy oszlopokba írt. Ha továbbra is törölni szeretné, törölje újra.',
   appDeleteSpanFormulas:
     'Egy képlet csak a törölt sorokra/oszlopokra hivatkozik — először frissítsd vagy távolítsd el.',
   appIconSetUnsupported:

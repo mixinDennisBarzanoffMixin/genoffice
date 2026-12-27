@@ -156,6 +156,9 @@ export interface LazyWorkbookState {
     preloadRunning: boolean
     /** A save wrote what only a reinstall reads afresh, and another follows it. */
     reinstall?: boolean
+    /** A save left this install in place: the formula text kept from the file
+     *  may no longer be what the file says. */
+    staleFormulas?: boolean
     seen?: 'all' | ReadonlyMap<string, IRange> | undefined
   }
   /// Closure mode: on streamed workbooks whose formula dependency closure is

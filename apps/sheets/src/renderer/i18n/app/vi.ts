@@ -318,6 +318,8 @@ export const vi = {
   appFormulaTooExpensive:
     'Công thức này đánh giá một vùng lớn cho từng phần tử — phép tính sẽ làm đơ ứng dụng nên đã bị hủy. Hãy thu hẹp phạm vi tham chiếu và thử lại.',
   appPivotSheetNoStructural: 'Trang tính này chứa PivotTable — chưa hỗ trợ thay đổi cấu trúc.',
+  appDeleteSpanTyped:
+    'Chưa xóa: bạn đã nhập vào các hàng hoặc cột này trong khi công thức đang được kiểm tra. Hãy xóa lại nếu vẫn muốn.',
   appDeleteSpanFormulas:
     'Một công thức chỉ tham chiếu đến các hàng/cột bị xóa — trước tiên hãy cập nhật hoặc xóa công thức đó.',
   appIconSetUnsupported:

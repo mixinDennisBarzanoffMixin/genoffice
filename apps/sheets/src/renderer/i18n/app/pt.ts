@@ -344,6 +344,8 @@ export const pt = {
     'Esta fórmula avalia um intervalo grande elemento por elemento — o cálculo congelaria o aplicativo, então foi cancelada. Reduza o intervalo referenciado e tente novamente.',
   appPivotSheetNoStructural:
     'Esta planilha contém uma Tabela Dinâmica — alterações estruturais ainda não são suportadas.',
+  appDeleteSpanTyped:
+    'Não excluído: você digitou nestas linhas ou colunas enquanto as fórmulas eram verificadas. Exclua novamente se ainda quiser.',
   appDeleteSpanFormulas:
     'Uma fórmula referencia apenas as linhas/colunas excluídas — atualize-a ou remova-a primeiro.',
   appIconSetUnsupported:

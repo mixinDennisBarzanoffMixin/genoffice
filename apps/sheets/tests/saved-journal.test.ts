@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { WorkbookFile } from '../src/shared/desktop-api'
 import {
   createEditJournal,
+  journalSize,
+  recordCellImageAdd,
   recordHyperlinkEdit,
   recordProjectQuery,
+  recordSetRangeValues,
   recordStructuralOp,
   recordSheetDuplicate,
   recordSheetHidden,
@@ -95,5 +98,26 @@ describe('rebaseJournal', () => {
     )
 
     expect(marks[0]!.marks).toEqual([{ ...mark, startRow: 3, endRow: 3 }])
+  })
+
+  it('sends a picture in a cell once when a row is inserted above it during the save', () => {
+    const journal = createEditJournal()
+    recordSetRangeValues(journal, 'sheet-1', { 2: { 5: { v: null } } })
+    recordCellImageAdd(journal, {
+      id: 'picture',
+      sheetId: 'sheet-1',
+      row: 2,
+      column: 5,
+      mediaType: 'image/png',
+      dataUrl: 'data:image/png;base64,AA==',
+    })
+    const sent = snapshotSent(journal)
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 0, count: 1 })
+
+    const written = workbook(['sheet-1', 'Sheet 1'])
+    rebaseJournal(journal, sent, written, written, false)
+
+    expect(journal.cellImageAdds).toEqual([])
+    expect(journalSize(journal)).toBe(1)
   })
 })

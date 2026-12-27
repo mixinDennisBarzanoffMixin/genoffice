@@ -145,6 +145,8 @@ export interface SheetJournal {
 /// the in-session overlay renders without a media round trip, and the save
 /// splits off the base64 payload.
 export interface CellImageAdd {
+  /// Stays with the picture when rows or columns move it, which replaces the object.
+  readonly id: string
   readonly sheetId: string
   readonly row: number
   readonly column: number
@@ -174,6 +176,9 @@ export interface EditJournal {
   /// overriding what was read from the file as it was opened, but are no longer
   /// pending; any later edit of such a cell makes a new entry.
   readonly saved: WeakSet<JournalEntry>
+  /// Where a row or column change moved an entry from, to the entry as it was
+  /// first recorded: a save that wrote that one has written the moved one too.
+  readonly origins: WeakMap<JournalEntry, JournalEntry>
   /// Constant range fills stay declarative so whole-column AI operations do
   /// not allocate one JournalEntry (and one save object) per cell.
   readonly bulkConstantFills: Map<string, JournalBulkConstantFill[]>
@@ -333,6 +338,7 @@ export function createEditJournal(): EditJournal {
     saved: new WeakSet(),
     bulkConstantFills: new Map(),
     structuralOps: new Map(),
+    origins: new WeakMap(),
     sending: new Set(),
     deleting: new Set(),
     aliases: new Map(),
@@ -1675,6 +1681,7 @@ export function recordStructuralOp(
       if (moved === null) continue
       const next = axis === 'row' ? { ...entry, row: moved } : { ...entry, column: moved }
       if (journal.saved.has(entry)) journal.saved.add(next)
+      journal.origins.set(next, originOf(journal, entry))
       shifted.set(`${next.row}:${next.column}`, next)
     }
     journal.cells.set(sheetId, shifted)
@@ -2641,10 +2648,19 @@ export function markSaved(journal: EditJournal, snapshot: JournalCellSnapshot): 
   }
   for (const [sheetId, entries] of journal.cells) {
     const before = snapshot.cells.get(sheetId)
-    for (const [key, entry] of entries) {
-      if (before?.get(key) === entry) journal.saved.add(entry)
+    if (!before) continue
+    // Written again after a move, an entry would undo what the move did to the
+    // cell: a picture in it goes, and a formula gets its old references.
+    const sent = new Set([...before.values()].map((entry) => originOf(journal, entry)))
+    for (const entry of entries.values()) {
+      if (sent.has(originOf(journal, entry))) journal.saved.add(entry)
     }
   }
+}
+
+function originOf(journal: EditJournal, entry: JournalEntry): JournalEntry {
+  const first = journal.origins.get(entry)
+  return first ? first : entry
 }
 
 /// Counts what a save would actually write, so entries on removed sheets

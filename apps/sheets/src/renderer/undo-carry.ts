@@ -167,6 +167,13 @@ export function dropClosureUndo(runtime: UniverRuntime | null): void {
   service._updateStatus?.()
 }
 
+/// Forgets the whole history, as the reopen after a sheet change does.
+export function dropUndo(runtime: UniverRuntime | null): void {
+  const unitId = runtime?.univerAPI.getActiveWorkbook()?.getId()
+  if (!runtime || !unitId) return
+  undoRedoService(runtime).clearUndoRedo(unitId)
+}
+
 /// Snapshot the active unit's undo stack, rewritten against the saved file's
 /// unitId. Must run while the pre-save unit is still alive (style pool).
 /// Returns null when there is nothing carriable; never throws.

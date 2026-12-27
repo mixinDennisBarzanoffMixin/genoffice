@@ -312,6 +312,8 @@ export const en = {
     'This formula evaluates a large range once per element — the computation would freeze the app, so it was cancelled. Narrow the referenced range and try again.',
   appPivotSheetNoStructural:
     'This sheet contains a PivotTable — structural changes are not supported yet.',
+  appDeleteSpanTyped:
+    'Not deleted: you typed into these rows or columns while their formulas were being checked. Delete again if that is still what you want.',
   appDeleteSpanFormulas:
     'A formula references only the deleted rows/columns — update or remove it first.',
   appIconSetUnsupported:

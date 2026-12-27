@@ -338,6 +338,8 @@ export const nl = {
     'Deze formule evalueert een groot bereik per element — de berekening zou de app laten vastlopen, dus is deze geannuleerd. Verklein het bereik en probeer het opnieuw.',
   appPivotSheetNoStructural:
     'Dit werkblad bevat een draaitabel — structuurwijzigingen worden nog niet ondersteund.',
+  appDeleteSpanTyped:
+    'Niet verwijderd: u hebt in deze rijen of kolommen getypt terwijl de formules werden gecontroleerd. Verwijder opnieuw als u dat nog wilt.',
   appDeleteSpanFormulas:
     'Een formule verwijst alleen naar de verwijderde rijen/kolommen — werk deze eerst bij of verwijder deze.',
   appIconSetUnsupported:
