@@ -19,6 +19,7 @@ pub mod archive;
 pub mod convert;
 mod filter;
 pub mod find;
+mod gaps;
 mod formula_dependencies;
 mod index_scheduler;
 pub mod odf;

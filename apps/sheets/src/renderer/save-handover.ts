@@ -18,7 +18,7 @@ import { dropClosureUndo, dropUndo } from './undo-carry'
 import { rebaseJournal, rekeyWritten, type SentSnapshot } from './saved-journal'
 import type { SaveContext } from './save-actions'
 import { getScrollAnchor } from './univer-sync'
-import type { LazyWorkbookState, UniverRuntime } from './univer-state'
+import { journalSuppression, type LazyWorkbookState, type UniverRuntime } from './univer-state'
 import type { WorkbookFile, WorkbookSaveRequest } from '../shared/desktop-api'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
 import type { IRange } from '@univerjs/core'
@@ -189,7 +189,14 @@ export function restoreSelection(runtime: UniverRuntime, view: ViewRestore | nul
   // The reinstalled grid is as large as the file needs; the one typed into may
   // have been scrolled further.
   growGridTo(runtime, sheet, view.row + 1, view.column + 1)
-  sheet.getRange(view.row, view.column, 1, 1).activate()
+  // Putting the cursor back is not a click: a selected chart stays selected.
+  const suppressed = journalSuppression.active
+  journalSuppression.active = true
+  try {
+    sheet.getRange(view.row, view.column, 1, 1).activate()
+  } finally {
+    journalSuppression.active = suppressed
+  }
   return sheet
 }
 

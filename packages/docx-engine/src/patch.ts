@@ -20,6 +20,7 @@ import {
   mergePPrFormat,
   splitXmlChildren,
   inlinePictureDrawingXml,
+  NEW_HF_REF_PREFIX,
   NEW_PICTURE_SVG_SUFFIX,
   NEW_PICTURE_TOKEN_PREFIX,
   patchTableCellTexts,
@@ -1644,6 +1645,11 @@ export async function saveDocx(
     if (base && (hf.pictureOnly || hf.keepContent)) return base
     return headerFooterPartXml(kind, hf, undefined, base, options.pageCount)
   }
+  /** placeholder -> the relationship made for it */
+  const madeHfRefs = new Map<string, string>()
+  const madeHfRef = (ref: string | undefined, rId: string) => {
+    if (ref?.startsWith(NEW_HF_REF_PREFIX)) madeHfRefs.set(ref, rId)
+  }
   const planHeaderFooter = async (
     kind: 'header' | 'footer',
     hf: HeaderFooter | undefined,
@@ -1658,7 +1664,7 @@ export async function saveDocx(
         ? (refs.find((r) => hfReferenceType(r) === 'odd') ??
           refs.find((r) => hfReferenceType(r) === undefined))
         : undefined)
-    const rId = existing ? hfReferenceRId(existing) : undefined
+    const rId = existing ? hfReferenceRId(existing) : hf.ref
     const target = rId ? relTargets.get(rId) : undefined
     if (target) {
       const path = resolveRelationshipTargetPath(docPath, target)
@@ -1681,6 +1687,7 @@ export async function saveDocx(
         hf,
       )
       const newRId = `rId${nextRelNum++}`
+      madeHfRef(hf.ref, newRId)
       newRels.push({ rId: newRId, type: HF_REL_TYPE[kind], target: filename, external: false })
       hfParts.push({ path: `word/${filename}`, xml: partXml })
       hfRefTags.push(`<w:${kind}Reference w:type="${hfType}" r:id="${newRId}"/>`)
@@ -1722,7 +1729,7 @@ export async function saveDocx(
         ? (refs.find((r) => hfReferenceType(r) === 'odd') ??
           refs.find((r) => hfReferenceType(r) === undefined))
         : undefined)
-    const rId = existing ? hfReferenceRId(existing) : undefined
+    const rId = existing ? hfReferenceRId(existing) : edit.hf.ref
     const target = rId ? relTargets.get(rId) : undefined
     if (target) {
       const path = resolveRelationshipTargetPath(docPath, target)
@@ -1751,6 +1758,7 @@ export async function saveDocx(
         edit.hf,
       )
       const newRId = `rId${nextRelNum++}`
+      madeHfRef(edit.hf.ref, newRId)
       newRels.push({ rId: newRId, type: HF_REL_TYPE[edit.kind], target: filename, external: false })
       hfParts.push({ path: `word/${filename}`, xml: partXml })
       hfOverrides.push(
@@ -2504,6 +2512,18 @@ export async function saveDocx(
       `$1${hfRefTags.join('')}`,
     )
   }
+
+  // a generated break paragraph names a new part by its placeholder; one nothing was made for goes
+  newDocumentXml = newDocumentXml.replace(
+    new RegExp(
+      `<w:(?:header|footer)Reference\\b[^>]*r:id="(${NEW_HF_REF_PREFIX}[^"]*)"[^>]*/>`,
+      'g',
+    ),
+    (tag, ref: string) => {
+      const rId = madeHfRefs.get(ref)
+      return rId ? tag.replace(ref, rId) : ''
+    },
+  )
 
   if (options.watermark !== undefined) {
     // Missing references inherit the previous section's same variant, including
