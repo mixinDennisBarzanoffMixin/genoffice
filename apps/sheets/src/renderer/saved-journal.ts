@@ -31,8 +31,8 @@ export interface SentSnapshot extends JournalCellSnapshot {
   readonly additions: ReadonlySet<unknown>
   /** The write carries picture or chart changes, whose undo steps go stale. */
   readonly drawings: boolean
-  /** The added sparklines it writes: no later save can take one out of the file again. */
-  readonly sparklines: readonly string[]
+  /** The added sparklines and pictures in cells it writes: taken back, they stay in the file. */
+  readonly placed: readonly string[]
   /** Added tables, pivot tables and visuals as they were written: the journal's own change in place. */
   readonly tables: ReadonlyMap<WorkbookTableAdd, WorkbookTableAdd>
   readonly pivots: ReadonlyMap<WorkbookPivotAdd, WorkbookPivotAdd>
@@ -60,6 +60,10 @@ function additions(journal: EditJournal): unknown[] {
   ]
 }
 
+export function placed(journal: EditJournal): string[] {
+  return [...journal.sparklineAdds, ...journal.cellImageAdds].map((item) => item.id)
+}
+
 export function snapshotSent(journal: EditJournal): SentSnapshot {
   return {
     ...snapshotJournalCells(journal),
@@ -72,7 +76,7 @@ export function snapshotSent(journal: EditJournal): SentSnapshot {
       orderDirty: journal.sheets.orderDirty,
     },
     additions: new Set(additions(journal)),
-    sparklines: journal.sparklineAdds.map((sparkline) => sparkline.id),
+    placed: placed(journal),
     tables: new Map(journal.tableAdds.map((table) => [table, structuredClone(table)])),
     pivots: new Map(journal.pivotAdds.map((pivot) => [pivot, structuredClone(pivot)])),
     visuals: new Map(journal.visualAdds.map((visual) => [visual.id, structuredClone(visual)])),
@@ -204,7 +208,7 @@ export function rebaseJournal(
   before: WorkbookFile,
   file: WorkbookFile,
   moved: boolean,
-): void {
+): WorkbookVisualObject[] {
   const sheets = journal.sheets
   const original = (sheetId: string) => find(journal, before, sheetId)
   for (const [sheetId, sheet] of sent.sheets.added) {
@@ -217,7 +221,7 @@ export function rebaseJournal(
     if (name !== undefined && name !== sheet.name) sheets.renamed.set(sheetId, name)
   }
   // Read while the written ops still say which came later.
-  const again = readdress(journal, sent, file)
+  const { again, drawn } = readdress(journal, sent, file)
   markSaved(journal, sent)
   forget(journal, sent, again)
   settle(sheets.renamed, sent.sheets.renamed, (sheetId) => must(journal, before, sheetId).name)
@@ -239,6 +243,7 @@ export function rebaseJournal(
     purge(journal, sheetId)
   }
   sheets.orderDirty = moved
+  return drawn
 }
 
 /** A save request in the ids the file has: sheets added by an earlier save keep their grid ids. */

@@ -261,7 +261,7 @@ export const zhTW = {
   appSparklineNeedsFile: '走勢圖需要已匯入的 xlsx 檔案。',
   appSparklineNeedsCols: '選取至少兩欄資料——每列產生一個走勢圖，放在選取範圍右側一欄。',
   appSparklineNoSpace: '選取範圍右側沒有放走勢圖的空間。',
-  appSparklineKept: '已儲存的檔案中仍有走勢圖：您復原時它們正在儲存。',
+  appUndoneKept: '已儲存的檔案中仍有您在儲存期間復原或移除的內容。請檢查工作表。',
   appSparklineOutsideGrid: '走勢圖的目標儲存格超出工作表格線範圍。',
   appSparklinesInserted: '已插入 {count} 個走勢圖（選取範圍右側欄），⌘S 儲存進檔案。',
   appSaveHeldStranded:

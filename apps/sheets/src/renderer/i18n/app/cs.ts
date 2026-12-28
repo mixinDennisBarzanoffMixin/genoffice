@@ -293,8 +293,8 @@ export const cs = {
   appSparklineNeedsCols:
     'Vyberte alespoň dva sloupce dat — jeden minigraf na řádek, umístěný do sloupce vpravo od výběru.',
   appSparklineNoSpace: 'Vpravo od výběru není místo pro minigrafy.',
-  appSparklineKept:
-    'Uložený soubor minigrafy stále obsahuje: ukládaly se, když jste je vrátili zpět.',
+  appUndoneKept:
+    'Uložený soubor stále obsahuje něco, co jste během ukládání vrátili zpět nebo odebrali. Zkontrolujte list.',
   appSparklineOutsideGrid: 'Cílové buňky minigrafů leží mimo mřížku listu.',
   appSparklinesInserted:
     'Vloženo {count} minigrafů do sloupce vpravo od výběru — ⌘S uloží do souboru.',

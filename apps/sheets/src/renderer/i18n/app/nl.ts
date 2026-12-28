@@ -306,8 +306,8 @@ export const nl = {
   appSparklineNeedsCols:
     'Selecteer ten minste twee kolommen met gegevens — één sparkline per rij, geplaatst in de kolom rechts van de selectie.',
   appSparklineNoSpace: 'Geen ruimte voor sparklines rechts van de selectie.',
-  appSparklineKept:
-    'Het opgeslagen bestand bevat de sparklines nog: ze werden opgeslagen toen u ze ongedaan maakte.',
+  appUndoneKept:
+    'Het opgeslagen bestand bevat nog iets dat u tijdens het opslaan ongedaan hebt gemaakt of verwijderd. Controleer het blad.',
   appSparklineOutsideGrid: 'De doelcellen van de sparklines vallen buiten het werkbladraster.',
   appSparklinesInserted:
     '{count} sparkline(s) ingevoegd in de kolom rechts van de selectie — ⌘S slaat op in het bestand.',

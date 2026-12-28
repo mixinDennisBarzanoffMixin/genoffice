@@ -101,10 +101,11 @@ export function takeLate(
     return next ? [next] : []
   })
   forgetFileTableNames(state)
-  rebaseJournal(state.editJournal, sent.snapshot, before, file, moved)
+  const drawn = rebaseJournal(state.editJournal, sent.snapshot, before, file, moved)
   ctx.rekeyRedactions?.((marks) => rekeyWritten(marks, state.editJournal, sent.snapshot, before))
   ctx.adoptSavedSession(file, sent.snapshot.structuralOps)
-  if (visuals) state.file.visuals = visuals
+  // With what the write added: until a reinstall the grid shows it, and it can be changed again.
+  state.file.visuals = [...(visuals ? visuals : []), ...drawn]
   ctx.setPendingEdits?.(journalSize(state.editJournal))
   // The file no longer has a removed sheet's cells, so no step may bring it
   // back, also when the save that follows fails and the grid stays.

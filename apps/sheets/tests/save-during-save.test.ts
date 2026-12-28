@@ -24,6 +24,7 @@ import {
   recordNoteChange,
   recordPageSetup,
   recordPivotAdd,
+  recordSheetProtection,
   recordSetRangeValues,
   recordSheetInsert,
   recordSheetRename,
@@ -42,6 +43,9 @@ import {
 } from '../src/renderer/edit-journal'
 import { handleSave, type SaveContext } from '../src/renderer/save-actions'
 import { originalFileTableName } from '../src/renderer/table-design'
+import { UNPROTECTED_SHEET } from '../src/renderer/sheet-protection'
+import { setToastEmitter } from '../src/renderer/toast-bus'
+import { t } from '../src/renderer/i18n/locale'
 import { adoptSession } from '../src/renderer/univer-sync'
 import type { LazyWorkbookState } from '../src/renderer/univer-state'
 
@@ -748,6 +752,8 @@ function editor(path: string, seed: number) {
     path,
     journal,
     state,
+    design,
+    anchor,
   }
 }
 
@@ -1036,11 +1042,12 @@ async function run(source: string, seed: number) {
     app.act(1 + app.rng.next(3))
     moments.push(`before: ${app.log.slice(from).join(', ')}`)
     budget = 1 + app.rng.next(5)
+    const idle = journalSize(app.journal()) === 0
     const outcome = await handleSave(ctx, 'save', true)
     budget = 0
     const story = `seed ${seed}\n${moments.join('\n')}`
     expect(
-      outcome.ok || outcome.reason === 'no-edits',
+      outcome.ok || (outcome.reason === 'no-edits' && idle),
       `${story}\n${JSON.stringify(outcome)}`,
     ).toBe(true)
     // The next save: what the last one left pending, as pressing Save again would.
@@ -1081,3 +1088,190 @@ it(
   },
   30_000 + seeds.length * 3_000,
 )
+
+/** Makes `before`, saves it, and makes `during` while that save's write is out. */
+async function once(name: string, before: (app: Editor) => void, during: (app: Editor) => void) {
+  const path = join(dir, `${name}.xlsx`)
+  await copyFile(await fixture(), path)
+  const app = editor(path, 1)
+  loaded(app, await open(path))
+  before(app)
+  let done = false
+  const toasts: string[] = []
+  setToastEmitter((toast) => toasts.push(toast.text))
+  const ctx = context(app, (moment) => {
+    if (done || moment !== 'sent') return
+    done = true
+    during(app)
+  })
+  const outcomes = [await handleSave(ctx, 'save', true)]
+  for (let again = 0; journalSize(app.journal()) > 0 && again < 4; again += 1) {
+    outcomes.push(await handleSave(ctx, 'save', true))
+  }
+  expect(outcomes.map((outcome) => outcome.ok)).toEqual(outcomes.map(() => true))
+  expect(journalSize(app.journal()), 'nothing stays pending').toBe(0)
+  await invoke('workbook:close', app.state().file.sessionId)
+  const file = await open(path)
+  await invoke('workbook:close', file.sessionId)
+  setToastEmitter(null)
+  return {
+    toasts,
+    sheets: file.sheets,
+    pictures: file.visuals
+      .slice()
+      .sort((a, b) => a.drawingIndex! - b.drawingIndex!)
+      .map((visual) => `${visual.anchor.fromRow}:${visual.anchor.fromColumn}`),
+  }
+}
+
+const picture = (app: Editor, id: string, row: number, column: number) =>
+  recordVisualAdd(app.journal(), {
+    id,
+    sheetId: app.state().file.sheets[0]!.id,
+    kind: 'image',
+    anchor: app.anchor(row, column),
+    mediaType: 'image/png',
+    mediaDataUrl: PNG,
+  })
+
+const drop = (app: Editor) => {
+  const visual = app.state().file.visuals[0]!
+  expect(recordVisualEdit(app.journal(), visual, { remove: true })).toBe(true)
+  app.state().file.visuals = app.state().file.visuals.filter((item) => item !== visual)
+}
+
+it('moves the picture that was moved after a deletion the write holds', async () => {
+  const got = await once(
+    'after-delete',
+    (app) => {
+      picture(app, 'second', 10, 14)
+      picture(app, 'third', 14, 14)
+    },
+    () => {},
+  )
+  expect(got.pictures).toEqual(['2:14', '10:14', '14:14'])
+  const path = join(dir, 'after-delete.xlsx')
+  const app = editor(path, 1)
+  loaded(app, await open(path))
+  drop(app)
+  let done = false
+  const ctx = context(app, (moment) => {
+    if (done || moment !== 'sent') return
+    done = true
+    const visual = app.state().file.visuals[0]!
+    expect(recordVisualEdit(app.journal(), visual, { anchor: app.anchor(20, 16) })).toBe(true)
+  })
+  expect((await handleSave(ctx, 'save', true)).ok).toBe(true)
+  while (journalSize(app.journal()) > 0) expect((await handleSave(ctx, 'save', true)).ok).toBe(true)
+  await invoke('workbook:close', app.state().file.sessionId)
+  const file = await open(path)
+  await invoke('workbook:close', file.sessionId)
+  expect(file.visuals.map((visual) => visual.anchor.fromRow).sort((a, b) => a - b)).toEqual([
+    14, 20,
+  ])
+}, 60_000)
+
+it('takes rows of a sheet added during the save of a new picture', async () => {
+  const got = await once(
+    'late-sheet',
+    (app) => picture(app, 'new', 10, 14),
+    (app) => {
+      recordSheetInsert(app.journal(), 'grid-3', 'Third')
+      app.screen.sheets.set('grid-3', blank('Third'))
+      recordStructuralOp(app.journal(), 'grid-3', {
+        kind: 'set-row-size',
+        start: 1,
+        end: 1,
+        size: 33,
+      })
+    },
+  )
+  expect(got.sheets.map((sheet) => sheet.name)).toContain('Third')
+  expect(got.pictures).toEqual(['2:14', '10:14'])
+}, 60_000)
+
+it('keeps the order two new pictures are put in during their save', async () => {
+  const got = await once(
+    'order',
+    (app) => {
+      picture(app, 'low', 10, 14)
+      picture(app, 'high', 14, 14)
+    },
+    (app) => app.journal().visualAdds.reverse(),
+  )
+  expect(got.pictures).toEqual(['2:14', '14:14', '10:14'])
+}, 60_000)
+
+it('restyles the right table after chained renames', async () => {
+  const table = (app: Editor, name: string, column: number) => ({
+    sheet: app.state().file.sheets[0]!.id,
+    name,
+    style: '',
+    banded: true,
+    area: { startRow: 0, endRow: 3, startColumn: column, endColumn: column + 1 },
+  })
+  const path = join(dir, 'chain.xlsx')
+  await copyFile(await fixture(), path)
+  const app = editor(path, 1)
+  loaded(app, await open(path))
+  const id = app.state().file.sheets[0]!.id
+  recordTableAdd(app.journal(), {
+    sheetId: id,
+    area: { startRow: 60, endRow: 62, startColumn: 4, endColumn: 5 },
+    name: 'Bee',
+    columnNames: ['a', 'b'],
+    bandedRows: true,
+  })
+  let late = false
+  const ctx = context(app, (moment) => {
+    if (!late || moment !== 'sent') return
+    late = false
+    app.design(table(app, 'Bee', 0), { style: 'TableStyleDark2' })
+  })
+  expect((await handleSave(ctx, 'save', true)).ok).toBe(true)
+  app.design(table(app, 'Bee', 4), { name: 'Sea' })
+  app.design(table(app, 'Sales', 0), { name: 'Bee' })
+  late = true
+  expect((await handleSave(ctx, 'save', true)).ok).toBe(true)
+  while (journalSize(app.journal()) > 0) expect((await handleSave(ctx, 'save', true)).ok).toBe(true)
+  await invoke('workbook:close', app.state().file.sessionId)
+  const found = Object.values((await shown(path, app)) as Record<string, { tables: string[] }>)[0]!
+  expect(found.tables).toEqual([
+    'Bee A1:B4 TableStyleDark2 banded',
+    'Sea E61:F63 TableStyleMedium2 banded',
+  ])
+}, 60_000)
+
+it('says what the file keeps of a deletion undone during its save', async () => {
+  const got = await once('undone', drop, (app) => app.journal().visualEdits.clear())
+  expect(got.pictures).toEqual([])
+  expect(got.toasts).toContain(t('appUndoneKept'))
+}, 60_000)
+
+it('says the file keeps a filter and a protection taken off during their save', async () => {
+  const id = (app: Editor) => app.state().file.sheets[0]!.id
+  const got = await once(
+    'taken-off',
+    (app) => {
+      app.screen.sheets.get(id(app))!.filter = {
+        startRow: 0,
+        endRow: 3,
+        startColumn: 0,
+        endColumn: 1,
+      }
+      recordFilterChange(app.journal(), id(app))
+      recordSheetProtection(
+        app.journal(),
+        id(app),
+        { ...UNPROTECTED_SHEET, protected: true },
+        undefined,
+      )
+    },
+    (app) => {
+      app.screen.sheets.get(id(app))!.filter = null
+      recordFilterChange(app.journal(), id(app))
+      recordSheetProtection(app.journal(), id(app), UNPROTECTED_SHEET, undefined)
+    },
+  )
+  expect(got.toasts).toContain(t('appUndoneKept'))
+}, 60_000)

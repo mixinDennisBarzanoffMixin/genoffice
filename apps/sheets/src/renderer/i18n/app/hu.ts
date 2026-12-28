@@ -297,8 +297,8 @@ export const hu = {
   appSparklineNeedsCols:
     'Jelölj ki legalább két adatoszlopot — soronként egy értékgörbe készül, a kijelöléstől jobbra eső oszlopba.',
   appSparklineNoSpace: 'Nincs hely az értékgörbének a kijelöléstől jobbra.',
-  appSparklineKept:
-    'A mentett fájlban még benne vannak az értékgörbék: a mentésük folyamatban volt, amikor visszavonta őket.',
+  appUndoneKept:
+    'A mentett fájlban még benne van valami, amit mentés közben visszavont vagy eltávolított. Ellenőrizze a lapot.',
   appSparklineOutsideGrid: 'Az értékgörbe célcellái a munkalap rácsán kívül esnek.',
   appSparklinesInserted:
     '{count} értékgörbe beszúrva a kijelöléstől jobbra eső oszlopba — a ⌘S menti a fájlt.',

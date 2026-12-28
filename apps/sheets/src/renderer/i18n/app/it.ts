@@ -312,8 +312,8 @@ export const it = {
   appSparklineNeedsCols:
     'Seleziona almeno due colonne di dati — un grafico sparkline per riga, nella colonna a destra della selezione.',
   appSparklineNoSpace: "Non c'è spazio per i grafici sparkline a destra della selezione.",
-  appSparklineKept:
-    'Il file salvato contiene ancora i grafici sparkline: erano in fase di salvataggio quando li hai annullati.',
+  appUndoneKept:
+    'Il file salvato contiene ancora qualcosa che hai annullato o rimosso durante il salvataggio. Controlla il foglio.',
   appSparklineOutsideGrid:
     'Le celle di destinazione dei grafici sparkline sono fuori dalla griglia del foglio.',
   appSparklinesInserted:

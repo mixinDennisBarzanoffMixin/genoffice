@@ -310,8 +310,8 @@ export const pt = {
   appSparklineNeedsCols:
     'Selecione pelo menos duas colunas de dados — um minigráfico por linha, colocado na coluna à direita da seleção.',
   appSparklineNoSpace: 'Não há espaço para minigráficos à direita da seleção.',
-  appSparklineKept:
-    'O arquivo salvo ainda tem os minigráficos: eles estavam sendo salvos quando você os desfez.',
+  appUndoneKept:
+    'O arquivo salvo ainda tem algo que você desfez ou removeu enquanto era salvo. Verifique a planilha.',
   appSparklineOutsideGrid:
     'As células de destino dos minigráficos ficam fora da grade da planilha.',
   appSparklinesInserted:

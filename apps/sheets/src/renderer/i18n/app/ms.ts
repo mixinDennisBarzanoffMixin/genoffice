@@ -294,8 +294,8 @@ export const ms = {
   appSparklineNeedsCols:
     'Pilih sekurang-kurangnya dua lajur data — satu garis percikan setiap baris, diletakkan dalam lajur di sebelah kanan pilihan.',
   appSparklineNoSpace: 'Tiada ruang untuk garis percikan di sebelah kanan pilihan.',
-  appSparklineKept:
-    'Fail yang disimpan masih mempunyai garis percikan: ia sedang disimpan semasa anda membuat asalnya.',
+  appUndoneKept:
+    'Fail yang disimpan masih mengandungi sesuatu yang anda buat asal atau alih keluar semasa ia disimpan. Semak helaian.',
   appSparklineOutsideGrid: 'Sel sasaran garis percikan berada di luar grid lembaran kerja.',
   appSparklinesInserted:
     '{count} garis percikan diselitkan dalam lajur di sebelah kanan pilihan — ⌘S menyimpan ke fail.',

@@ -322,8 +322,8 @@ export const fr = {
   appSparklineNeedsCols:
     'Sélectionnez au moins deux colonnes de données — un graphique sparkline par ligne, placé dans la colonne à droite de la sélection.',
   appSparklineNoSpace: "Pas d'espace pour les graphiques sparkline à droite de la sélection.",
-  appSparklineKept:
-    'Le fichier enregistré contient toujours les graphiques sparkline : ils étaient en cours d’enregistrement quand vous les avez annulés.',
+  appUndoneKept:
+    'Le fichier enregistré contient encore un élément annulé ou supprimé pendant son enregistrement. Vérifiez la feuille.',
   appSparklineOutsideGrid: 'Les cellules hôtes des sparklines sortent de la grille de la feuille.',
   appSparklinesInserted:
     '{count} graphique(s) sparkline inséré(s) dans la colonne à droite de la sélection — ⌘S enregistre dans le fichier.',

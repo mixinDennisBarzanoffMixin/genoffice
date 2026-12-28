@@ -85,16 +85,18 @@ function tables(
   sent: SentSnapshot,
   late: ReadonlyMap<string, readonly StructuralJournalOp[]>,
 ): void {
-  for (const [key, edit] of sent.tableEdits) {
+  // All written ones leave first: with chained renames, one's new name is another's old one.
+  const renamed = [...sent.tableEdits].flatMap(([key, edit]) => {
+    if (!sent.additions.has(edit)) return []
     const now = journal.tableEdits.get(key)
-    if (!sent.additions.has(edit) || !now || now === edit || edit.name === undefined) continue
+    if (now === edit) journal.tableEdits.delete(key)
+    if (!now || now === edit || edit.name === undefined) return []
     journal.tableEdits.delete(key)
-    recordTableEdit(journal, {
-      ...changed<WorkbookTableEdit>(edit, now),
-      sheetId: now.sheetId,
-      tableName: edit.name,
-    })
-  }
+    return [
+      { ...changed<WorkbookTableEdit>(edit, now), sheetId: now.sheetId, tableName: edit.name },
+    ]
+  })
+  for (const edit of renamed) recordTableEdit(journal, edit)
   for (const [add, written] of sent.tables) {
     if (!sent.additions.has(add)) continue
     const then = shifted('tableAdds', written, late)
@@ -131,65 +133,128 @@ function pivots(
   }
 }
 
-/** Returns the added visuals that go again, the written ones being taken out. */
+/**
+ * `again` holds the added visuals that go again, the written ones being taken out; `drawn` those that
+ * are now the file's, under the ids the grid knows them by.
+ */
 function visuals(
   journal: EditJournal,
   sent: SentSnapshot,
   late: ReadonlyMap<string, readonly StructuralJournalOp[]>,
   sheet: (sheetId: string) => Sheet,
   file: WorkbookFile,
-): Set<string> {
+): { again: Set<string>; drawn: WorkbookVisualObject[] } {
   const moved = movedAnchors(sent)
-  for (const [id, edit] of sent.visualEdits) {
-    const now = journal.visualEdits.get(id)
-    if (!sent.additions.has(edit) || !now || now === edit) continue
-    const next = moved(now)
+  // Every change still pending, also one first made during the save, counts its anchor as the written file does.
+  for (const [id, edit] of journal.visualEdits) {
+    if (sent.additions.has(edit)) continue
+    const next = moved(edit)
     if (next) journal.visualEdits.set(id, next)
     else journal.visualEdits.delete(id)
   }
   const again = new Set<string>()
+  const drawn: WorkbookVisualObject[] = []
   const written = [...sent.visuals.values()].filter((visual) => sent.additions.has(visual.id))
-  for (const visual of written) {
-    const now = journal.visualAdds.find((item) => item.id === visual.id)
-    const then = [...late].reduce(
-      (at: WorkbookVisualObject, [sheetId, ops]) =>
-        ops.reduce(
-          (item, op) => shiftVisualForStructuralOp(item, sheetId, sheet(sheetId).name, op),
-          at,
-        ),
-      visual,
-    )
-    if (same(then, now)) continue
+  const present = new Set(file.sheets.map((item) => item.id))
+  const inFile = (sheetId: string): boolean => {
+    const alias = journal.aliases.get(sheetId)
+    return present.has(alias ? alias : sheetId)
+  }
+  // A sheet added during the save has no drawing in the file for its rows to move.
+  const ops = [...late].filter(([sheetId]) => inFile(sheetId))
+  for (const sheetId of new Set(written.map((visual) => visual.sheetId))) {
     // A save appends what it adds to the sheet's drawing, in the order sent.
-    const beside = written.filter((item) => item.sheetId === visual.sheetId)
-    const id = sheet(visual.sheetId).id
-    const anchor = file.visuals
+    const beside = written.filter((visual) => visual.sheetId === sheetId)
+    const id = sheet(sheetId).id
+    const anchors = file.visuals
       .filter((item) => item.sheetId === id && item.drawingIndex !== undefined)
       .sort((a, b) => a.drawingIndex! - b.drawingIndex!)
-      .slice(-beside.length)[beside.indexOf(visual)]
-    if (!anchor?.drawingPath || anchor.drawingIndex === undefined) {
-      throw new Error(`The saved workbook does not show where ${visual.id} went`)
-    }
-    journal.visualEdits.set(`written:${visual.id}`, {
-      sheetId: visual.sheetId,
-      drawingPath: anchor.drawingPath,
-      drawingIndex: anchor.drawingIndex,
-      remove: true,
+      .slice(-beside.length)
+    const now = journal.visualAdds.filter((item) => beside.some((visual) => visual.id === item.id))
+    // From the first one that differs, in itself or in its place, they are all added again: that
+    // alone keeps their order.
+    const from = beside.findIndex((visual, at) => {
+      const then = ops.reduce(
+        (item: WorkbookVisualObject, [changedId, list]) =>
+          list.reduce(
+            (held, op) => shiftVisualForStructuralOp(held, changedId, sheet(changedId).name, op),
+            item,
+          ),
+        visual,
+      )
+      return !same(then, now[at])
     })
-    again.add(visual.id)
+    for (const [at, visual] of beside.entries()) {
+      const anchor = anchors[at]
+      if (from < 0 || at < from) {
+        if (anchor) drawn.push({ ...anchor, id: visual.id, sheetId: visual.sheetId })
+        continue
+      }
+      if (!anchor?.drawingPath || anchor.drawingIndex === undefined) {
+        throw new Error(`The saved workbook does not show where ${visual.id} went`)
+      }
+      journal.visualEdits.set(`written:${visual.id}`, {
+        sheetId: visual.sheetId,
+        drawingPath: anchor.drawingPath,
+        drawingIndex: anchor.drawingIndex,
+        remove: true,
+      })
+      again.add(visual.id)
+    }
   }
-  return again
+  return { again, drawn }
+}
+
+type Item = Record<string, unknown>
+
+/** What tells one written change from another, and whether a later one only adds to its fields. */
+const KEPT = {
+  chartEdits: { patch: true, id: ['chartPath'] },
+  visualEdits: { patch: true, id: ['drawingPath', 'drawingIndex'] },
+  tableEdits: { patch: true, id: ['sheetId', 'tableName'] },
+  pageSetupStates: { patch: true, id: ['sheetId'] },
+  sheetProtections: { patch: false, id: ['sheetId'] },
+  filterStates: { patch: false, id: ['sheetId'] },
+  pivotRefreshUpdates: { patch: false, id: ['cachePath'] },
+} as const
+
+const WHOLE = ['definedNamesState', 'workbookProtectionState', 'themeState'] as const
+
+/**
+ * Whether something the write holds was taken back during it in a way no later save says: its entry
+ * left the journal, or lost a field of it. The file keeps it. `filters` are the sheets whose filter
+ * was taken off.
+ */
+export function takenBack(
+  sent: Readonly<Record<string, unknown>>,
+  now: Readonly<Record<string, unknown>>,
+): { readonly any: boolean; readonly filters: readonly string[] } {
+  const gone = Object.entries(KEPT).flatMap(([key, rule]) => {
+    const later = now[key] as readonly Item[]
+    const id = (item: Item) => JSON.stringify(rule.id.map((field) => item[field]))
+    return (sent[key] as readonly Item[]).flatMap((item) => {
+      const match = later.find((other) => id(other) === id(item))
+      const kept =
+        match &&
+        (!rule.patch || match.remove === true || Object.keys(item).every((field) => field in match))
+      return kept ? [] : [{ key, sheetId: item.sheetId as string }]
+    })
+  })
+  return {
+    any: gone.length > 0 || WHOLE.some((key) => sent[key] !== null && now[key] === null),
+    filters: gone.filter((item) => item.key === 'filterStates').map((item) => item.sheetId),
+  }
 }
 
 /**
  * Puts the changes made since `sent` in the terms of the written `file`, before
- * what it wrote leaves the journal. Returns what of `sent` must stay pending.
+ * what it wrote leaves the journal. Returns what of `sent` must stay pending, and what it added.
  */
 export function readdress(
   journal: EditJournal,
   sent: SentSnapshot,
   file: WorkbookFile,
-): Set<string> {
+): ReturnType<typeof visuals> {
   const written = new Set([...sent.structuralOps.values()].flat())
   const late = new Map(
     [...journal.structuralOps].map(([sheetId, ops]) => [

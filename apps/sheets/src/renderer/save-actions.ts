@@ -44,7 +44,8 @@ import {
   type ViewRestore,
 } from './save-handover'
 import { untilTyped } from './typed-before-load'
-import { rebaseJournal, snapshotSent, underSavedIds } from './saved-journal'
+import { takenBack } from './saved-address'
+import { placed, rebaseJournal, snapshotSent, underSavedIds } from './saved-journal'
 import type { WorkbookTransition } from './formula-runtime'
 import type { CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
@@ -740,6 +741,26 @@ async function save(
     const written = { cells: edits.length, total, structuralOps, sheetOps }
     // Saves again what was done while `file` was being written, on the grid as
     // it stands: null when nothing needs that.
+    // What a save would write now. Nothing when something made meanwhile cannot be saved: the written
+    // file is taken all the same, and the next pass says why, with nothing written.
+    const current = () => {
+      try {
+        return collectChanges(ctx, state)
+      } catch {
+        return undefined
+      }
+    }
+    // Undone or removed while it was being written, and no later save can say so: say it here.
+    const sayKept = (now: Changes | undefined) => {
+      if (!now) return
+      const back = takenBack(sent, now)
+      // A filter taken off leaves its sheet marked, with nothing to send for it.
+      for (const sheetId of back.filters) state.editJournal.filterDirty.delete(sheetId)
+      const held = new Set(placed(state.editJournal))
+      if (back.any || cellsAtSave.placed.some((id) => !held.has(id))) {
+        showToast(t('appUndoneKept'), 'error')
+      }
+    }
     const again = async (file: WorkbookFile, reinstall: boolean): Promise<SaveOutcome | null> => {
       // A reinstall waits for the open cell, and ending that edit can change rows
       // or sheets: look for late changes only once it is done.
@@ -748,31 +769,36 @@ async function save(
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
       // What the write does not hold must not go with the grid: read what a save
       // would write now, which covers every kind of change there is.
-      const now = collectChanges(ctx, state)
-      const late = (Object.keys(sent) as (keyof Changes)[]).filter(
-        (key) => JSON.stringify(now[key]) !== JSON.stringify(sent[key]),
-      )
-      if (late.length === 0) return null
+      const now = current()
+      const late =
+        now &&
+        (Object.keys(sent) as (keyof Changes)[]).filter(
+          (key) => JSON.stringify(now[key]) !== JSON.stringify(sent[key]),
+        )
+      if (late?.length === 0) return null
       // Only rows, columns and tabs are settled in a grid that stays; the rest is
       // read back by a reinstall, as are slicer parts and pivot ranges.
       if (
         reinstall ||
         slicerState !== null ||
         state.pivotDefinitions.size > 0 ||
+        !late ||
         late.some((key) => !['structuralOps', 'sheetOps', 'sheetOrder'].includes(key))
       ) {
         state.flags.reinstall = true
       }
-      // The writer adds sparklines but cannot remove one: undone during its save, it stays.
-      if (
-        cellsAtSave.sparklines.some(
-          (id) => !state.editJournal.sparklineAdds.some((item) => item.id === id),
-        )
-      ) {
-        showToast(t('appSparklineKept'), 'error')
-      }
+      sayKept(now)
+      const visuals = file.visuals
       takeLate(ctx, state, { snapshot: cellsAtSave, order: sheetOrder }, file)
       if (slicerState !== null) await ctx.slicersWritten?.(slicerState, file)
+      // What was done meanwhile can cancel out: nothing is left for a further pass to write, and the
+      // file as written is shown.
+      if (journalSize(state.editJournal) === 0) {
+        file.visuals = visuals
+        if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, file))) return { ok: false }
+        ctx.setMessage(t('appSaved'))
+        return { ok: true, ...(file.path !== undefined ? { path: file.path } : {}) }
+      }
       // Given up only now: the journal has to say what the written file lacks.
       if (pass >= MAX_LATE_SAVE_PASSES) {
         const failed = t('appSaveFailed')
@@ -839,6 +865,7 @@ async function save(
       await untilCellDone(ctx.univerRef.current, () => ctx.lazyWorkbookRef.current === state)
       if (ctx.lazyWorkbookRef.current !== state) return
       state.flags.reinstall = true
+      sayKept(current())
       const held = new Set<unknown>([
         ...(heldPivots.length > 0 ? state.editJournal.pivotAdds : []),
         ...(heldTables.length > 0 ? state.editJournal.tableAdds : []),
