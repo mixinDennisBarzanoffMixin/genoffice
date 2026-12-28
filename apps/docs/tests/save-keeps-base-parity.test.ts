@@ -3,18 +3,12 @@
  * reloads what it wrote. Both must store the same document: the same seeded edits run in each
  * mode, a save after every one, and every part of the two files is compared.
  */
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
-import JSZip from 'jszip'
-import { Editor } from '@tiptap/core'
+import { describe, expect, it } from 'vitest'
+import type { Editor } from '@tiptap/core'
+import { isDocDirty } from '../src/renderer/doc-dirty'
+import { type Doc, open, type State, stored, write } from './helpers/app-save'
 import { applyPageNumType, applySectionSettings, applyTitlePg } from '@genoffice/docx-engine'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
-import { editorExtensions } from '../src/renderer/editor/extensions'
-import { loadFile, save, type FileActionContext } from '../src/renderer/file-actions'
-import { isDocDirty } from '../src/renderer/doc-dirty'
-import { pendingNumberingDirty } from '../src/renderer/doc-state'
 import { executeTool } from '../src/renderer/ai/tools'
 import { insertNoteRef } from '../src/renderer/ai/note-ops'
 import {
@@ -34,8 +28,6 @@ import {
   settlePendingSections,
 } from '../src/renderer/ai/pending-sections'
 import { insertPictureAtSelection } from '../src/renderer/editor/insert-picture'
-
-;(globalThis as { CSS?: unknown }).CSS ??= { escape: (s: string) => s }
 
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP4z8DwHwyBNBgAAEnICfdK1HHtAAAAAElFTkSuQmCC'
@@ -101,85 +93,6 @@ const source = (bare = false) =>
       { path: 'word/media/image1.png', base64: PNG, extension: 'png', contentType: 'image/png' },
     ],
   })
-
-const dirs: string[] = []
-afterAll(async () => {
-  for (const dir of dirs) await rm(dir, { recursive: true, force: true })
-})
-
-type State = Record<string, any>
-
-/** The App's side of a file action: every setter stores what it is given, as React state does. */
-async function open(keepsBase: boolean, bare = false) {
-  const dir = await mkdtemp(join(tmpdir(), 'genoffice-parity-'))
-  dirs.push(dir)
-  const path = join(dir, 'rich.docx')
-  const bytes = await source(bare)
-  await writeFile(path, bytes)
-  const dirtyRef = { current: false }
-  const editor = new Editor({
-    element: document.createElement('div'),
-    extensions: editorExtensions,
-    editorProps: { handleScrollToSelection: () => true },
-    onUpdate: () => {
-      dirtyRef.current = true
-    },
-  })
-  const state: State = {
-    editor,
-    doc: null,
-    dirtyRef,
-    saveInFlightRef: { current: false },
-    saveIncompleteRef: { current: false },
-    writtenRef: { current: null },
-    keepsBase,
-    rerender: () => {},
-    numIdFloorRef: { current: 0 },
-    sectionsDirty: [],
-    pgNumDirtySections: [],
-  }
-  const noop = () => {}
-  const ctx = new Proxy(state, {
-    get(target, prop: string) {
-      if (prop === 'numberingDirty')
-        return !!target.pendingNumbering && pendingNumberingDirty(target.pendingNumbering)
-      if (prop in target) return target[prop]
-      // what these set is not part of the App's file context
-      if (/^set(Status|Recent|AiPanelKey|DocCss|DocLoading|ReadMode|LargeDocSpellOff)$/.test(prop))
-        return noop
-      if (/^set[A-Z]/.test(prop)) {
-        const key = prop[3].toLowerCase() + prop.slice(4)
-        return (value: unknown) => {
-          target[key] = typeof value === 'function' ? value(target[key]) : value
-        }
-      }
-      if (/^(on|end|bump|prompt)[A-Z]/.test(prop)) return noop
-      return undefined
-    },
-  }) as unknown as FileActionContext & State
-  window.desktop = new Proxy(
-    {
-      saveDocx: async (target: string, data: ArrayBuffer) => {
-        await writeFile(target, new Uint8Array(data))
-        return { ok: true }
-      },
-    } as State,
-    { get: (target, prop: string) => target[prop] ?? (async () => undefined) },
-  ) as unknown as typeof window.desktop
-  const reopen = async () =>
-    expect(
-      await loadFile(ctx, {
-        path,
-        name: 'rich.docx',
-        dataUrl: `data:application/octet-stream;base64,${(await readFile(path)).toString('base64')}`,
-        hash: 'rich',
-      } as never),
-    ).toBe('ok')
-  await reopen()
-  return { editor, ctx, path, reopen }
-}
-
-type Doc = Awaited<ReturnType<typeof open>>
 
 /** Position of `text` in the body. */
 function at(editor: Editor, text: string) {
@@ -506,102 +419,6 @@ const EDITS: Record<string, { body?: boolean; run: (doc: Doc, n: number) => unkn
   },
 }
 
-// jsdom keeps every parsed document listening to its window, so each parse is slower than the last:
-// a part is checked once
-const wellFormed = new Set<string>()
-
-/**
- * The parts of a file, without what a save is free to choose. Ignored, each a generated id or clock:
- * relationship ids (rId…) and the names of media and header/footer parts they point to, drawing ids
- * (wp:docPr / pic:cNvPr id), paragraph ids (w14:paraId, w14:textId, w:rsid…), revision and
- * bookmark ids, w:date stamps. Comment and list instance numbers are kept. Also ignored on a page
- * without a colour: settings.xml w:displayBackgroundShape, which a save that reloads leaves behind when
- * the colour is removed again and one from the opened base never writes.
- */
-async function stored(path: string) {
-  const zip = await JSZip.loadAsync(await readFile(path))
-  const text = async (name: string) => (await zip.file(name)?.async('string')) ?? ''
-  for (const name of Object.keys(zip.files).filter((n) => /\.(xml|rels)$/.test(n))) {
-    const xml = await text(name)
-    if (wellFormed.has(xml)) continue
-    const parsed = new DOMParser().parseFromString(xml, 'application/xml')
-    expect(parsed.getElementsByTagName('parsererror').length, `${name} is well-formed`).toBe(0)
-    wellFormed.add(xml)
-  }
-  const targets = new Map<string, string>()
-  for (const name of Object.keys(zip.files).filter((n) => n.endsWith('.rels'))) {
-    for (const found of (await text(name)).matchAll(/<Relationship\b[^>]*>/g)) {
-      const id = /\bId="([^"]+)"/.exec(found[0])![1]
-      const target = /\bTarget="([^"]+)"/.exec(found[0])![1]
-      const file = zip.file(`word/${target}`)
-      targets.set(
-        `${name}:${id}`,
-        /media\//.test(target)
-          ? `media:${await file!.async('base64')}`
-          : /(header|footer)\d*\.xml$/.test(target)
-            ? `part:${normal(await file!.async('string'))}`
-            : target,
-      )
-    }
-  }
-  // every part has a content type, or Word asks to repair the file
-  const types = await text('[Content_Types].xml')
-  for (const name of Object.keys(zip.files).filter((n) => !zip.files[n].dir))
-    expect(
-      types.includes(`PartName="/${name}"`) ||
-        types.includes(`Extension="${name.split('.').at(-1)}"`),
-      `${name} has a content type`,
-    ).toBe(true)
-  const resolve = (name: string, xml: string) =>
-    xml.replace(/r:(id|embed|link)="([^"]+)"/g, (_, attr, id) => {
-      const rels = name.replace(/([^/]+)$/, '_rels/$1.rels')
-      const target = targets.get(`${rels}:${id}`)
-      expect(target, `${name} names ${id}, which is in ${rels}`).toBeDefined()
-      return `r:${attr}="${target}"`
-    })
-  const parts: Record<string, string> = {}
-  for (const name of Object.keys(zip.files).sort()) {
-    if (
-      zip.files[name].dir ||
-      /\.rels$|media\/|(header|footer)\d*\.xml$|\[Content_Types\]/.test(name)
-    )
-      continue
-    const part = normal(resolve(name, await text(name)))
-    const plain =
-      name === 'word/settings.xml' && !parts['word/document.xml'].includes('<w:background')
-    parts[name] = plain ? part.replace('<w:displayBackgroundShape/>', '') : part
-  }
-  return parts
-}
-
-function normal(xml: string) {
-  // comment paragraph ids are generated: numbered in the order they appear, so who replies to whom still shows
-  const ids: string[] = []
-  // a root declares the namespaces the writer had at hand; every part is parsed, so a used one is there
-  return xml
-    .replace(/^<\?xml[^>]*\?>\s*/, '')
-    .replace(/ xmlns(:\w+)?="[^"]*"| mc:Ignorable="[^"]*"/g, '')
-    .replace(/(w1[56]\w*:(?:paraId|paraIdParent|durableId))="([^"]*)"/g, (_, attr, id) => {
-      if (!ids.includes(id)) ids.push(id)
-      return `${attr}="${ids.indexOf(id)}"`
-    })
-    .replace(/ (w14:paraId|w14:textId|w:rsid\w*)="[^"]*"/g, '')
-    .replace(/ w:date="[^"]*"/g, '')
-    .replace(/<(wp:docPr|pic:cNvPr)([^>]*?) id="\d+"/g, '<$1$2')
-    .replace(
-      /<(w:ins|w:del|w:rPrChange|w:pPrChange|w:bookmarkStart|w:bookmarkEnd)\b([^>]*?) w:id="\d+"/g,
-      '<$1$2',
-    )
-    .replace(/<dcterms:modified[^>]*>[^<]*<\/dcterms:modified>/g, '')
-}
-
-async function write(doc: Doc, label: string) {
-  expect(isDocDirty(doc.ctx), `${label}: AutoSave sees the edit`).toBe(true)
-  expect(await save(doc.ctx, false, true), `${label}: saved`).toBe(true)
-  expect(isDocDirty(doc.ctx), `${label}: saved document reads as saved`).toBe(false)
-  return stored(doc.path)
-}
-
 const withoutWatermarkStrips = (parts: Record<string, string>) => ({
   ...parts,
   'word/document.xml': parts['word/document.xml'].replace(
@@ -674,7 +491,7 @@ function order(seed: number) {
 
 /** Runs the edits in one mode; returns the file after each save, and after a last reopen and save. */
 async function run(seed: number, keepsBase: boolean) {
-  const doc = await open(keepsBase)
+  const doc = await open(keepsBase, await source())
   const names = order(seed)
   const files: Array<Record<string, string>> = []
   for (const [n, name] of names.entries()) {
@@ -753,7 +570,7 @@ describe('a save that keeps its base stores what a save that reloads stores', ()
   it('a header added and saved stays on both sides of a later section break', async () => {
     const files = []
     for (const keepsBase of [false, true]) {
-      const doc = await open(keepsBase, true)
+      const doc = await open(keepsBase, await source(true))
       await EDITS.header.run(doc, 1)
       await write(doc, 'header')
       await EDITS.sectionBreak.run(doc, 2)
@@ -764,7 +581,7 @@ describe('a save that keeps its base stores what a save that reloads stores', ()
 
   // typing over a break takes its section along; the undo brings it back with its header
   it('a saved break deleted, saved and undone keeps the header typed before it', async () => {
-    const doc = await open(true)
+    const doc = await open(true, await source())
     const settle = (gone: GoneBreak[]) => {
       const next = settlePendingSections(doc.editor.state.doc, doc.ctx.sections, gone)!
       doc.ctx.sections = next.sections
@@ -803,7 +620,7 @@ describe('a save that keeps its base stores what a save that reloads stores', ()
     async (headed) => {
       const files = []
       for (const keepsBase of [false, true]) {
-        const doc = await open(keepsBase, !headed)
+        const doc = await open(keepsBase, await source(!headed))
         doc.editor.commands.setTextSelection(at(doc.editor, 'closing'))
         await EDITS.sectionBreak.run(doc, 1)
         await write(doc, 'break')
@@ -816,7 +633,7 @@ describe('a save that keeps its base stores what a save that reloads stores', ()
   )
 
   it('undo to the start gives the opened document back', async () => {
-    const doc = await open(true)
+    const doc = await open(true, await source())
     const opened = await (async () => {
       doc.ctx.dirtyRef.current = true
       return write(doc, 'opened')

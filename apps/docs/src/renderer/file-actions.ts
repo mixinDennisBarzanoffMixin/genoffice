@@ -1237,7 +1237,9 @@ async function buildDoc(
   const hf = { sections: ctx.sections, edits: ctx.sectionHfEdits, links: ctx.hfLinks }
   const pmJson = pmOverride
     ? pmOverride(live)
-    : withPendingSectPrs(live, editor.state.doc, ctx.sections, (sec) => pendingSectPrXml(hf, sec))
+    : withPendingSectPrs(live, editor.state.doc, ctx.sections, (sec) =>
+        applySectionStartType(pendingSectPrXml(hf, sec), sec.startType),
+      )
   const plan = pmDocToSavePlan(pmJson, ctx.shownBlocks?.() ?? doc.parsed.blocks)
   // chart data edits patch the chart's own zip part, not the body XML
   const partXml: Record<string, string> = {}

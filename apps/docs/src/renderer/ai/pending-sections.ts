@@ -1,5 +1,6 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as PmDocNode } from '@tiptap/pm/model'
+import type { Transaction } from '@tiptap/pm/state'
 import type { SectionInfo } from '@genoffice/docx-engine'
 import { topBlockSections } from '../editor/section-endnotes'
 import { markDocSeen } from './tools'
@@ -56,20 +57,23 @@ export function patchPendingSectPr(
   index: number,
   nextXml: string,
 ): boolean {
-  if (!rewritePendingGenXml(editor, sections, index, nextXml)) return false
+  const tr = editor.state.tr
+  if (!rewritePendingGenXml(tr, sections, index, nextXml)) return false
+  editor.view.dispatch(tr)
   markDocSeen(editor)
   return true
 }
 
+/** puts the rewrite into `tr`, which leaves every block where it was */
 function rewritePendingGenXml(
-  editor: Editor,
+  tr: Transaction,
   sections: SectionInfo[],
   index: number,
   nextXml: string,
 ): boolean {
   const sec = sections[index]
   if (!sec?.pendingBreak) return false
-  const pmDoc = editor.state.doc
+  const pmDoc = tr.doc
   let pos = 0
   for (let i = 0; i < pmDoc.childCount; i++) {
     const node = pmDoc.child(i)
@@ -80,12 +84,10 @@ function rewritePendingGenXml(
       genXml.includes(sec.sectPrXml) &&
       sectionIndexAtBlock(pmDoc, sections, i) === index
     ) {
-      editor.view.dispatch(
-        editor.state.tr.setNodeMarkup(pos, undefined, {
-          ...node.attrs,
-          genXml: genXml.replace(sec.sectPrXml, nextXml),
-        }),
-      )
+      tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        genXml: genXml.replace(sec.sectPrXml, nextXml),
+      })
       return true
     }
     pos += node.nodeSize
@@ -154,21 +156,62 @@ export function pendingSectionAt(
 /**
  * A Layout-tab edit on sections behind unsaved breaks: the save's dirty list
  * rewrites parsed break paragraphs only, so these are written into the
- * generated paragraph now. Returns the list with the sectPr each now holds.
+ * generated paragraphs now, in one step of the history. `joined`: the command
+ * has edited the document already, and the two undo together. Returns the list
+ * with the sectPr each now holds.
  */
 export function rewritePendingSectPrs(
   editor: Editor,
   sections: SectionInfo[],
   xmlOf: (sec: SectionInfo, index: number) => string | null,
+  joined = false,
 ): SectionInfo[] {
   const next = [...sections]
+  const tr = editor.state.tr
   sections.forEach((sec, i) => {
     if (!sec.pendingBreak) return
     const xml = xmlOf(sec, i)
-    if (xml && xml !== sec.sectPrXml && rewritePendingGenXml(editor, next, i, xml))
+    if (xml && xml !== sec.sectPrXml && rewritePendingGenXml(tr, next, i, xml))
       next[i] = { ...sec, sectPrXml: xml }
   })
+  if (!tr.docChanged) return next
+  if (joined) tr.setMeta('appendedTransaction', tr)
+  editor.view.dispatch(tr)
   return next
+}
+
+/**
+ * The unsaved sections that still have a break paragraph. The paragraph that holds a section's
+ * own sectPr is its; the rest are counted by position, since the model can trail a patch.
+ * A later break's section has a lower id.
+ */
+function paragraphsHeld(
+  breaks: { after: number; before: number; xml: string }[],
+  sections: SectionInfo[],
+) {
+  const taken = new Set<(typeof breaks)[number]>()
+  const held = new Set<SectionInfo>()
+  const claim = (fits: (xml: string, sec: SectionInfo) => boolean) =>
+    sections
+      .filter((sec) => sec.pendingBreak && !held.has(sec))
+      // of two the paragraphs cannot tell apart the older stays: an undo takes the newer back
+      .sort((a, b) => b.pendingId! - a.pendingId!)
+      .forEach((sec) => {
+        const end = sec.lastBlockIndex
+        // a break between the halves of a split paragraph has one docxIndex on both sides
+        const found = breaks.find(
+          (b) =>
+            !taken.has(b) &&
+            (b.before > b.after ? b.after <= end && b.before > end : b.after === end) &&
+            fits(b.xml, sec),
+        )
+        if (!found) return
+        taken.add(found)
+        held.add(sec)
+      })
+  claim((xml, sec) => xml.includes(sec.sectPrXml))
+  claim(() => true)
+  return held
 }
 
 /**
@@ -182,7 +225,7 @@ export function dropRemovedPendingSections(
   sections: SectionInfo[],
 ): { sections: SectionInfo[]; dropped: number[] } | null {
   if (!sections.some((s) => s.pendingBreak)) return null
-  const breaks: Array<{ after: number; before: number }> = []
+  const breaks: Array<{ after: number; before: number; xml: string }> = []
   let lastDocx = -1
   pmDoc.forEach((node) => {
     const di = node.attrs?.docxIndex as number | null | undefined
@@ -193,25 +236,17 @@ export function dropRemovedPendingSections(
     }
     const genXml = node.attrs?.genXml
     if (typeof genXml === 'string' && genXml.includes('<w:sectPr'))
-      breaks.push({ after: lastDocx, before: Infinity })
+      breaks.push({ after: lastDocx, before: Infinity, xml: genXml })
   })
+  const held = paragraphsHeld(breaks, sections)
   const out: SectionInfo[] = []
   const dropped: number[] = []
-  const kept = new Map<number, number>()
   let carry: Pick<SectionInfo, 'firstBlockIndex' | 'startType'> | null = null
   sections.forEach((s, i) => {
-    if (s.pendingBreak) {
-      const end = s.lastBlockIndex
-      const used = kept.get(end) ?? 0
-      // a break between the halves of a split paragraph has one docxIndex on both sides
-      const closes = (b: { after: number; before: number }) =>
-        b.before > b.after ? b.after <= end && b.before > end : b.after === end
-      if (breaks.filter(closes).length <= used) {
-        dropped.push(i)
-        carry ??= { firstBlockIndex: s.firstBlockIndex, startType: s.startType }
-        return
-      }
-      kept.set(end, used + 1)
+    if (s.pendingBreak && !held.has(s)) {
+      dropped.push(i)
+      carry ??= { firstBlockIndex: s.firstBlockIndex, startType: s.startType }
+      return
     }
     out.push(carry ? { ...s, ...carry } : s)
     carry = null
@@ -261,6 +296,23 @@ function withReturnedSections(pmDoc: PmDocNode, sections: SectionInfo[], gone: G
 }
 
 /**
+ * A section that takes another start type with the list change: the save writes it from the list,
+ * which for the last section is the app's own `trailingStartType`.
+ */
+function startChanges(before: SectionInfo[], after: SectionInfo[]) {
+  const started = new Map(before.map((s) => [s.pendingId ?? s.lastBlockIndex, s.startType]))
+  const changed = after.flatMap((s, i) => {
+    const was = started.get(s.pendingId ?? s.lastBlockIndex)
+    return was !== undefined && was !== s.startType ? [i] : []
+  })
+  const last = after.length - 1
+  return {
+    dirtied: changed.filter((i) => i < last && !after[i]!.pendingBreak),
+    trailingStartType: changed.includes(last) ? after[last]!.startType : undefined,
+  }
+}
+
+/**
  * The section list as the document's break paragraphs have it: an unsaved break undone or
  * deleted takes its section along, and one that comes back brings it back. `reindex` carries
  * indexes into the old list over to the new one. Null when the list already fits.
@@ -269,7 +321,13 @@ export function settlePendingSections(
   pmDoc: PmDocNode,
   sections: SectionInfo[],
   gone: GoneBreak[],
-): { sections: SectionInfo[]; gone: GoneBreak[]; reindex: (d: number[]) => number[] } | null {
+): {
+  sections: SectionInfo[]
+  gone: GoneBreak[]
+  reindex: (d: number[]) => number[]
+  dirtied: number[]
+  trailingStartType: SectionInfo['startType'] | undefined
+} | null {
   const live = dropRemovedPendingSections(pmDoc, sections)
   if (live) {
     const left = live.dropped.map((index) => ({
@@ -280,6 +338,7 @@ export function settlePendingSections(
     const kept = gone.filter((g) => !left.some((l) => l.section.pendingId === g.section.pendingId))
     return {
       sections: live.sections,
+      ...startChanges(sections, live.sections),
       gone: [...kept, ...left],
       reindex: (d) =>
         d
@@ -291,6 +350,7 @@ export function settlePendingSections(
   if (back.added.length === 0) return null
   return {
     sections: back.sections,
+    ...startChanges(sections, back.sections),
     gone,
     reindex: (d) => d.map((i) => back.added.reduce((j, at) => (j >= at ? j + 1 : j), i)),
   }

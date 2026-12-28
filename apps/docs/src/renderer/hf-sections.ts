@@ -44,6 +44,13 @@ export interface HfDocStrips {
   variants: HfVariantsState
 }
 
+/**
+ * The document-level strips stand for a lone section only when the list held no other: what is left
+ * after a deleted break inherits from nothing, and the strips still hold what it once inherited.
+ */
+export const docStripsOf = (sections: SectionInfo[], strips: HfDocStrips) =>
+  sections.length > 1 ? null : strips
+
 export interface HfParsedParts {
   headerImages?: HfImage[] | null
   footerImages?: HfImage[] | null
@@ -56,6 +63,11 @@ export interface HfParsedParts {
 
 export interface HfSectionState {
   sections: SectionInfo[]
+  /**
+   * The list the save writes, which still holds a section whose break was deleted: an edit of a
+   * part it shares can be keyed by it. Absent: `sections`.
+   */
+  saved?: SectionInfo[]
   /** pending own-part content, keyed by editKey */
   edits: Record<string, HeaderFooter>
   /**
@@ -143,7 +155,7 @@ function pendingForRef(
   variant: HfView,
   rId: string,
 ): HeaderFooter | undefined {
-  for (const sec of state.sections) {
+  for (const sec of state.saved ?? state.sections) {
     if (refOf(sec, kind, variant) !== rId) continue
     if (state.links[linkKey(sectionId(sec), kind, variant)]) continue
     const edited = state.edits[editKey(sectionId(sec), kind, variant)]
@@ -223,8 +235,9 @@ export function ownHf(
       : undefined
   const own = sec ? state.edits[editKey(sectionId(sec), kind, variant)] : undefined
   if (own) return { value: own, images: withHfPictureEdits(images, own) }
-  if (rId) {
-    const shared = pendingForRef(state, kind, variant, rId)
+  const shared = rId ? pendingForRef(state, kind, variant, rId) : undefined
+  // a new part's placeholder whose content Link to Previous has deleted names nothing
+  if (rId && (shared || !rId.startsWith(NEW_HF_REF_PREFIX))) {
     return {
       value: shared ?? hfFromPart(parts?.[rId]),
       images: withHfPictureEdits(images, shared),
@@ -282,7 +295,11 @@ export function hfCommitTarget(
   const holder =
     sec.pendingId === undefined
       ? sec
-      : (sharers(state, sec, kind, variant).find((s) => s.pendingId === undefined) ?? sec)
+      : (sharers(state, sec, kind, variant).find(
+          (s) =>
+            s.pendingId === undefined &&
+            state.sections.some((live) => sectionId(live) === sectionId(s)),
+        ) ?? sec)
   return { key: editKey(sectionId(holder), kind, variant), owner }
 }
 
@@ -290,9 +307,9 @@ export function hfCommitTarget(
 function sharers(state: HfSectionState, sec: SectionInfo, kind: HfKind, variant: HfView) {
   const rId = refOf(sec, kind, variant)
   if (!rId) return []
-  return state.sections.filter(
+  return (state.saved ?? state.sections).filter(
     (s) =>
-      s !== sec &&
+      sectionId(s) !== sectionId(sec) &&
       refOf(s, kind, variant) === rId &&
       !state.links[linkKey(sectionId(s), kind, variant)],
   )

@@ -111,6 +111,13 @@ import {
 } from './editor/paste-options'
 import { PasteOptionsChip } from './components/PasteOptionsChip'
 import {
+  effectiveSectPrXml,
+  insertBreakParagraph,
+  replayedSections,
+  settingsApplied,
+  startTypeApplied,
+} from './section-edits'
+import {
   BLANK_BULLET_NUM_ID,
   BLANK_ORDERED_NUM_ID,
   DEFAULT_SECTION,
@@ -119,7 +126,6 @@ import {
   applySectionSettings,
   defaultSectPrXml,
   applySectionStartType,
-  applyTitlePg,
   readSections,
   verifyProtectionPassword,
   type Block,
@@ -209,7 +215,6 @@ import {
   settlePendingSections,
   type GoneBreak,
   patchPendingSectPr,
-  pendingSectionAt,
   rewritePendingSectPrs,
   sectionIndexAtBlock,
 } from './ai/pending-sections'
@@ -245,7 +250,7 @@ import {
   type HfSectionState,
   sectionId,
   withNewPartRefs,
-  withoutUnlinked,
+  docStripsOf,
   withHfEdit,
 } from './hf-sections'
 import { installHfFloatEdit, tagHfFloatEl } from './editor/hf-float-edit'
@@ -508,7 +513,6 @@ import { displayForPrint, HighlightChangesDialog } from './components/HighlightC
 import { DocumentDialog, gutterMoved } from './components/DocumentDialog'
 import {
   pageSetupChange,
-  patchSections,
   recordPageSetupChange,
   replayedPageSetup,
   watermarkStateOf,
@@ -2558,12 +2562,13 @@ export function App({
   const hfState = useMemo<HfSectionState>(
     () => ({
       sections: hfSections,
+      saved: sections,
       edits: sectionHfEdits,
       links: hfLinks,
-      docStrips: { header, footer, variants: hfVariants },
+      docStrips: docStripsOf(sections, { header, footer, variants: hfVariants }),
       parsed: hfParsed,
     }),
-    [hfSections, sectionHfEdits, hfLinks, header, footer, hfVariants, hfParsed],
+    [hfSections, sections, sectionHfEdits, hfLinks, header, footer, hfVariants, hfParsed],
   )
   const hfResolveAt = useCallback(
     (si: number, kind: 'header' | 'footer', variant: HfView) =>
@@ -3941,28 +3946,14 @@ export function App({
     if (!next) return
     goneBreaksRef.current.breaks = next.gone
     setSections(next.sections)
-    setSectionsDirty(next.reindex)
+    setSectionsDirty((d) => [...new Set([...next.reindex(d), ...next.dirtied])])
     setPgNumDirtySections(next.reindex)
+    if (next.trailingStartType) setTrailingStartType(next.trailingStartType)
     // docVersion: the doc identity is what changes, and it is not a React value
   }, [editor, sections, docVersion, doc?.parsed])
 
-  /** Layout-tab settings per section; one behind an unsaved break has them written into its break paragraph */
-  const editSectionSettings = (
-    settingsOf: (s: SectionInfo, i: number) => SectionSettings | null,
-  ) => {
-    const patched = editor
-      ? rewritePendingSectPrs(editor, sections, (s, i) => {
-          const next = settingsOf(s, i)
-          return next && applySectionSettings(s.sectPrXml, next)
-        })
-      : sections
-    setSections((prev) =>
-      prev.map((s, i) => {
-        const next = settingsOf(s, i)
-        return next ? { ...s, settings: next, sectPrXml: patched[i]?.sectPrXml ?? s.sectPrXml } : s
-      }),
-    )
-  }
+  const editSectionSettings = (settingsOf: (s: SectionInfo, i: number) => SectionSettings | null) =>
+    setSections(settingsApplied(editor, sections, settingsOf))
 
   /**
    * Insert a section break: the new break paragraph takes a copy of the current
@@ -3970,36 +3961,17 @@ export function App({
    * section's settings); "continuous" is written to the following section's (the
    * original current section sectPr's) w:type.
    */
-  /**
-   * A section's sectPr as save would write it now: unsaved Layout-tab / AI edits
-   * applied on top of the parsed XML (a break copies this, not the stale file bytes).
-   */
-  const effectiveSectPrXml = (idx: number): string | null => {
-    const sec = sections[idx]
-    if (!sec) return null
-    if (sec.pendingBreak) return sec.sectPrXml
-    const isLast = idx === sections.length - 1
-    // a body without a w:sectPr: the properties it is read with, so a break has something to copy
-    let xml = sec.sectPrXml || defaultSectPrXml(sec.settings)
-    if (isLast ? sectionDirty : sectionsDirty.includes(idx)) {
-      xml = applySectionSettings(xml, (isLast && section) || sec.settings)
-      xml = applyTitlePg(xml, isLast ? titlePg : sec.titlePg)
-    } else if (isLast && titlePgDirty) {
-      xml = applyTitlePg(xml, titlePg)
-    }
-    if (isLast ? pgNumEdit !== null : pgNumDirtySections.includes(idx)) {
-      const pg = isLast
-        ? pgNumEdit
-        : {
-            fmt: sec.pageNumberFmt,
-            start: sec.pageNumberStart,
-            chapter: sec.pageNumberChapter ?? null,
-          }
-      xml = applyPageNumType(xml, pg?.fmt, pg?.start, pg?.chapter)
-    }
-    return xml
+  const unsavedSetup = {
+    sections,
+    sectionsDirty,
+    pgNumDirtySections,
+    section,
+    sectionDirty,
+    titlePg,
+    titlePgDirty,
+    trailingStartType,
+    pgNumEdit,
   }
-
   const insertSectionBreak = useCallback(
     (
       type: SectionInfo['startType'],
@@ -4008,6 +3980,8 @@ export function App({
       ai?: { sectPr: string; sections: SectionInfo[] },
       // the desktop's save that follows re-reads the file and empties the undo history
       saveNow = true,
+      // the command has edited the document already, and the two undo together
+      joined = false,
     ): SectionInfo | null => {
       if (!editor || !doc) return null
       const pmDoc = editor.state.doc
@@ -4020,81 +3994,29 @@ export function App({
       const target = live[targetSection]
       // a header or footer made in this session is named, so the break copies it
       const shared = target && withNewPartRefs({ ...hfState, sections: live }, targetSection)
-      const sectPrCopy =
+      const sectPr =
         ai?.sectPr ||
-        effectiveSectPrXml(targetSection) ||
+        effectiveSectPrXml(unsavedSetup, targetSection) ||
         defaultSectPrXml(section ?? sections[0]?.settings ?? DEFAULT_SECTION)
-      const genXml = `<w:p><w:pPr>${sectPrCopy}</w:pPr></w:p>`
-      // an unsaved section's sectPr lives in its own break paragraph: write the
-      // type there before the copy goes in (the copy carries the same XML)
-      const pendingXml = target?.pendingBreak ? applySectionStartType(target.sectPrXml, type) : null
-      if (pendingXml) patchPendingSectPr(editor, live, targetSection, pendingXml)
-      const { $head } = editor.state.selection
-      let pos = $head.depth > 0 ? $head.after(1) : $head.pos
-      if (afterBlockIndex !== undefined) {
-        pos = 0
-        for (let i = 0; i <= afterBlockIndex && i < pmDoc.childCount; i++)
-          pos += pmDoc.child(i).nodeSize
-      }
-      editor
-        .chain()
-        .focus()
-        .insertContentAt(pos, {
-          type: 'docProtected',
-          attrs: {
-            blockType: 'passthrough',
-            label: 'Section break paragraph',
-            previewText: '',
-            genXml,
-          },
-        })
-        .run()
-      // modelled now, not when the save re-reads the file: a save that races
-      // further edits skips the reload, and a whole-document page setup would
-      // miss the section. A ribbon break in a never-saved document stays out
-      // of the model: it takes effect on the first save.
-      const breakAfter =
-        afterBlockIndex ?? ($head.depth > 0 ? $head.index(0) : pmDoc.childCount - 1)
-      const created =
-        target && (ai || doc.filePath)
-          ? pendingSectionAt(pmDoc, shared!, breakAfter, sectPrCopy)
-          : null
-      // the section after the break is terminated by the "original current section sectPr",
-      // whose w:type decides how the new section starts: always write the chosen type back
-      // (including a nextPage reset, so a leftover continuous from the original section doesn't linger)
-      if (pendingXml) {
-        setSections((prev) =>
-          prev.map((s, i) =>
-            i === targetSection ? { ...s, startType: type, sectPrXml: pendingXml } : s,
-          ),
-        )
-      } else if (live.length === 0 || targetSection === live.length - 1) {
-        setTrailingStartType(type)
-      } else {
-        setSections((prev) =>
-          prev.map((s, i) => (i === targetSection ? { ...s, startType: type } : s)),
-        )
-        setSectionsDirty((d) => (d.includes(targetSection) ? d : [...d, targetSection]))
-      }
-      if (created) {
-        setHfLinks((links) => withoutUnlinked(links, shared!))
-        setSections((prev) => {
-          const next = [...prev]
-          const { headerRefs, footerRefs } = shared!
-          next[targetSection] = { ...next[targetSection]!, headerRefs, footerRefs }
-          next.splice(targetSection, 0, created)
-          if (next[targetSection + 1]) {
-            next[targetSection + 1] = {
-              ...next[targetSection + 1]!,
-              firstBlockIndex: created.lastBlockIndex + 1,
-              startType: type,
-            }
-          }
-          return next
-        })
-        const shift = (d: number[]) => d.map((i) => (i >= targetSection ? i + 1 : i))
-        setSectionsDirty(shift)
-        setPgNumDirtySections(shift)
+      const inserted = insertBreakParagraph(editor, {
+        type,
+        sections: live,
+        target: targetSection,
+        afterBlockIndex,
+        sectPr,
+        shared,
+        modelled: !!(ai || doc.filePath),
+        joined,
+      })
+      const { created, dirtied, reindex, trailingStartType } = inserted
+      setSections(inserted.sections)
+      setHfLinks(inserted.links)
+      if (trailingStartType !== undefined) setTrailingStartType(trailingStartType)
+      if (dirtied !== undefined)
+        setSectionsDirty((d) => (d.includes(dirtied) ? d : [...d, dirtied]))
+      if (reindex) {
+        setSectionsDirty(reindex)
+        setPgNumDirtySections(reindex)
       }
       const labels: Record<SectionInfo['startType'], string> = {
         nextPage: t('appBreakNextPage'),
@@ -4112,7 +4034,7 @@ export function App({
       }
       return created
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- effectiveSectPrXml is rebuilt per render from the state listed here
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unsavedSetup is rebuilt per render from the state listed here
     [
       editor,
       doc,
@@ -4123,6 +4045,7 @@ export function App({
       sectionsDirty,
       titlePg,
       titlePgDirty,
+      trailingStartType,
       pgNumEdit,
       pgNumDirtySections,
       hfState,
@@ -10987,7 +10910,7 @@ export function App({
   // stand after each call and the sectPr each would save to.
   const aiPageCtx = {
     sections: sections.map((s) => ({ ...s })),
-    effective: sections.map((_s, i) => effectiveSectPrXml(i) ?? ''),
+    effective: sections.map((_s, i) => effectiveSectPrXml(unsavedSetup, i) ?? ''),
     locked: isProtected || readMode,
     isBlank: !doc,
   }
@@ -11145,24 +11068,15 @@ export function App({
     recordPageSetupChange(editor, change, armed.edited)
   })
   const replayPageSetup = (patch: PageSetupPatch) => {
-    // a break made again puts its section back in the list: the patch counts with it in
-    const made = patch.madeBreak?.index ?? -1
-    const last = sections.length - (made >= 0 ? 0 : 1)
-    if (made >= 0) {
-      const up = (d: number[]) => d.map((i) => (i >= made ? i + 1 : i))
-      setSectionsDirty(up)
-      setPgNumDirtySections(up)
+    const replayed = replayedSections(sections, patch)
+    const { last, reindex, dirtied, numbered } = replayed
+    if (reindex) {
+      setSectionsDirty(reindex)
+      setPgNumDirtySections(reindex)
     }
-    if (patch.sections || made >= 0) {
-      setSections((prev) => patchSections(prev, patch))
-      // the list the patch counts in: with the break's section when it is made again
-      const listed = made >= 0 ? patchSections(sections, patch) : sections
-      // the last section and one behind an unsaved break are not written from the dirty list
-      const rewritten = Object.keys(patch.sections ?? {})
-        .map(Number)
-        .filter((i) => i < last && !listed[i]?.pendingBreak)
-      if (rewritten.length > 0) setSectionsDirty((d) => [...new Set([...d, ...rewritten])])
-      const numbered = rewritten.filter((i) => patch.sections?.[i]?.pgNum)
+    if (replayed.sections) {
+      setSections(replayed.sections)
+      if (dirtied.length > 0) setSectionsDirty((d) => [...new Set([...d, ...dirtied])])
       if (numbered.length > 0) setPgNumDirtySections((d) => [...new Set([...d, ...numbered])])
       const lastPgNum = patch.sections?.[last]?.pgNum
       if (lastPgNum) setPgNumEdit(lastPgNum)
@@ -11344,7 +11258,8 @@ export function App({
         !!$head &&
         $head.depth > 0 &&
         breakStandsBetweenFileBlocks(editor.state.doc, $head.index(0))
-      const made = insertSectionBreak(breakType, undefined, undefined, !unsaved)
+      const edited = patched.some((s, i) => s !== sections[i])
+      const made = insertSectionBreak(breakType, undefined, undefined, !unsaved, edited)
       if (made && pageSetupUndoRef.current) pageSetupUndoRef.current.madeBreak = activeSection
       // the caret's section was behind an unsaved break: what follows the new one saves from
       // that break's paragraph
@@ -11363,6 +11278,7 @@ export function App({
                 i === activeSection + 1
                   ? applySectionSettings(s.sectPrXml, change(s.settings))
                   : null,
+              true,
             )[activeSection + 1]!.sectPrXml
           : null
       const shift = made ? 1 : 0
@@ -11439,23 +11355,14 @@ export function App({
         setSection(gutterMoved(section, atTop))
     },
     onSectionStart: (type: SectionInfo['startType']) => {
-      const sec = sections[activeSection]
       if (type === activeStartType) return
       armPageSetupUndo()
-      // behind an unsaved break the type is written into the break's paragraph
-      const sectPrXml = sec?.pendingBreak ? applySectionStartType(sec.sectPrXml, type) : null
-      if (sectPrXml && editor) patchPendingSectPr(editor, sections, activeSection, sectPrXml)
-      if (sec)
-        setSections((prev) =>
-          prev.map((s, i) =>
-            i === activeSection
-              ? { ...s, startType: type, ...(sectPrXml ? { sectPrXml } : {}) }
-              : s,
-          ),
-        )
-      if (sectPrXml) return
-      if (sections.length <= 1 || activeSection === sections.length - 1) setTrailingStartType(type)
-      else setSectionsDirty((d) => (d.includes(activeSection) ? d : [...d, activeSection]))
+      const started = startTypeApplied(editor, sections, activeSection, type)
+      setSections(started.sections)
+      const { dirtied, trailingStartType } = started
+      if (trailingStartType !== undefined) setTrailingStartType(trailingStartType)
+      if (dirtied !== undefined)
+        setSectionsDirty((d) => (d.includes(dirtied) ? d : [...d, dirtied]))
     },
     onInsertSectionBreak: (type: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage') => {
       armPageSetupUndo()
