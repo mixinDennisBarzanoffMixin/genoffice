@@ -191,7 +191,7 @@ export interface CrossDocEditStateSink {
   setSectionsDirty: (value: number[]) => void
   setTrailingStartType: (value: SectionInfo['startType'] | null) => void
   setSectionHfEdits: (value: Record<string, HeaderFooter>) => void
-  setHfLinks: (value: Record<string, true>) => void
+  setHfLinks: (value: Record<string, boolean>) => void
   setPgNumEdit: (value: { fmt?: string; start?: number } | null) => void
   setPgNumDirtySections: (value: number[]) => void
   setPendingNumbering: (value: PendingNumbering) => void

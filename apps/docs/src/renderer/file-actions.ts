@@ -249,7 +249,7 @@ export interface FileActionContext {
   pageSource?: (settle?: boolean) => PageSource | null
   /** Link to Previous switched on per `${sectionIdx}:${kind}` */
   hfLinks: Record<string, boolean>
-  setHfLinks: (value: Record<string, true>) => void
+  setHfLinks: (value: Record<string, boolean>) => void
   titlePg: boolean
   titlePgDirty: boolean
   evenOddHf: boolean

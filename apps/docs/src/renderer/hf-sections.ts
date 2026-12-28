@@ -58,8 +58,10 @@ export interface HfSectionState {
   sections: SectionInfo[]
   /** pending own-part content, keyed by editKey */
   edits: Record<string, HeaderFooter>
-  /** own part deleted (Link to Previous), keyed by linkKey */
-  /** true: linked to the previous section; false: unlinked here, so its pending content is its own */
+  /**
+   * Link to Previous switched here, keyed by linkKey. True: on, the own part is deleted.
+   * False: off, the pending content was made for this section and goes nowhere else.
+   */
   links: Record<string, boolean>
   docStrips?: HfDocStrips | null
   parsed?: HfParsedParts | null
@@ -143,7 +145,7 @@ function pendingForRef(
 ): HeaderFooter | undefined {
   for (const sec of state.sections) {
     if (refOf(sec, kind, variant) !== rId) continue
-    if (state.links[linkKey(sectionId(sec), kind, variant)] !== undefined) continue
+    if (state.links[linkKey(sectionId(sec), kind, variant)]) continue
     const edited = state.edits[editKey(sectionId(sec), kind, variant)]
     if (edited) return edited
   }
@@ -287,9 +289,13 @@ export function hfCommitTarget(
 /** the other sections naming the part `sec` names, which the save writes once for all of them */
 function sharers(state: HfSectionState, sec: SectionInfo, kind: HfKind, variant: HfView) {
   const rId = refOf(sec, kind, variant)
-  const own = (s: SectionInfo) => state.links[linkKey(sectionId(s), kind, variant)] !== undefined
-  if (!rId || own(sec)) return []
-  return state.sections.filter((s) => s !== sec && refOf(s, kind, variant) === rId && !own(s))
+  if (!rId) return []
+  return state.sections.filter(
+    (s) =>
+      s !== sec &&
+      refOf(s, kind, variant) === rId &&
+      !state.links[linkKey(sectionId(s), kind, variant)],
+  )
 }
 
 /** the pending maps after writing `next` to the strip of section `si` */
@@ -624,7 +630,7 @@ export function withHfLink(
     const { [key]: dropped, ...edits } = state.edits
     const links = { ...state.links, [key]: true as const }
     // the other sections naming the part keep its pending content
-    const named = sharers(state, sec, kind, variant)
+    const named = state.links[key] === false ? [] : sharers(state, sec, kind, variant)
     const heir = named.find((s) => s.pendingId === undefined) ?? named[0]
     const to = heir && editKey(sectionId(heir), kind, variant)
     if (!dropped || !to || edits[to]) return { edits, links }

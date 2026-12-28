@@ -12,6 +12,7 @@ import {
   resolveHf,
   withHfEdit,
   withHfLink,
+  withNewPartRefs,
   withHfPictureEdit,
   type HfSectionState,
 } from '../src/renderer/hf-sections'
@@ -202,6 +203,27 @@ describe('sections sharing one part (pending breaks, copied sectPr)', () => {
     expect(resolveHf(toggled(s), 2, 'header', 'default').value?.text).toBe('report header')
     const typed = apply(s, withHfEdit(s, 2, 'header', 'default', hf('typed')))
     expect(resolveHf(toggled(typed), 2, 'header', 'default').value?.text).toBe('typed')
+  })
+
+  it('a break inserted in an unlinked section shows its header on both halves', () => {
+    const s: HfSectionState = {
+      ...pendingBreak(),
+      sections: [section(5, { default: 'rP' }), section(40)],
+      parsed: { hfParts: { rP: part('preface') } },
+    }
+    const off = apply(s, withHfLink(s, 1, 'header', 'default', false))
+    const typed = apply(off, withHfEdit(off, 1, 'header', 'default', hf('second')))
+    const sec = withNewPartRefs(typed, 1)
+    const broken: HfSectionState = {
+      ...typed,
+      sections: [
+        typed.sections[0]!,
+        { ...sec, lastBlockIndex: 12, pendingBreak: true, pendingId: -3 },
+        sec,
+      ],
+    }
+    expect(resolveHf(broken, 1, 'header', 'default').value?.text).toBe('second')
+    expect(resolveHf(broken, 2, 'header', 'default').value?.text).toBe('second')
   })
 
   it('pending break, then Link to Previous on the last section drops only its own reference', () => {
