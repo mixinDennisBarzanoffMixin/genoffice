@@ -3824,6 +3824,18 @@ export function App({
             setMessage(t('appPivotSheetNoStructural'))
             return
           }
+          // Conditional formats, filters and validations install in the file's
+          // positions, so a row or column edit waits until they are in.
+          if (
+            sheet &&
+            /^sheet\.command\.(insert|remove)-(row|col)/.test(event.id) &&
+            !state.metadataScanFailedSheets?.has(sheet.id) &&
+            (!state.sheetPageBreaks.has(sheet.id) || state.decorationsPendingSheets.has(sheet.id))
+          ) {
+            event.cancel = true
+            showToast(t('appAreaStreaming'), 'info')
+            return
+          }
           // The save aborts when a formula references only the deleted span;
           // reject the removal up front like the AI path does (#1134). The
           // remove commands act on the selection unless a range is given.
