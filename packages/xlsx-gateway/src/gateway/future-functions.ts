@@ -293,10 +293,35 @@ export function spillsDynamicArray(formula: string): boolean {
 const SPILL_REFERENCES =
   /"(?:[^"]|"")*"?|\[(?:[^[\]]|\[[^\]]*\])*\]|((?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.\\$]+)!)?[\p{L}\p{N}_.\\$]+)#|'(?:[^']|'')*'|[\p{L}\p{N}_.\\$]+/gu
 
+/// Text, quoted sheet names and bracketed names whole, words, and brackets
+/// with a `#` that follows the closing one.
+const CALL_TOKENS =
+  /"(?:[^"]|"")*"?|'(?:[^']|'')*'?|\[(?:[^[\]]|\[[^\]]*\])*\]|[\p{L}\p{N}_.\\$]+|\)#?|[^]/gu
+
+/// The `#` after a call, `INDIRECT("A1")#`.
+function withCalledAnchors(formula: string): string {
+  // for each open bracket, where the name of its call starts
+  const open: (number | undefined)[] = []
+  let name: number | undefined
+  let out = ''
+  for (const [token] of formula.matchAll(CALL_TOKENS)) {
+    if (token === '(') open.push(name)
+    const start = token.startsWith(')') ? open.pop() : undefined
+    name = /^[\p{L}_]/u.test(token) ? out.length : undefined
+    out += token
+    if (token === ')#' && start !== undefined) {
+      out = `${out.slice(0, start)}ANCHORARRAY(${out.slice(start, -1)})`
+    }
+  }
+  return out
+}
+
 /// Excel stores `A1#` as `ANCHORARRAY(A1)`.
 function withAnchorArrays(typed: string): string {
-  return typed.replace(SPILL_REFERENCES, (found: string, anchor?: string) =>
-    anchor === undefined ? found : `ANCHORARRAY(${anchor})`,
+  return withCalledAnchors(
+    typed.replace(SPILL_REFERENCES, (found: string, anchor?: string) =>
+      anchor === undefined ? found : `ANCHORARRAY(${anchor})`,
+    ),
   )
 }
 

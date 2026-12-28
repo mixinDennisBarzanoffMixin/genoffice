@@ -2,12 +2,20 @@
  * `A1#` is the range the formula in A1 spills into. Univer parses it and then
  * answers #VALUE! for every one. Excel stores it as ANCHORARRAY(A1).
  */
-import { ICommandService, IUniverInstanceService, type Univer, type Workbook } from '@univerjs/core'
+import {
+  ICommandService,
+  IUniverInstanceService,
+  type IRange,
+  type Univer,
+  type Workbook,
+} from '@univerjs/core'
 import {
   AstTreeBuilder,
   BaseFunction,
   ErrorType,
   ErrorValueObject,
+  FormulaDataModel,
+  IActiveDirtyManagerService,
   LexerNode,
   SuffixNodeFactory,
   type BaseValueObject,
@@ -68,6 +76,12 @@ function split(root: LexerNode) {
   children.splice(0, 1, ...(found[1] === '-' ? ['0', suffix, '-'] : [suffix]))
 }
 
+/** A wrapped or formatted cell holds its text as a document only; its breaks are `\r`. */
+function shown(cell: { v?: unknown; p?: { body?: { dataStream?: string } } | null }) {
+  const text = cell.v === undefined || cell.v === null ? cell.p?.body?.dataStream : undefined
+  return String(text === undefined ? cell.v : text.replace(/\r\n$/, '')).replace(/\r\n?/g, '\n')
+}
+
 function spilled(value: FunctionVariantType): FunctionVariantType {
   if (value.isError()) return value
   if (!value.isReferenceObject()) return ErrorValueObject.create(ErrorType.VALUE)
@@ -95,12 +109,18 @@ function spilled(value: FunctionVariantType): FunctionVariantType {
   }
   if (area) return spill(area)
   const cell = anchor.getUnitData()[unit]?.[sheet]?.cellData.getValue(row, column) as
-    | { f?: string; si?: string; v?: unknown; custom?: { [SPILL_KEY]?: [number, number, unknown] } }
+    | {
+        f?: string
+        si?: string
+        v?: unknown
+        p?: { body?: { dataStream?: string } }
+        custom?: { [SPILL_KEY]?: [number, number, unknown] }
+      }
     | undefined
   // a one-cell result has no area
   if (cell?.f || cell?.si) return value
   const kept = cell?.custom?.[SPILL_KEY]
-  if (kept && String(cell.v) === String(kept[2]))
+  if (kept && shown(cell) === shown({ v: kept[2] }))
     return spill({
       startRow: row,
       startColumn: column,
@@ -162,6 +182,80 @@ function forget(univer: Univer, id: string, change: Change) {
   })
 }
 
+const MOVES = [MoveRangeMutation.id, MoveRowsMutation.id, MoveColsMutation.id]
+
+interface Move {
+  unitId: string
+  subUnitId?: string
+  sourceRange?: { startRow: number; endRow: number; startColumn: number; endColumn: number }
+  from?: { subUnitId: string; value: Record<number, Record<number, unknown>> }
+}
+
+/** The spills that reach into the cells a move took away. */
+function vacated(model: FormulaDataModel, { unitId, subUnitId, sourceRange, from }: Move) {
+  const sheetId = from ? from.subUnitId : subUnitId!
+  const rows = Object.keys(from ? from.value : {}).map(Number)
+  const columns = Object.values(from ? from.value : {}).flatMap((row) => Object.keys(row).map(Number))
+  const left = sourceRange
+    ? sourceRange
+    : {
+        startRow: Math.min(...rows),
+        endRow: Math.max(...rows),
+        startColumn: Math.min(...columns),
+        endColumn: Math.max(...columns),
+      }
+  const areas = (model.getArrayFormulaRange() as Areas<IRange>)[unitId]?.[sheetId]
+  return Object.values(areas || {}).flatMap((row) =>
+    Object.values(row).flatMap((area) => {
+      if (
+        area.startRow > left.endRow ||
+        area.endRow < left.startRow ||
+        area.startColumn > left.endColumn ||
+        area.endColumn < left.startColumn
+      )
+        return []
+      const { startRow, startColumn } = area
+      const range = { startRow, startColumn, endRow: startRow, endColumn: startColumn }
+      return [{ unitId, sheetId, range }]
+    }),
+  )
+}
+
+/**
+ * Univer asks a blocked spill again when a cell in its way is written or deleted,
+ * not when it is cut, dragged or moved away with its row: #SPILL! then stayed.
+ */
+function recheck(univer: Univer) {
+  const injector = univer.__getInjector()
+  const dirty = injector.get(IActiveDirtyManagerService)
+  const model = injector.get(FormulaDataModel)
+  const register = dirty.register
+  const originals = new Map<string, Parameters<typeof register>[1]>()
+  dirty.register = (id, conversion) => {
+    if (!MOVES.includes(id)) return register.call(dirty, id, conversion)
+    originals.set(id, conversion)
+    register.call(dirty, id, {
+      commandId: id,
+      getDirtyData: (command) => {
+        const data = conversion.getDirtyData(command)
+        const again = vacated(model, command.params as Move)
+        return { ...data, dirtyRanges: [...(data.dirtyRanges || []), ...again] }
+      },
+    })
+  }
+  // sheets-formula registers these when it is ready, which may be before or after this
+  for (const id of MOVES) {
+    const found = dirty.get(id)
+    if (found) dirty.register(id, found)
+  }
+  return {
+    dispose() {
+      dirty.register = register
+      for (const [id, conversion] of originals) register.call(dirty, id, conversion)
+    },
+  }
+}
+
 export class AnchorArray extends BaseFunction {
   override minParams = 1
   override maxParams = 1
@@ -195,8 +289,10 @@ export function installSpillReference(univer: Univer): { dispose(): void } {
   }
   builder.parse = whole
   factory.checkAndCreateNodeType = create
+  const moves = recheck(univer)
   return {
     dispose() {
+      moves.dispose()
       watch.dispose()
       if (builder.parse === whole) builder.parse = parse
       if (factory.checkAndCreateNodeType === create) factory.checkAndCreateNodeType = original

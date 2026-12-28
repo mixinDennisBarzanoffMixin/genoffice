@@ -40,6 +40,30 @@ const formulas: [formula: string, expected: unknown][] = [
   ['=LET(max,MAX(B1:B2),max+MAX(B1))', 20],
   ['=LET(b,1,SUM(B:B)+b)', 11],
   ['=LET(f,LAMBDA(a,a+1),g,f,g(1))', 2],
+  // a minus on a bound name
+  ['=LET(x,2,-x)', -2],
+  ['=LET(x,2,-x^2)', 4],
+  ['=LET(x,2,--x)', 2],
+  ['=LET(x,2,3*-x+1)', -5],
+  ['=LET(x,50,-x%)', -0.5],
+  ['=LET(x,2,SUM(-x,10))', 8],
+  ['=LET(f,LAMBDA(a,a+1),-f(1))', -2],
+  ['=SUM(MAP(B1:B2,LAMBDA(x,-x)))', -10],
+  // a called lambda that reads a LET name, or was handed over, or is what a call gave
+  ['=LET(k,2,LAMBDA(x,x*k)(3))', 6],
+  ['=LET(g,LAMBDA(f,f(2)),g(LAMBDA(x,x+1)))', 3],
+  ['=LAMBDA(f,f(2))(LAMBDA(x,x+1))', 3],
+  ['=LET(g,LAMBDA(f,-f(2)),h,LAMBDA(x,x+1),g(h))', -3],
+  ['=LET(f,LAMBDA(x,LAMBDA(y,x+y)),f(1)(2))', 3],
+  ['=LAMBDA(x,LAMBDA(y,x+y))(1)(2)', 3],
+  ['=LAMBDA(x,LAMBDA(y,LAMBDA(z,x&y&z)))(1)(2)(3)', '123'],
+  ['=LET(add,LAMBDA(x,LAMBDA(y,x+y)),add(B1)(5)*2)', 30],
+  // a lambda without parameters
+  ['=LAMBDA(42)()', 42],
+  ['=LET(f,LAMBDA(42),f())', 42],
+  ['=LET(f,LAMBDA(B1+1),f()*2)', 22],
+  // one that hands itself over never ends: the engine is left with the call
+  ['=LET(f,LAMBDA(g,g(g)),f(f))', '#NAME?'],
   // a parameter of the caller stays usable where an inner LET only reads it
   ['=LET(f,LAMBDA(x,x+1),g,LAMBDA(y,LET(z,y,f(z)+y)),g(2))', 5],
 ]
@@ -56,7 +80,7 @@ describe('LAMBDA with optional parameters and LET names', () => {
         s1: {
           id: 's1',
           name: 'Sheet1',
-          rowCount: 40,
+          rowCount: 80,
           columnCount: 10,
           cellData: { 0: { 1: { v: 10 } } },
         },
