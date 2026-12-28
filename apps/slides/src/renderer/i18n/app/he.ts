@@ -197,6 +197,7 @@ export const he = {
   appStatusCommentAdded: 'ההערה נוספה',
   appStatusKeepOneSlide: 'לא ניתן למחוק; חייבת להישאר לפחות שקופית אחת',
   appStatusSlideCopied: 'השקופית הועתקה — הדבק אותה במצגת אחרת',
+  appStatusClipboardDenied: 'הדפדפן לא אישר גישה ללוח. הקישו Ctrl+V או אשרו לאתר זה גישה ללוח.',
   appStatusSlideCopyFailed: 'לא ניתן להעתיק את השקופית',
   appStatusSlideCut: 'השקופית נגזרה — ניתן להדביק אותה בכל קובץ פתוח',
   appStatusSlidePasteFailed: 'לא ניתן להדביק את השקופית',

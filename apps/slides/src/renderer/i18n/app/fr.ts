@@ -214,6 +214,7 @@ export const fr = {
   appStatusCommentAdded: 'Commentaire ajouté',
   appStatusKeepOneSlide: 'Suppression impossible ; au moins une diapositive doit être conservée',
   appStatusSlideCopied: 'Diapositive copiée — collez-la dans une autre présentation',
+  appStatusClipboardDenied: "Le navigateur n'a pas autorisé le presse-papiers. Appuyez sur Ctrl+V ou autorisez ce site à y accéder.",
   appStatusSlideCopyFailed: 'Impossible de copier la diapositive',
   appStatusSlideCut: 'Diapositive coupée — collez-la dans un autre fichier ouvert',
   appStatusSlidePasteFailed: 'Impossible de coller la diapositive',

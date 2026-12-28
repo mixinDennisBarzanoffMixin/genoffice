@@ -201,6 +201,7 @@ export const ar = {
   appStatusCommentAdded: 'تمت إضافة التعليق',
   appStatusKeepOneSlide: 'يتعذر الحذف؛ يجب أن تبقى شريحة واحدة على الأقل',
   appStatusSlideCopied: 'تم نسخ الشريحة — الصقها في عرض آخر',
+  appStatusClipboardDenied: 'لم يسمح المتصفح بالوصول إلى الحافظة. اضغط Ctrl+V، أو اسمح لهذا الموقع بالوصول إلى الحافظة.',
   appStatusSlideCopyFailed: 'تعذّر نسخ الشريحة',
   appStatusSlideCut: 'تم قص الشريحة — يمكن لصقها في أي ملف مفتوح',
   appStatusSlidePasteFailed: 'تعذّر لصق الشريحة',

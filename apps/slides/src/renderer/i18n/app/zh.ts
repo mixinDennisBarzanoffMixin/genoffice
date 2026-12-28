@@ -191,6 +191,7 @@ export const zh = {
   appStatusCommentAdded: '已添加批注',
   appStatusKeepOneSlide: '至少保留一页，无法删除',
   appStatusSlideCopied: '已复制幻灯片，可在其他文件中粘贴',
+  appStatusClipboardDenied: '浏览器未允许使用剪贴板。请按 Ctrl+V，或允许此网站访问剪贴板。',
   appStatusSlideCopyFailed: '复制幻灯片失败',
   appStatusSlideCut: '已剪切幻灯片，可在其他文件中粘贴',
   appStatusSlidePasteFailed: '粘贴幻灯片失败',

@@ -212,6 +212,7 @@ export const hi = {
   appStatusCommentAdded: 'टिप्पणी जोड़ी गई',
   appStatusKeepOneSlide: 'हटाया नहीं जा सकता; कम से कम एक स्लाइड रहनी चाहिए',
   appStatusSlideCopied: 'स्लाइड कॉपी हो गई — किसी दूसरी फ़ाइल में चिपकाएँ',
+  appStatusClipboardDenied: 'ब्राउज़र ने क्लिपबोर्ड की अनुमति नहीं दी। Ctrl+V दबाएँ या इस साइट को क्लिपबोर्ड की अनुमति दें।',
   appStatusSlideCopyFailed: 'स्लाइड कॉपी नहीं हो सकी',
   appStatusSlideCut: 'स्लाइड कट हो गई — किसी भी खुली फ़ाइल में पेस्ट करें',
   appStatusSlidePasteFailed: 'स्लाइड चिपकाई नहीं जा सकी',

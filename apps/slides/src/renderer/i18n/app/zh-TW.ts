@@ -192,6 +192,7 @@ export const zhTW = {
   appStatusCommentAdded: '已新增註解',
   appStatusKeepOneSlide: '至少保留一頁，無法刪除',
   appStatusSlideCopied: '已拷貝投影片，可在其他檔案中貼上',
+  appStatusClipboardDenied: '瀏覽器未允許使用剪貼簿。請按 Ctrl+V，或允許此網站存取剪貼簿。',
   appStatusSlideCopyFailed: '拷貝投影片失敗',
   appStatusSlideCut: '已剪下投影片，可在其他檔案中貼上',
   appStatusSlidePasteFailed: '貼上投影片失敗',

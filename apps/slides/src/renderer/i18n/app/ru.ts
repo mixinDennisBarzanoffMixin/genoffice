@@ -207,6 +207,7 @@ export const ru = {
   appStatusCommentAdded: 'Примечание добавлено',
   appStatusKeepOneSlide: 'Удаление невозможно; должен остаться хотя бы один слайд',
   appStatusSlideCopied: 'Слайд скопирован — вставьте его в другую презентацию',
+  appStatusClipboardDenied: 'Браузер не разрешил доступ к буферу обмена. Нажмите Ctrl+V или разрешите этому сайту доступ к буферу.',
   appStatusSlideCopyFailed: 'Не удалось скопировать слайд',
   appStatusSlideCut: 'Слайд вырезан — вставьте его в любой открытый файл',
   appStatusSlidePasteFailed: 'Не удалось вставить слайд',

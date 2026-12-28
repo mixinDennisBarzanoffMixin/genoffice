@@ -2421,6 +2421,7 @@ export interface SlidesApi {
     | { kind: 'image'; base64: string; ext: string }
     | { kind: 'text'; text: string }
     | { kind: 'none' }
+    | { kind: 'denied' }
   >
   /** Group ≥2 editable elements; returns the updated page + new group id */
   groupElements: (op: GroupElementsOp) => Promise<{ slide: RenderSlide; groupId: string } | null>
@@ -2841,6 +2842,8 @@ export interface SlidesApi {
   isDirty: () => Promise<boolean>
   getRecentFiles: () => Promise<string[]>
   /** viaKey: true for the item's chord, false for a click on it, absent when the source is unknown */
+  /** The host's clipboard was refused */
+  onClipboardDenied: (handler: () => void) => () => void
   onMenuCommand: (
     handler: (command: MenuCommand, payload?: string, viaKey?: boolean) => void,
   ) => () => void

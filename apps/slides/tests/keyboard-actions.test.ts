@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { handleGlobalKeydown } from '../src/renderer/keyboard-actions'
+import { handleGlobalKeydown, handleGlobalPaste } from '../src/renderer/keyboard-actions'
 import * as clipboardActions from '../src/renderer/clipboard-actions'
 import * as slideActions from '../src/renderer/slide-actions'
 import * as showActions from '../src/renderer/show-actions'
@@ -1255,15 +1255,18 @@ describe('Paste Special and the Animation Painter', () => {
     window.getSelection()?.removeAllRanges()
   })
 
-  it('⌘V pastes; ⌃⌘V is left for the menu to open Paste Special', () => {
-    const paste = keydown('v')
-    handleGlobalKeydown(makeCtx(), paste)
-    expect(paste.defaultPrevented).toBe(true)
-    expect(clipboardActions.pasteClipboard).toHaveBeenCalledTimes(1)
-
+  it("⌘V is left to the browser, whose paste event pastes; ⌃⌘V is the menu's Paste Special", () => {
+    const key = keydown('v')
+    handleGlobalKeydown(makeCtx(), key)
+    expect(key.defaultPrevented).toBe(false)
     const special = keydown('v', { ctrlKey: true })
     handleGlobalKeydown(makeCtx(), special)
     expect(special.defaultPrevented).toBe(false)
+    expect(clipboardActions.pasteClipboard).not.toHaveBeenCalled()
+
+    const paste = new Event('paste', { cancelable: true }) as ClipboardEvent
+    handleGlobalPaste(makeCtx(), paste)
+    expect(paste.defaultPrevented).toBe(true)
     expect(clipboardActions.pasteClipboard).toHaveBeenCalledTimes(1)
   })
 

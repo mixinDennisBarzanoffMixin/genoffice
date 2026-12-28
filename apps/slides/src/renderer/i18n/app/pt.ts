@@ -213,6 +213,7 @@ export const pt = {
   appStatusCommentAdded: 'Comentário adicionado',
   appStatusKeepOneSlide: 'Não é possível excluir; pelo menos um slide deve permanecer',
   appStatusSlideCopied: 'Slide copiado — cole em outra apresentação',
+  appStatusClipboardDenied: 'O navegador não permitiu a área de transferência. Pressione Ctrl+V ou permita que este site a acesse.',
   appStatusSlideCopyFailed: 'Não foi possível copiar o slide',
   appStatusSlideCut: 'Slide recortado — cole em qualquer arquivo aberto',
   appStatusSlidePasteFailed: 'Não foi possível colar o slide',

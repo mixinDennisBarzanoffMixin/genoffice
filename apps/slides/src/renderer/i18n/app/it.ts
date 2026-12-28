@@ -216,6 +216,7 @@ export const it = {
   appStatusCommentAdded: 'Commento aggiunto',
   appStatusKeepOneSlide: 'Impossibile eliminare; deve rimanere almeno una diapositiva',
   appStatusSlideCopied: 'Diapositiva copiata: incollala in un’altra presentazione',
+  appStatusClipboardDenied: "Il browser non ha consentito l'accesso agli appunti. Premi Ctrl+V o consenti a questo sito di usare gli appunti.",
   appStatusSlideCopyFailed: 'Impossibile copiare la diapositiva',
   appStatusSlideCut: 'Diapositiva tagliata: incollala in qualsiasi file aperto',
   appStatusSlidePasteFailed: 'Impossibile incollare la diapositiva',

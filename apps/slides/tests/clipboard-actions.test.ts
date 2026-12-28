@@ -131,6 +131,7 @@ describe('delete selected slide elements', () => {
     expect(api.copyElements).toHaveBeenCalledWith({
       slideIndex: 3,
       sourceIds: ['a', 'b'],
+      clipboardToken: expect.any(String),
       cut: true,
     })
     expect(api.deleteElements).toHaveBeenCalledTimes(1)

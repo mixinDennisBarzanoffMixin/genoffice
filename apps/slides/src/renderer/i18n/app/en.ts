@@ -203,6 +203,7 @@ export const en = {
   appStatusCommentAdded: 'Comment added',
   appStatusKeepOneSlide: 'Cannot delete; at least one slide must remain',
   appStatusSlideCopied: 'Slide copied — paste it into any open deck',
+  appStatusClipboardDenied: 'The browser did not allow the clipboard. Press Ctrl+V, or allow clipboard access for this site.',
   appStatusSlideCopyFailed: 'Could not copy the slide',
   appStatusSlideCut: 'Slide cut — paste it into any open deck',
   appStatusSlidePasteFailed: 'Could not paste the slide',

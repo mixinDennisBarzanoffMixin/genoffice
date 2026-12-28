@@ -59,6 +59,7 @@ export async function cutSelected(ctx: ActionCtx): Promise<void> {
   const n = await window.slidesApi.copyElements({
     slideIndex: ctx.current,
     sourceIds: ctx.selectedIds,
+    clipboardToken: crypto.randomUUID(),
     cut: true,
   })
   if (n > 0) {
@@ -210,6 +211,7 @@ const pasteSlideHere = (ctx: ActionCtx, mode?: PasteSlideMode): Promise<void> =>
 
 export async function pasteClipboard(ctx: ActionCtx): Promise<void> {
   const external = await window.slidesApi.clipboardExternal()
+  if (external.kind === 'denied') return
   if (external.kind === 'slide') return pasteSlideHere(ctx)
   if (external.kind === 'image') return insertExternalImage(ctx, external.base64, external.ext)
   if (external.kind === 'text') return pasteTextBox(ctx, external.text)

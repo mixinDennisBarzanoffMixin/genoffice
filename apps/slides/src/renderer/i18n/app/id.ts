@@ -207,6 +207,7 @@ export const id = {
   appStatusCommentAdded: 'Komentar ditambahkan',
   appStatusKeepOneSlide: 'Tidak dapat menghapus; minimal harus tersisa satu slide',
   appStatusSlideCopied: 'Slide disalin — tempel ke presentasi lain',
+  appStatusClipboardDenied: 'Browser tidak mengizinkan papan klip. Tekan Ctrl+V, atau izinkan akses papan klip untuk situs ini.',
   appStatusSlideCopyFailed: 'Gagal menyalin slide',
   appStatusSlideCut: 'Slide dipotong — tempel di file lain yang terbuka',
   appStatusSlidePasteFailed: 'Gagal menempel slide',

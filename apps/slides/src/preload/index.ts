@@ -580,6 +580,11 @@ const api: SlidesApi = {
   setAutoSavePref: (on: boolean) => ipcRenderer.send('slides:autosave-pref', on === true),
   isDirty: () => ipcRenderer.invoke('slides:is-dirty'),
   getRecentFiles: () => ipcRenderer.invoke('slides:recent'),
+  onClipboardDenied: (handler: () => void) => {
+    const listener = () => handler()
+    ipcRenderer.on('slides:clipboard-denied', listener)
+    return () => ipcRenderer.removeListener('slides:clipboard-denied', listener)
+  },
   onMenuCommand: (handler: (command: MenuCommand, payload?: string, viaKey?: boolean) => void) => {
     const listener = (_e: IpcRendererEvent, cmd: MenuCommand, payload?: string, viaKey?: boolean) =>
       handler(

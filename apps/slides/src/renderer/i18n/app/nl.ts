@@ -219,6 +219,7 @@ export const nl = {
   appStatusCommentAdded: 'Opmerking toegevoegd',
   appStatusKeepOneSlide: 'Kan niet verwijderen; er moet minstens één dia overblijven',
   appStatusSlideCopied: 'Dia gekopieerd — plak deze in een andere presentatie',
+  appStatusClipboardDenied: 'De browser stond het klembord niet toe. Druk op Ctrl+V of geef deze site toegang tot het klembord.',
   appStatusSlideCopyFailed: 'Kon de dia niet kopiëren',
   appStatusSlideCut: 'Dia geknipt — plak deze in elk geopend bestand',
   appStatusSlidePasteFailed: 'Kon de dia niet plakken',
