@@ -2841,9 +2841,9 @@ export interface SlidesApi {
   setAutoSavePref: (on: boolean) => void
   isDirty: () => Promise<boolean>
   getRecentFiles: () => Promise<string[]>
-  /** viaKey: true for the item's chord, false for a click on it, absent when the source is unknown */
   /** The host's clipboard was refused */
   onClipboardDenied: (handler: () => void) => () => void
+  /** viaKey: true for the item's chord, false for a click on it, absent when the source is unknown */
   onMenuCommand: (
     handler: (command: MenuCommand, payload?: string, viaKey?: boolean) => void,
   ) => () => void
