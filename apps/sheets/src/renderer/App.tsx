@@ -992,7 +992,7 @@ export function App({
   const [selectionFormat, setSelectionFormat] = useState<SelectionFormat | null>(null)
   const [formatPainterActive, setFormatPainterActive] = useState(false)
   /// A1 label of the active cell, echoed live by the Name Box. Updated from
-  /// the same SelectionChanged refresh that keeps selectionFormat current.
+  /// the same selection refresh that keeps selectionFormat current.
   const [activeCellA1, setActiveCellA1] = useState('')
   /// The multi-cell selection the AI composer shows as its scope chip, or null.
   /// A resting single-cell selection carries no intent, so it gets no chip —
@@ -4250,9 +4250,11 @@ export function App({
     window.addEventListener('pointercancel', finishSelectionPointer, true)
     window.addEventListener('blur', cancelSelectionPointer)
     const selectionDisposable = onSelectionChanged(runtime, () => {
+      refreshSelectionFormatRef.current()
+      // A load putting the selection back after its merges is not the user's.
+      if (journalSuppression.active) return
       if (selectionDragRef.current) selectionDragRef.current.selectionChanged = true
       else if (!selectionAskSettling) setAiSelectionAskAnchor(null)
-      refreshSelectionFormatRef.current()
       // A grid click ends any floating-visual selection.
       clearVisualSelection()
     })
