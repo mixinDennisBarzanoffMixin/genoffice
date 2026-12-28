@@ -41,6 +41,7 @@ import {
 import { installEditorScrollFollow } from './editor-scroll-follow'
 import { installCellModeWatch, type CellMode } from './cell-mode'
 import { installHeaderEcho } from './header-echo'
+import { onSelectionChanged } from './selection-changed'
 import { installGridGrowth } from './grid-growth'
 // Excel's scrollbar rail; patched at import, before the first sheet renders
 import './scrollbar-track'
@@ -4248,16 +4249,13 @@ export function App({
     window.addEventListener('pointerup', finishSelectionPointer, true)
     window.addEventListener('pointercancel', finishSelectionPointer, true)
     window.addEventListener('blur', cancelSelectionPointer)
-    const selectionDisposable = runtime.univerAPI.addEvent(
-      runtime.univerAPI.Event.SelectionChanged,
-      () => {
-        if (selectionDragRef.current) selectionDragRef.current.selectionChanged = true
-        else if (!selectionAskSettling) setAiSelectionAskAnchor(null)
-        refreshSelectionFormatRef.current()
-        // A grid click ends any floating-visual selection.
-        clearVisualSelection()
-      },
-    )
+    const selectionDisposable = onSelectionChanged(runtime, () => {
+      if (selectionDragRef.current) selectionDragRef.current.selectionChanged = true
+      else if (!selectionAskSettling) setAiSelectionAskAnchor(null)
+      refreshSelectionFormatRef.current()
+      // A grid click ends any floating-visual selection.
+      clearVisualSelection()
+    })
     // Style edits (ribbon, dialog, undo/redo, AI apply) all land as these
     // mutations; re-reading the selection keeps the ribbon echo current.
     const formatEchoDisposable = runtime.univerAPI.addEvent(

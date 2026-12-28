@@ -13,6 +13,7 @@ import {
   type SpreadsheetSkeleton,
   type UniverRenderingContext,
 } from '@univerjs/engine-render'
+import { onSelectionChanged } from './selection-changed'
 import type { UniverRuntime } from './univer-state'
 
 /** Canvas chrome colors, kept out of document data and keyed by UI theme. */
@@ -304,7 +305,7 @@ export function installCrossHighlight(
   }
 
   const disposables = [
-    runtime.univerAPI.addEvent(runtime.univerAPI.Event.SelectionChanged, sync),
+    onSelectionChanged(runtime, sync),
     runtime.univerAPI.addEvent(runtime.univerAPI.Event.ActiveSheetChanged, sync),
   ]
 

@@ -1,5 +1,6 @@
 import { ColumnHeaderLayout, IRenderManagerService, RowHeaderLayout } from '@univerjs/engine-render'
 import { SHEET_VIEW_KEY } from '@univerjs/sheets-ui'
+import { onSelectionChanged } from './selection-changed'
 import type { UniverRuntime } from './univer-state'
 
 /// Excel's row and column headers: small grey labels, and the rows / columns
@@ -167,7 +168,7 @@ export function installHeaderEcho(
     markHeadersDirty(runtime, state.workbookId)
   }
   const disposables = [
-    runtime.univerAPI.addEvent(runtime.univerAPI.Event.SelectionChanged, sync),
+    onSelectionChanged(runtime, sync),
     runtime.univerAPI.addEvent(runtime.univerAPI.Event.ActiveSheetChanged, sync),
   ]
   sync()
