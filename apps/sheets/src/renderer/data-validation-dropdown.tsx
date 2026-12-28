@@ -1,6 +1,5 @@
 import type { PointerEvent as ReactPointerEvent } from 'react'
 
-import { onSelectionChanged } from './selection-changed'
 import { useI18n } from './i18n/locale'
 import type { UniverRuntime, UniverWorksheet } from './univer-state'
 
@@ -264,7 +263,7 @@ export function installActiveCellDataValidationChrome(runtime: UniverRuntime): {
   }
 
   const disposables = [
-    onSelectionChanged(runtime, () => sync()),
+    runtime.univerAPI.addEvent(runtime.univerAPI.Event.SelectionChanged, () => sync()),
     runtime.univerAPI.addEvent(runtime.univerAPI.Event.ActiveSheetChanged, () => sync()),
     runtime.univerAPI.addEvent(runtime.univerAPI.Event.CommandExecuted, ({ id }) => {
       if (id.includes('data-validation')) sync(true)

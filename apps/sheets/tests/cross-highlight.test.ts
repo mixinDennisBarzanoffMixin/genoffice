@@ -101,7 +101,7 @@ describe('installCrossHighlight', () => {
     let row = 1
     let column = 2
     let theme: 'light' | 'dark' = 'light'
-    const handlers = new Map<string, (event?: { id: string }) => void>()
+    const handlers = new Map<string, () => void>()
     const disposeSelection = vi.fn()
     const disposeSheet = vi.fn()
     const makeComponentDirty = vi.fn()
@@ -116,14 +116,14 @@ describe('installCrossHighlight', () => {
     const runtime = {
       univerAPI: {
         Event: {
-          CommandExecuted: 'command-executed',
+          SelectionChanged: 'selection-changed',
           ActiveSheetChanged: 'active-sheet-changed',
         },
         getActiveWorkbook: () => workbook,
-        addEvent: vi.fn((event: string, handler: (event?: { id: string }) => void) => {
+        addEvent: vi.fn((event: string, handler: () => void) => {
           handlers.set(event, handler)
           return {
-            dispose: event === 'command-executed' ? disposeSelection : disposeSheet,
+            dispose: event === 'selection-changed' ? disposeSelection : disposeSheet,
           }
         }),
         registerComponent,
@@ -145,7 +145,7 @@ describe('installCrossHighlight', () => {
     for (let index = 0; index < 50; index += 1) {
       row += 1
       column += 1
-      handlers.get('command-executed')?.({ id: 'sheet.operation.set-selections' })
+      handlers.get('selection-changed')?.()
     }
     theme = 'dark'
     handle.refresh()

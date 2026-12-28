@@ -173,11 +173,7 @@ function createDropdownHarness() {
       }),
       addEvent: vi.fn((event: string, handler: (event?: { id: string }) => void) => {
         const dispose = vi.fn()
-        const before = handlers.get(event)
-        handlers.set(event, (params) => {
-          before?.(params)
-          handler(params)
-        })
+        handlers.set(event, handler)
         eventDisposes.set(event, dispose)
         return { dispose }
       }),
@@ -269,7 +265,7 @@ describe('active-cell data-validation chrome', () => {
       marginY: 0,
       verticalOffsetAlign: 'bottom',
     })
-    harness.handlers.get('command-executed')?.({ id: 'sheet.operation.set-selections' })
+    harness.handlers.get('selection-changed')?.()
     expect(harness.addFloatDomToRange).toHaveBeenCalledTimes(1)
 
     disposable.dispose()
@@ -327,12 +323,12 @@ describe('active-cell data-validation chrome', () => {
     const disposable = installActiveCellDataValidationChrome(harness.runtime as never)
 
     harness.active.row = 18
-    harness.handlers.get('command-executed')?.({ id: 'sheet.operation.set-selections' })
+    harness.handlers.get('selection-changed')?.()
     expect(harness.floatingDisposes[0]).toHaveBeenCalledTimes(1)
     expect(harness.addFloatDomToRange).toHaveBeenCalledTimes(2)
 
     harness.validation.present = false
-    harness.handlers.get('command-executed')?.({ id: 'sheet.operation.set-selections' })
+    harness.handlers.get('selection-changed')?.()
     expect(harness.floatingDisposes[1]).toHaveBeenCalledTimes(1)
     expect(harness.addFloatDomToRange).toHaveBeenCalledTimes(2)
 
@@ -393,6 +389,7 @@ describe('active-cell data-validation chrome', () => {
     expect(harness.componentDisposes).toHaveLength(2)
     expect(harness.componentDisposes[0]).toHaveBeenCalledTimes(1)
     expect(harness.componentDisposes[1]).toHaveBeenCalledTimes(1)
+    expect(harness.eventDisposes.get('selection-changed')).toHaveBeenCalledTimes(1)
     expect(harness.eventDisposes.get('active-sheet-changed')).toHaveBeenCalledTimes(1)
     expect(harness.eventDisposes.get('command-executed')).toHaveBeenCalledTimes(1)
   })
