@@ -9568,7 +9568,12 @@ export function App({
     return () => setKeyLayerRunner(null)
   }, [runCommand])
   useEffect(() => {
-    setDocumentKeysEditedListener(() => setDocKeysDirty(true))
+    setDocumentKeysEditedListener(() => {
+      setDocKeysDirty(true)
+      // the keys are no state: after a save that kept its base the flag is already set
+      dirtyRef.current = true
+      forceRender()
+    })
     return () => setDocumentKeysEditedListener(null)
   }, [])
 

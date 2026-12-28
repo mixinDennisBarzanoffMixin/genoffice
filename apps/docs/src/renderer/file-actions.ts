@@ -15,7 +15,7 @@ import {
 import type { Editor } from '@tiptap/core'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { history } from '@tiptap/pm/history'
-import type { ResolvedPos } from '@tiptap/pm/model'
+import type { Node as EditorDoc, ResolvedPos } from '@tiptap/pm/model'
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
 import { suggestFileName } from '@genoffice/ui'
 import { modelTextOf, type RedactableNode } from './ai/redact-view'
@@ -1732,6 +1732,13 @@ export async function applyAiDocContent(
   await save(ctx, false, true, `${content.title}.docx`)
 }
 
+/** A break inserted or removed since the base: header edits and page setup need the file's own sections. */
+function changesSections(body: EditorDoc, base: ParsedDocFull, saved: ParsedDocFull): boolean {
+  if (readSections(base).length !== readSections(saved).length) return true
+  // one removed and one inserted leaves the count: the inserted one is still a generated paragraph
+  return body.children.some((node) => String(node.attrs.genXml).includes('<w:sectPr'))
+}
+
 async function saveOnce(
   ctx: FileActionContext,
   saveAs: boolean,
@@ -1855,11 +1862,9 @@ async function saveOnce(
       passwordIntentPending = result.passwordIntentPending === true
       if (result.dataUrl) fullBytes = await fetchDocBytes(result.dataUrl)
     }
-    // A save of the open file keeps the document it was opened from as the base of the next one. The
-    // editor's anchors point into that base, so they hold in the undo history too and nothing is reloaded.
-    const keeps = ctx.keepsBase && !saveAs && !explicitTarget && !transform && !!doc.filePath
     // parse before the identity check: a document opened during this await must not be rewritten
-    const reparsed = keeps ? null : await parseDocxOffThread(fullBytes ?? bytes)
+    const reparsed = await parseDocxOffThread(fullBytes ?? bytes)
+    if (ctx.keepsBase) ctx.writtenRef.current = writtenEdits(fresh!.from)
     if (
       editor.state.doc !== docSnapshot ||
       passwordIntentPending ||
@@ -1888,8 +1893,17 @@ async function saveOnce(
       // the converging complete save below toasts once.
       return true
     }
-    if (!reparsed) {
-      ctx.writtenRef.current = writtenEdits(fresh!.from)
+    // A save of the open file keeps the document it was opened from as the base of the next one. The
+    // editor's anchors point into that base, so they hold in the undo history too and nothing is reloaded.
+    // Only a save that changes the sections reloads: they are modelled from the file alone.
+    if (
+      ctx.keepsBase &&
+      !saveAs &&
+      !explicitTarget &&
+      !transform &&
+      doc.filePath &&
+      !changesSections(docSnapshot, doc.parsed, reparsed)
+    ) {
       ctx.dirtyRef.current = false
       ctx.setStatus(
         auto ? t('appAutoSavedAt', { time: new Date().toLocaleTimeString() }) : t('appSaved'),

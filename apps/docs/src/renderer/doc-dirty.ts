@@ -126,17 +126,14 @@ export interface DocDirtyState {
 
 export function isDocDirty(s: DocDirtyState): boolean {
   if (s.dirtyRef.current) return true
-  return hasSideEdits(s) && !isWritten(s)
-}
-
-/** A save that keeps its base leaves the edits beside the body standing: unchanged since, they are on disk. */
-function isWritten(s: DocDirtyState): boolean {
   const written = s.writtenRef?.current
-  if (!written || written.base !== s.doc?.parsed) return false
+  if (!written || written.base !== s.doc?.parsed) return hasSideEdits(s)
+  // A save that kept its base leaves the edits beside the body standing, so what counts is whether
+  // they moved since, also back to none.
   const values = editState(s)
   return (
-    values.length === written.values.length &&
-    values.every((v, i) => Object.is(v, written.values[i]))
+    values.length !== written.values.length ||
+    values.some((v, i) => !Object.is(v, written.values[i]))
   )
 }
 
