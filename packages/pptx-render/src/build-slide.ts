@@ -780,7 +780,8 @@ function buildPicture(
   const isMetafile =
     typeof dataUrl === 'string' &&
     (/^data:image\/(x-)?(emf|emz)[;,]/.test(dataUrl) ||
-      /^genoffice-slide-media:.*[?&]mime=image%2F(?:x-)?emf(?:&|$)/i.test(dataUrl))
+      // a browser host's address is a blob, which names the type after `#`
+      /^(?:genoffice-slide-media|blob):.*[?&#]mime=image%2F(?:x-)?emf(?:&|$)/i.test(dataUrl))
   const node: PictureRenderNode = {
     id: `r_${el.id}`,
     type: 'picture',

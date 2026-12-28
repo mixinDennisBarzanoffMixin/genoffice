@@ -1067,16 +1067,18 @@ describe('metafile pictures get an opaque white backdrop (PlanS academy banner)'
           mk('genoffice-slide-media://archive/png?mime=image%2Fpng'),
           mk('data:image/x-wmf;base64,AAAA'),
           mk('genoffice-slide-media://archive/wmf?mime=image%2Fx-wmf'),
+          mk('blob:https://host/id#mime=image%2Fx-emf'),
         ],
         decorations: [],
       },
       deck.size,
       { fitWidthPx: 1280 },
     )
-    const [emf, png, lazyEmf, lazyPng, wmf, lazyWmf] = rs.nodes as any[]
+    const [emf, png, lazyEmf, lazyPng, wmf, lazyWmf, blobEmf] = rs.nodes as any[]
     expect(emf.bgColor).toBe('#FFFFFF')
     expect(png.bgColor).toBeUndefined()
     expect(lazyEmf.bgColor).toBe('#FFFFFF')
+    expect(blobEmf.bgColor).toBe('#FFFFFF')
     expect(lazyPng.bgColor).toBeUndefined()
     // a WMF plays back transparent: the shape behind it shows through
     expect(wmf.bgColor).toBeUndefined()
