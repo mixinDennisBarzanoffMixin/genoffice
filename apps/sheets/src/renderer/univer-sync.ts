@@ -1231,10 +1231,7 @@ export function queryDestination(
     const to = defined.getFormulaOrRefString().replace(/^=/, '').split('!')[0]
     return to?.replace(/^'|'$/g, '').replaceAll("''", "'") === sheet.name
   })
-  return own
-    ? own
-    : queryAnchors(runtime).find((anchor) => anchor.sheetId === sheet.id && anchor.name === name)
-        ?.defined
+  return own ? own : queryAnchors(runtime).find((anchor) => anchor.sheetId === sheet.id && anchor.name === name)?.defined
 }
 
 function writeQueryName(
@@ -1247,17 +1244,14 @@ function writeQueryName(
   if (!workbook) return
   const name = `${QUERY_NAME}${sheet.id}|${defined}`
   // Not the builder: it validates the name as a user's.
-  runtime.univer
-    .__getInjector()
-    .get(ICommandService)
-    .syncExecuteCommand(SetDefinedNameMutation.id, {
-      unitId: workbook.getId(),
-      id: name,
-      name,
-      formulaOrRefString: `'${sheet.name.replaceAll("'", "''")}'!${range}`,
-      localSheetId: sheet.id,
-      hidden: true,
-    })
+  runtime.univer.__getInjector().get(ICommandService).syncExecuteCommand(SetDefinedNameMutation.id, {
+    unitId: workbook.getId(),
+    id: name,
+    name,
+    formulaOrRefString: `'${sheet.name.replaceAll("'", "''")}'!${range}`,
+    localSheetId: sheet.id,
+    hidden: true,
+  })
 }
 
 /** The editor's name for a query added this session, over its `A1:C4`. */
@@ -1284,11 +1278,7 @@ export function installQueryName(
 export function installQueryNames(
   runtime: UniverRuntime,
   state: LazyWorkbookState,
-  queries: readonly {
-    readonly destination?:
-      | { readonly sheet: string; readonly range: string; readonly defined?: string | undefined }
-      | undefined
-  }[],
+  queries: readonly { readonly destination?: { readonly sheet: string; readonly range: string; readonly defined?: string | undefined } | undefined }[],
 ): void {
   const workbook = runtime.univerAPI.getActiveWorkbook()
   if (!workbook) return
@@ -1305,17 +1295,10 @@ export function installQueryNames(
         const parsed = parseAddress(cell)
         const row = fileToScreen(ops, 'row', parsed.row)
         const column = fileToScreen(ops, 'column', parsed.column)
-        return row === null || column === null
-          ? null
-          : formatAddress(row, column).replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2')
+        return row === null || column === null ? null : formatAddress(row, column).replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2')
       })
       if (cells.includes(null)) continue
-      writeQueryName(
-        runtime,
-        { id: sheet.id, name: destination.sheet },
-        destination.defined,
-        cells.join(':'),
-      )
+      writeQueryName(runtime, { id: sheet.id, name: destination.sheet }, destination.defined, cells.join(':'))
     }
   } finally {
     journalSuppression.active = false

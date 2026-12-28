@@ -80,7 +80,10 @@ import { scrollRibbonOnWheel } from './ribbon-wheel'
 
 import type { ChartSeriesVisualState } from '@genoffice/xlsx-gateway/domain/chart-visual'
 import type { ChangePlan } from '@genoffice/xlsx-gateway/domain/workbook.types'
-import type { AttachmentMeta, WorkbookConnection as QueryConnection } from '../shared/desktop-api'
+import type {
+  AttachmentMeta,
+  WorkbookConnection as QueryConnection,
+} from '../shared/desktop-api'
 import { AiChatPanel, type AiChatMessage } from './ai/AiChatPanel'
 import { AiSelectionAsk } from './ai/AiSelectionAsk'
 import type { SelectionAskAnchor } from './ai/selection-ask'
@@ -909,212 +912,187 @@ export function ExcelShell({
       inert={openingWorkbook}
       aria-busy={openingWorkbook}
     >
-      {readonly && (
-        <div className="readonly-toolbar" role="toolbar" aria-label={t('appTabView')}>
-          <strong>{t('appTabView')}</strong>
-          <button type="button" onClick={() => onCommand('find')}>
-            {t('appFind')}
-          </button>
-          <button type="button" onClick={() => setShowGoTo(true)}>
-            {t('appGoTo')}
-          </button>
-          <label>
-            {t('appZoomLabel')}
-            <select
-              aria-label={t('appZoomLabel')}
-              value={zoomPercent}
-              onChange={(event) => onCommand(`zoom:${event.target.value}`)}
-            >
-              {[...new Set([50, 75, 100, 125, 150, 200, 400, zoomPercent])]
-                .sort((a, b) => a - b)
-                .map((percent) => (
-                  <option key={percent} value={percent}>
-                    {percent}%
-                  </option>
-                ))}
-            </select>
-          </label>
-          <button type="button" onClick={() => onCommand('zoom-to-selection')}>
-            {t('appZoomToSelection')}
-          </button>
-        </div>
-      )}
-      {!readonly && (
-        <header className={`excel-header ${collapse.rootClass}`} ref={collapse.rootRef}>
-          <nav
-            className={`ribbon-tabs ${IN_TAB ? '' : IS_MAC ? 'ribbon-tabs-mac' : 'ribbon-tabs-win'}`}
-            aria-label={t('appScopeWorkbook')}
-            onDoubleClick={collapse.onTabsDoubleClick}
+      {readonly && <div className="readonly-toolbar" role="toolbar" aria-label={t('appTabView')}>
+        <strong>{t('appTabView')}</strong>
+        <button type="button" onClick={() => onCommand('find')}>{t('appFind')}</button>
+        <button type="button" onClick={() => setShowGoTo(true)}>{t('appGoTo')}</button>
+        <label>
+          {t('appZoomLabel')}
+          <select aria-label={t('appZoomLabel')} value={zoomPercent} onChange={(event) => onCommand(`zoom:${event.target.value}`)}>
+            {[...new Set([50, 75, 100, 125, 150, 200, 400, zoomPercent])].sort((a, b) => a - b).map((percent) =>
+              <option key={percent} value={percent}>{percent}%</option>)}
+          </select>
+        </label>
+        <button type="button" onClick={() => onCommand('zoom-to-selection')}>{t('appZoomToSelection')}</button>
+      </div>}
+      {!readonly && <header className={`excel-header ${collapse.rootClass}`} ref={collapse.rootRef}>
+        <nav
+          className={`ribbon-tabs ${IN_TAB ? '' : IS_MAC ? 'ribbon-tabs-mac' : 'ribbon-tabs-win'}`}
+          aria-label={t('appScopeWorkbook')}
+          onDoubleClick={collapse.onTabsDoubleClick}
+        >
+          <button
+            type="button"
+            className="qa-btn"
+            data-tip={t('appSaveTitle')}
+            aria-label={t('appSaveTitle')}
+            disabled={!canSave}
+            onClick={onSave}
           >
+            <SaveIcon />
+          </button>
+          <button
+            type="button"
+            className="qa-btn"
+            data-tip={saveAsTitle}
+            aria-label={saveAsTitle}
+            disabled={!canSaveAs}
+            onClick={onSaveAs}
+          >
+            <SaveAsIcon />
+          </button>
+          <button
+            type="button"
+            className="qa-btn qa-name-with-ai"
+            data-tip={t('aiNameFile')}
+            aria-label={t('aiNameFile')}
+            disabled={!canSaveAs}
+            onClick={onNameWithAi}
+          >
+            <CopilotMark />
+          </button>
+          <button
+            type="button"
+            className="qa-btn"
+            data-tip={t('appUndo')}
+            aria-label={t('appUndo')}
+            disabled={!canUndo}
+            onClick={() => onUndo()}
+          >
+            <UndoIcon />
+          </button>
+          <button
+            type="button"
+            className="qa-btn"
+            data-tip={t('appRedo')}
+            aria-label={t('appRedo')}
+            disabled={!canRedo}
+            onClick={onRedo}
+          >
+            <RedoIcon />
+          </button>
+          <label
+            className={`autosave-toggle ${autoSave ? 'on' : ''}`}
+            data-tip={t('appAutoSaveTip')}
+          >
+            <span className="autosave-knob" />
+            <span className="autosave-text">{t('appAutoSave')}</span>
+            <input
+              type="checkbox"
+              checked={autoSave}
+              onChange={(e) => onAutoSaveChange(e.target.checked)}
+            />
+          </label>
+          <span className="qa-sep" aria-hidden="true" />
+          {visibleTabs.map((tab) => (
             <button
-              type="button"
-              className="qa-btn"
-              data-tip={t('appSaveTitle')}
-              aria-label={t('appSaveTitle')}
-              disabled={!canSave}
-              onClick={onSave}
+              className={`${collapse.tabClass(tab === activeTab)} ${CONTEXTUAL_TABS.includes(tab) ? 'contextual' : ''}`}
+              data-tip={collapse.tabTip(tab === activeTab)}
+              key={tab}
+              onClick={() => {
+                collapse.onTabPress(tab === activeTab)
+                setActiveTab(tab)
+              }}
             >
-              <SaveIcon />
+              {t(TAB_LABEL[tab])}
             </button>
-            <button
-              type="button"
-              className="qa-btn"
-              data-tip={saveAsTitle}
-              aria-label={saveAsTitle}
-              disabled={!canSaveAs}
-              onClick={onSaveAs}
-            >
-              <SaveAsIcon />
-            </button>
-            <button
-              type="button"
-              className="qa-btn qa-name-with-ai"
-              data-tip={t('aiNameFile')}
-              aria-label={t('aiNameFile')}
-              disabled={!canSaveAs}
-              onClick={onNameWithAi}
-            >
-              <CopilotMark />
-            </button>
-            <button
-              type="button"
-              className="qa-btn"
-              data-tip={t('appUndo')}
-              aria-label={t('appUndo')}
-              disabled={!canUndo}
-              onClick={() => onUndo()}
-            >
-              <UndoIcon />
-            </button>
-            <button
-              type="button"
-              className="qa-btn"
-              data-tip={t('appRedo')}
-              aria-label={t('appRedo')}
-              disabled={!canRedo}
-              onClick={onRedo}
-            >
-              <RedoIcon />
-            </button>
-            <label
-              className={`autosave-toggle ${autoSave ? 'on' : ''}`}
-              data-tip={t('appAutoSaveTip')}
-            >
-              <span className="autosave-knob" />
-              <span className="autosave-text">{t('appAutoSave')}</span>
-              <input
-                type="checkbox"
-                checked={autoSave}
-                onChange={(e) => onAutoSaveChange(e.target.checked)}
-              />
-            </label>
-            <span className="qa-sep" aria-hidden="true" />
-            {visibleTabs.map((tab) => (
-              <button
-                className={`${collapse.tabClass(tab === activeTab)} ${CONTEXTUAL_TABS.includes(tab) ? 'contextual' : ''}`}
-                data-tip={collapse.tabTip(tab === activeTab)}
-                key={tab}
-                onClick={() => {
-                  collapse.onTabPress(tab === activeTab)
-                  setActiveTab(tab)
-                }}
-              >
-                {t(TAB_LABEL[tab])}
-              </button>
-            ))}
-            <span className="ribbon-tabs-spacer" />
-          </nav>
+          ))}
+          <span className="ribbon-tabs-spacer" />
+        </nav>
 
-          <Ribbon
-            activeTab={activeTab}
-            selectionFormat={selectionFormat}
-            formatPainterActive={formatPainterActive}
-            sheetHasContent={sheetHasContent}
-            sheetProtected={onGetSheetProtection()?.protected ?? null}
-            workbookProtected={onGetWorkbookProtection()}
-            passwordProtected={passwordProtected}
-            spellcheckOn={spellcheckOn}
-            formulaBarVisible={formulaBarVisible}
-            crossHighlightVisible={crossHighlightVisible}
-            pageLayout={pageLayout}
-            selectedChart={selectedChart}
-            selectedShape={selectedShape}
-            selectedTable={selectedTable}
-            outlineSummary={outlineSummary}
-            onListNames={() => {
-              // Names scoped to another sheet resolve to #NAME? here; only
-              // workbook-scoped and active-sheet names are usable in a formula.
-              const data = onGetDefinedNames()
-              return data.names
-                .filter(
-                  (entry) =>
-                    entry.scopeSheetId === null || entry.scopeSheetId === data.activeSheetId,
-                )
-                .map((entry) => entry.name)
-            }}
-            calcManual={calcManual}
-            queryConnections={queryConnections}
-            showFormulas={showFormulas}
-            onRefreshPivot={onRefreshPivot}
-            onIsSelectionInPivot={onIsSelectionInPivot}
-            onCommand={dispatchCommand}
-            onAiRun={(nextPrompt) => {
-              if (hostAi()) return onSend(nextPrompt)
-              setIsCopilotOpen(true)
-              onSend(nextPrompt)
-            }}
-            aiOpen={isCopilotOpen}
-            onAiToggle={() => {
-              if (hostAi()) return onSend('')
-              setIsCopilotOpen((open) => !open)
-            }}
-          />
-        </header>
-      )}
+        <Ribbon
+          activeTab={activeTab}
+          selectionFormat={selectionFormat}
+          formatPainterActive={formatPainterActive}
+          sheetHasContent={sheetHasContent}
+          sheetProtected={onGetSheetProtection()?.protected ?? null}
+          workbookProtected={onGetWorkbookProtection()}
+          passwordProtected={passwordProtected}
+          spellcheckOn={spellcheckOn}
+          formulaBarVisible={formulaBarVisible}
+          crossHighlightVisible={crossHighlightVisible}
+          pageLayout={pageLayout}
+          selectedChart={selectedChart}
+          selectedShape={selectedShape}
+          selectedTable={selectedTable}
+          outlineSummary={outlineSummary}
+          onListNames={() => {
+            // Names scoped to another sheet resolve to #NAME? here; only
+            // workbook-scoped and active-sheet names are usable in a formula.
+            const data = onGetDefinedNames()
+            return data.names
+              .filter(
+                (entry) => entry.scopeSheetId === null || entry.scopeSheetId === data.activeSheetId,
+              )
+              .map((entry) => entry.name)
+          }}
+          calcManual={calcManual}
+          queryConnections={queryConnections}
+          showFormulas={showFormulas}
+          onRefreshPivot={onRefreshPivot}
+          onIsSelectionInPivot={onIsSelectionInPivot}
+          onCommand={dispatchCommand}
+          onAiRun={(nextPrompt) => {
+            if (hostAi()) return onSend(nextPrompt)
+            setIsCopilotOpen(true)
+            onSend(nextPrompt)
+          }}
+          aiOpen={isCopilotOpen}
+          onAiToggle={() => {
+            if (hostAi()) return onSend('')
+            setIsCopilotOpen((open) => !open)
+          }}
+        />
+      </header>}
 
       {/* AI panel docks on the left, full height under the ribbon (unified with docs) */}
-      <div
-        className="sheet-body"
-        style={hostAi() ? { gridTemplateColumns: 'minmax(0, 1fr)', transition: 'none' } : undefined}
-      >
-        {!readonly && !hostAi() && (
-          <AiChatPanel
-            isOpen={isCopilotOpen}
-            hideRail={!aiSidebarEnabled}
-            hasContent={sheetHasContent}
-            chat={chat}
-            {...(historicChat !== undefined ? { historicChat } : {})}
-            attachments={attachments}
-            attachedSkills={attachedSkills}
-            onToggleSkill={onToggleSkill}
-            attachNotice={attachNotice}
-            onPickAttachments={onPickAttachments}
-            onAddAttachmentPaths={onAddAttachmentPaths}
-            onAddPastedImage={onAddPastedImage}
-            onRemoveAttachment={onRemoveAttachment}
-            prompt={prompt}
-            preview={preview}
-            aiBusy={aiBusy}
-            sessionUsage={sessionUsage}
-            onPromptChange={onPromptChange}
-            onSend={onSend}
-            onSendQueued={(text, atts) => {
-              if (aiBusy) return false
-              onSend(text, atts)
-              return true
-            }}
-            onStop={onStop}
-            onNewChat={onNewChat}
-            onUndo={onUndo}
-            scopeRange={aiScopeRange}
-            scopeColumns={aiScopeColumns}
-            scopeLocked={aiScopeLocked}
-            onScopeDismiss={onAiScopeDismiss}
-            onCitation={onAiCitation}
-            onExpand={() => setIsCopilotOpen(true)}
-            onCollapse={() => setIsCopilotOpen(false)}
-          />
-        )}
+      <div className="sheet-body" style={hostAi() ? { gridTemplateColumns: 'minmax(0, 1fr)', transition: 'none' } : undefined}>
+        {!readonly && !hostAi() && <AiChatPanel
+          isOpen={isCopilotOpen}
+          hideRail={!aiSidebarEnabled}
+          hasContent={sheetHasContent}
+          chat={chat}
+          {...(historicChat !== undefined ? { historicChat } : {})}
+          attachments={attachments}
+          attachedSkills={attachedSkills}
+          onToggleSkill={onToggleSkill}
+          attachNotice={attachNotice}
+          onPickAttachments={onPickAttachments}
+          onAddAttachmentPaths={onAddAttachmentPaths}
+          onAddPastedImage={onAddPastedImage}
+          onRemoveAttachment={onRemoveAttachment}
+          prompt={prompt}
+          preview={preview}
+          aiBusy={aiBusy}
+          sessionUsage={sessionUsage}
+          onPromptChange={onPromptChange}
+          onSend={onSend}
+          onSendQueued={(text, atts) => {
+            if (aiBusy) return false
+            onSend(text, atts)
+            return true
+          }}
+          onStop={onStop}
+          onNewChat={onNewChat}
+          onUndo={onUndo}
+          scopeRange={aiScopeRange}
+          scopeColumns={aiScopeColumns}
+          scopeLocked={aiScopeLocked}
+          onScopeDismiss={onAiScopeDismiss}
+          onCitation={onAiCitation}
+          onExpand={() => setIsCopilotOpen(true)}
+          onCollapse={() => setIsCopilotOpen(false)}
+        />}
         <div className="sheet-main">
           <section className="workbook-area">
             <div id="univer-container" className="spreadsheet" />
@@ -3194,8 +3172,7 @@ function Ribbon({
                   label={t('appRefreshQuery')}
                   options={queryConnections.map((c) => ({
                     value: `query-refresh:${c.id}`,
-                    label:
-                      c.kind === 'web' ? `${c.name} — ${queryConnectionHost(c.source)}` : c.name,
+                    label: c.kind === 'web' ? `${c.name} — ${queryConnectionHost(c.source)}` : c.name,
                   }))}
                   onPick={onCommand}
                 />
