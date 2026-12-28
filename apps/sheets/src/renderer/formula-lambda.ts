@@ -5,6 +5,7 @@
  */
 import {
   BaseFunction,
+  BaseReferenceObject,
   BooleanValueObject,
   DEFAULT_TOKEN_TYPE_LAMBDA_PARAMETER,
   DEFAULT_TOKEN_TYPE_PARAMETER,
@@ -13,10 +14,19 @@ import {
   LexerNode,
   NullValueObject,
   type BaseValueObject,
+  type ErrorValueObject,
 } from '@univerjs/engine-formula'
+import type { IRange } from '@univerjs/core'
 
 interface Factory {
   create(node: LexerNode): { _lambdaPrivacyVarKeys?: string[] }
+}
+
+interface Cutter {
+  createReferenceObject(
+    reference: BaseReferenceObject,
+    range: IRange,
+  ): BaseReferenceObject | ErrorValueObject
 }
 
 interface Lambda {
@@ -61,8 +71,13 @@ function declare(node: LexerNode) {
 export function installLambdaFix(): { dispose(): void } {
   const factory = LambdaNodeFactory.prototype as unknown as Factory
   const lambda = LambdaValueObjectObject.prototype as unknown as Lambda
-  const original = { create: factory.create, execute: lambda.execute }
-  if (!original.create || !original.execute)
+  const cutter = BaseFunction.prototype as unknown as Cutter
+  const original = {
+    create: factory.create,
+    execute: lambda.execute,
+    cut: cutter.createReferenceObject,
+  }
+  if (!original.create || !original.execute || !original.cut)
     throw new Error('Univer no longer has the LAMBDA methods patched here')
 
   const create: Factory['create'] = function (this: Factory, node) {
@@ -81,12 +96,28 @@ export function installLambdaFix(): { dispose(): void } {
     return original.execute.apply(this, [...args, ...missing])
   }
 
+  // FILTER, and MAP and the others that hand cells to a lambda, cut them out of a range.
+  // Univer leaves out what spilled in this very calculation, so those cells read as blank:
+  // a sum over a spill became its first value once the workbook was opened again.
+  const cut: Cutter['createReferenceObject'] = function (this: Cutter, reference, range) {
+    const result = original.cut.call(this, reference, range)
+    if (result instanceof BaseReferenceObject) {
+      result.setRuntimeArrayFormulaCellData(reference.getRuntimeArrayFormulaCellData())
+      result.setArrayFormulaRange(reference.getArrayFormulaRange())
+      result.setRuntimeArrayFormulaRange(reference.getRuntimeArrayFormulaRange())
+      result.setRuntimeFeatureCellData(reference.getRuntimeFeatureCellData())
+    }
+    return result
+  }
+
   factory.create = create
   lambda.execute = execute
+  cutter.createReferenceObject = cut
   return {
     dispose() {
       if (factory.create === create) factory.create = original.create
       if (lambda.execute === execute) lambda.execute = original.execute
+      if (cutter.createReferenceObject === cut) cutter.createReferenceObject = original.cut
     },
   }
 }

@@ -3536,6 +3536,9 @@ function tableModelXml(
 /** rId / docPr placeholder of a picture inserted by the editor; saveDocx resolves
  *  it against SaveOptions.newPictures once the bytes land as a media part */
 export const NEW_PICTURE_TOKEN_PREFIX = 'aidocs-new-pic-'
+
+/** see HeaderFooter.ref */
+export const NEW_HF_REF_PREFIX = 'aidocs-new-hf-'
 /** after a token, in the svgBlip's r:embed: the picture's SVG part rather than its bitmap */
 export const NEW_PICTURE_SVG_SUFFIX = '-svg'
 

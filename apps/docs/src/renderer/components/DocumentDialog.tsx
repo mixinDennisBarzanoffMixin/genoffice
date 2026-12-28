@@ -181,8 +181,6 @@ interface Props {
   /** which section of the document `section` is */
   sectionIndex: number
   startType: SectionStart
-  /** the caret's section ends in a break that is not saved yet: its start cannot be rewritten from here */
-  startLocked: boolean
   /** settings.xml w:gutterAtTop as the document has it now */
   gutterAtTop: boolean
   /** the document has several sections and the dialog acts on the one with the caret */
@@ -222,7 +220,6 @@ export function DocumentDialog({
   section,
   sectionIndex,
   startType,
-  startLocked,
   gutterAtTop,
   multiSection,
   mirror,
@@ -498,7 +495,6 @@ export function DocumentDialog({
                   {t('ribbonDocSectionStart')}
                   <select
                     name="sectionStart"
-                    disabled={startLocked}
                     value={value.startType}
                     onChange={(e) =>
                       setValue((v) => ({ ...v, startType: e.target.value as SectionStart }))
