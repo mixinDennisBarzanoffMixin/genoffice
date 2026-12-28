@@ -31,8 +31,8 @@ export interface SentSnapshot extends JournalCellSnapshot {
   readonly additions: ReadonlySet<unknown>
   /** The write carries picture or chart changes, whose undo steps go stale. */
   readonly drawings: boolean
-  /** The added sparklines and pictures in cells it writes: taken back, they stay in the file. */
-  readonly placed: readonly string[]
+  /** The added sparklines, pictures in cells and fills it writes: taken back, they stay in the file. */
+  readonly placed: readonly Placed[]
   /** Added tables, pivot tables and visuals as they were written: the journal's own change in place. */
   readonly tables: ReadonlyMap<WorkbookTableAdd, WorkbookTableAdd>
   readonly pivots: ReadonlyMap<WorkbookPivotAdd, WorkbookPivotAdd>
@@ -60,8 +60,22 @@ function additions(journal: EditJournal): unknown[] {
   ]
 }
 
-export function placed(journal: EditJournal): string[] {
-  return [...journal.sparklineAdds, ...journal.cellImageAdds].map((item) => item.id)
+export interface Placed {
+  readonly id: string | number
+  readonly sheetId: string
+  /** Set for a picture in a cell. */
+  readonly row?: number
+  readonly column?: number
+}
+
+export function placed(journal: EditJournal): Placed[] {
+  return [
+    ...journal.sparklineAdds.map(({ id, sheetId }) => ({ id, sheetId })),
+    ...journal.cellImageAdds.map(({ id, sheetId, row, column }) => ({ id, sheetId, row, column })),
+    ...[...journal.bulkConstantFills.values()]
+      .flat()
+      .map((fill) => ({ id: fill.journalId, sheetId: fill.sheetId })),
+  ]
 }
 
 export function snapshotSent(journal: EditJournal): SentSnapshot {

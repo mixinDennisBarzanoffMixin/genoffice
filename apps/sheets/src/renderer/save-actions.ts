@@ -45,7 +45,7 @@ import {
 } from './save-handover'
 import { untilTyped } from './typed-before-load'
 import { takenBack } from './saved-address'
-import { placed, rebaseJournal, snapshotSent, underSavedIds } from './saved-journal'
+import { rebaseJournal, snapshotSent, underSavedIds } from './saved-journal'
 import type { WorkbookTransition } from './formula-runtime'
 import type { CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
@@ -750,18 +750,18 @@ async function save(
         return undefined
       }
     }
-    // Undone or removed while it was being written, and no later save can say so: say it here.
-    const sayKept = (now: Changes | undefined) => {
-      if (!now) return
-      const back = takenBack(sent, now)
-      // A filter taken off leaves its sheet marked, with nothing to send for it.
-      for (const sheetId of back.filters) state.editJournal.filterDirty.delete(sheetId)
-      const held = new Set(placed(state.editJournal))
-      if (back.any || cellsAtSave.placed.some((id) => !held.has(id))) {
-        showToast(t('appUndoneKept'), 'error')
-      }
+    // Undone or removed while it was being written, and no later save can say so.
+    const kept = (now: Changes | undefined) =>
+      now !== undefined && takenBack(state.editJournal, state.file, cellsAtSave, sent, now)
+    // Said last: a later toast would take its place.
+    const warn = (lost: boolean) => {
+      if (lost) showToast(t('appUndoneKept'), 'error')
     }
-    const again = async (file: WorkbookFile, reinstall: boolean): Promise<SaveOutcome | null> => {
+    const again = async (
+      file: WorkbookFile,
+      reinstall: boolean,
+      stale: boolean,
+    ): Promise<SaveOutcome | null> => {
       // A reinstall waits for the open cell, and ending that edit can change rows
       // or sheets: look for late changes only once it is done.
       await untilTyped()
@@ -787,16 +787,26 @@ async function save(
       ) {
         state.flags.reinstall = true
       }
-      sayKept(now)
-      const visuals = file.visuals
+      const lost = kept(now)
       takeLate(ctx, state, { snapshot: cellsAtSave, order: sheetOrder }, file)
       if (slicerState !== null) await ctx.slicersWritten?.(slicerState, file)
+      // A filter put on and taken off again leaves its sheet marked, with nothing to send for it.
+      const left = current()
+      for (const sheetId of left ? state.editJournal.filterDirty : []) {
+        if (!left!.filterStates.some((item) => item.sheetId === sheetId)) {
+          state.editJournal.filterDirty.delete(sheetId)
+        }
+      }
       // What was done meanwhile can cancel out: nothing is left for a further pass to write, and the
       // file as written is shown.
       if (journalSize(state.editJournal) === 0) {
-        file.visuals = visuals
-        if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, file))) return { ok: false }
-        ctx.setMessage(t('appSaved'))
+        // From here, not from the write: what is typed during the reopen is carried over.
+        const settled = snapshotSent(state.editJournal)
+        if (!(await reopenCarryingLateEdits(ctx, state, settled, file))) return { ok: false }
+        const saved = t(stale ? 'appSavedStale' : 'appSaved')
+        ctx.setMessage(saved)
+        if (stale) showToast(saved, 'error')
+        warn(lost)
         return { ok: true, ...(file.path !== undefined ? { path: file.path } : {}) }
       }
       // Given up only now: the journal has to say what the written file lacks.
@@ -804,11 +814,12 @@ async function save(
         const failed = t('appSaveFailed')
         ctx.setMessage(failed)
         if (!quiet) showToast(failed, 'error')
+        warn(lost)
         return { ok: false, error: failed }
       }
       // Link changes are one-shot and this save wrote them. Save As goes on as
       // a plain save of the file it named.
-      return handleSave(
+      const next = await handleSave(
         { ...ctx, externalLinkOps: () => null },
         'save',
         quiet,
@@ -816,6 +827,8 @@ async function save(
         undefined,
         pass + 1,
       )
+      warn(lost)
+      return next
     }
     if (!splitSave) {
       // A save the grid already matches: reinstalling it would drop whatever is
@@ -841,7 +854,11 @@ async function save(
         ctx.setPendingEdits?.(journalSize(state.editJournal))
         return done()
       }
-      const more = await again(result.file, mode !== 'save' || !gridHolds(written))
+      const more = await again(
+        result.file,
+        mode !== 'save' || !gridHolds(written),
+        result.formulaCache.kind === 'not_refreshed',
+      )
       if (more) return more
       // Cross-save undo: carry the Univer undo stack over the session swap.
       // Saves with sheet add/remove/rename ops opt out — sheets created this
@@ -861,11 +878,11 @@ async function save(
     }
     // The second write failed: the grid holds what it left out and what was done
     // since, so it stays and takes the first write's file, to be saved again.
-    const keep = async () => {
+    const keep = async (): Promise<boolean> => {
       await untilCellDone(ctx.univerRef.current, () => ctx.lazyWorkbookRef.current === state)
-      if (ctx.lazyWorkbookRef.current !== state) return
+      if (ctx.lazyWorkbookRef.current !== state) return false
       state.flags.reinstall = true
-      sayKept(current())
+      const lost = kept(current())
       const held = new Set<unknown>([
         ...(heldPivots.length > 0 ? state.editJournal.pivotAdds : []),
         ...(heldTables.length > 0 ? state.editJournal.tableAdds : []),
@@ -881,6 +898,7 @@ async function save(
         { snapshot: { ...cellsAtSave, additions }, order: sheetOrder },
         result.file,
       )
+      return lost
     }
     // Two-phase saves reopen twice with structural entanglement; v1 does not
     // carry undo history across them (and clears any stale stash).
@@ -937,22 +955,27 @@ async function save(
       )
       .catch(async (error: unknown) => {
         if (ctx.lazyWorkbookRef.current !== state) return null
-        await keep()
+        const lost = await keep()
         const failed = t('appSaveSecondFailed', {
           reason: error instanceof Error ? error.message : String(error),
         })
         ctx.setMessage(failed)
         if (!quiet) showToast(failed, 'error')
+        warn(lost)
         return null
       })
     if (!second) return { ok: false }
     if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
     if (second.canceled) {
-      await keep()
+      warn(await keep())
       ctx.setMessage(t('appSaveSecondCanceled'))
       return { ok: false }
     }
-    const more = await again(second.file, true)
+    const more = await again(
+      second.file,
+      true,
+      [result.formulaCache.kind, second.formulaCache.kind].includes('not_refreshed'),
+    )
     if (more) return more
     if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, second.file))) {
       return { ok: false }

@@ -15,7 +15,7 @@ import {
   type EditJournal,
   type StructuralJournalOp,
 } from './edit-journal'
-import type { SentSnapshot } from './saved-journal'
+import { placed, type SentSnapshot } from './saved-journal'
 import { shiftPending, type PendingRanges } from './shift-pending'
 
 type Sheet = WorkbookFile['sheets'][number]
@@ -154,12 +154,15 @@ function visuals(
   }
   const again = new Set<string>()
   const drawn: WorkbookVisualObject[] = []
-  const written = [...sent.visuals.values()].filter((visual) => sent.additions.has(visual.id))
   const present = new Set(file.sheets.map((item) => item.id))
   const inFile = (sheetId: string): boolean => {
     const alias = journal.aliases.get(sheetId)
     return present.has(alias ? alias : sheetId)
   }
+  // What was added to a sheet removed since went with the sheet.
+  const written = [...sent.visuals.values()].filter(
+    (visual) => sent.additions.has(visual.id) && inFile(visual.sheetId),
+  )
   // A sheet added during the save has no drawing in the file for its rows to move.
   const ops = [...late].filter(([sheetId]) => inFile(sheetId))
   for (const sheetId of new Set(written.map((visual) => visual.sheetId))) {
@@ -187,7 +190,10 @@ function visuals(
     for (const [at, visual] of beside.entries()) {
       const anchor = anchors[at]
       if (from < 0 || at < from) {
-        if (anchor) drawn.push({ ...anchor, id: visual.id, sheetId: visual.sheetId })
+        if (anchor) {
+          const { drawingPath, drawingIndex } = anchor
+          drawn.push({ ...now[at]!, drawingPath, drawingIndex })
+        }
         continue
       }
       if (!anchor?.drawingPath || anchor.drawingIndex === undefined) {
@@ -222,28 +228,60 @@ const WHOLE = ['definedNamesState', 'workbookProtectionState', 'themeState'] as 
 
 /**
  * Whether something the write holds was taken back during it in a way no later save says: its entry
- * left the journal, or lost a field of it. The file keeps it. `filters` are the sheets whose filter
- * was taken off.
+ * left the journal, or lost a field of it. The file keeps it. What the next save removes anyway, with
+ * its sheet, chart or row, does not count. `before` is the file the write started from.
  */
 export function takenBack(
+  journal: EditJournal,
+  before: WorkbookFile,
+  snapshot: SentSnapshot,
   sent: Readonly<Record<string, unknown>>,
   now: Readonly<Record<string, unknown>>,
-): { readonly any: boolean; readonly filters: readonly string[] } {
-  const gone = Object.entries(KEPT).flatMap(([key, rule]) => {
+): boolean {
+  const sheetGone = (sheetId: unknown): boolean => {
+    if (typeof sheetId !== 'string') return false
+    if (journal.sheets.removed.has(sheetId)) return true
+    const alias = journal.aliases.get(sheetId)
+    const id = alias ? alias : sheetId
+    return !journal.sheets.added.has(sheetId) && !before.sheets.some((sheet) => sheet.id === id)
+  }
+  const chartGone = (path: unknown): boolean =>
+    before.visuals.some(
+      (visual) =>
+        visual.chartPath !== undefined &&
+        visual.chartPath === path &&
+        (sheetGone(visual.sheetId) || journal.visualEdits.get(visual.id)?.remove === true),
+    )
+  const entry = Object.entries(KEPT).some(([key, rule]) => {
     const later = now[key] as readonly Item[]
     const id = (item: Item) => JSON.stringify(rule.id.map((field) => item[field]))
-    return (sent[key] as readonly Item[]).flatMap((item) => {
+    return (sent[key] as readonly Item[]).some((item) => {
+      if (sheetGone(item.sheetId) || chartGone(item.chartPath)) return false
       const match = later.find((other) => id(other) === id(item))
-      const kept =
-        match &&
-        (!rule.patch || match.remove === true || Object.keys(item).every((field) => field in match))
-      return kept ? [] : [{ key, sheetId: item.sheetId as string }]
+      if (!match) return true
+      if (!rule.patch || match.remove === true) return false
+      // New series carry their own colours.
+      return Object.keys(item).some(
+        (field) => !(field in match) && !(field === 'seriesColors' && 'seriesSet' in match),
+      )
     })
   })
-  return {
-    any: gone.length > 0 || WHOLE.some((key) => sent[key] !== null && now[key] === null),
-    filters: gone.filter((item) => item.key === 'filterStates').map((item) => item.sheetId),
-  }
+  if (entry || WHOLE.some((key) => sent[key] !== null && now[key] === null)) return true
+  const held = new Set(placed(journal).map((item) => item.id))
+  const written = new Set([...snapshot.structuralOps.values()].flat())
+  return snapshot.placed.some((item) => {
+    if (held.has(item.id) || sheetGone(item.sheetId)) return false
+    if (item.row === undefined) return true
+    // A picture in a cell also leaves when another takes its cell or its row or column goes.
+    const replaced = journal.cellImageAdds.some(
+      (other) =>
+        other.sheetId === item.sheetId && other.row === item.row && other.column === item.column,
+    )
+    const cut = journal.structuralOps
+      .get(item.sheetId)
+      ?.some((op) => !written.has(op) && (op.kind === 'remove-rows' || op.kind === 'remove-cols'))
+    return !replaced && !cut
+  })
 }
 
 /**

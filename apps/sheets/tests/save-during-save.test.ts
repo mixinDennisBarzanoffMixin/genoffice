@@ -24,6 +24,8 @@ import {
   recordNoteChange,
   recordPageSetup,
   recordPivotAdd,
+  recordSheetRemove,
+  recordBulkConstantFill,
   recordSheetProtection,
   recordSetRangeValues,
   recordSheetInsert,
@@ -1150,6 +1152,7 @@ it('moves the picture that was moved after a deletion the write holds', async ()
     () => {},
   )
   expect(got.pictures).toEqual(['2:14', '10:14', '14:14'])
+  expect(got.toasts).not.toContain(t('appUndoneKept'))
   const path = join(dir, 'after-delete.xlsx')
   const app = editor(path, 1)
   loaded(app, await open(path))
@@ -1188,6 +1191,7 @@ it('takes rows of a sheet added during the save of a new picture', async () => {
   )
   expect(got.sheets.map((sheet) => sheet.name)).toContain('Third')
   expect(got.pictures).toEqual(['2:14', '10:14'])
+  expect(got.toasts).not.toContain(t('appUndoneKept'))
 }, 60_000)
 
 it('keeps the order two new pictures are put in during their save', async () => {
@@ -1200,6 +1204,7 @@ it('keeps the order two new pictures are put in during their save', async () => 
     (app) => app.journal().visualAdds.reverse(),
   )
   expect(got.pictures).toEqual(['2:14', '14:14', '10:14'])
+  expect(got.toasts).not.toContain(t('appUndoneKept'))
 }, 60_000)
 
 it('restyles the right table after chained renames', async () => {
@@ -1272,6 +1277,70 @@ it('says the file keeps a filter and a protection taken off during their save', 
       recordFilterChange(app.journal(), id(app))
       recordSheetProtection(app.journal(), id(app), UNPROTECTED_SHEET, undefined)
     },
+  )
+  expect(got.toasts).toContain(t('appUndoneKept'))
+}, 60_000)
+
+/** A second sheet that lives only in this session, gone again before the file ever has it. */
+const passing = (app: Editor) => {
+  recordSheetInsert(app.journal(), 'grid-9', 'Passing')
+  app.screen.sheets.set('grid-9', blank('Passing'))
+  recordVisualAdd(app.journal(), {
+    id: 'passing',
+    sheetId: 'grid-9',
+    kind: 'image',
+    anchor: app.anchor(1, 1),
+    mediaType: 'image/png',
+    mediaDataUrl: PNG,
+  })
+  recordSheetRemove(app.journal(), 'grid-9')
+  app.screen.sheets.delete('grid-9')
+}
+
+it('saves after a sheet with a new picture was removed again', async () => {
+  const got = await once(
+    'passing',
+    (app) => {
+      passing(app)
+      app.journal().pageSetup.set(app.state().file.sheets[0]!.id, { orientation: 'landscape' })
+    },
+    () => {},
+  )
+  expect(got.pictures).toEqual(['2:14'])
+}, 60_000)
+
+it('says nothing about what left with a sheet removed during the save', async () => {
+  const got = await once(
+    'removed-sheet',
+    (app) => {
+      recordSheetInsert(app.journal(), 'grid-3', 'Third')
+      app.screen.sheets.set('grid-3', blank('Third'))
+      app.journal().pageSetup.set('grid-3', { orientation: 'landscape' })
+      picture(app, 'new', 10, 14)
+    },
+    (app) => {
+      recordSheetRemove(app.journal(), 'grid-3')
+      app.screen.sheets.delete('grid-3')
+    },
+  )
+  expect(got.sheets.map((sheet) => sheet.name)).not.toContain('Third')
+  expect(got.toasts).not.toContain(t('appUndoneKept'))
+}, 60_000)
+
+it('says the file keeps a fill undone during its save', async () => {
+  const got = await once(
+    'fill',
+    (app) => {
+      recordBulkConstantFill(app.journal(), {
+        sheetId: app.state().file.sheets[0]!.id,
+        startRow: 10,
+        endRow: 12,
+        startColumn: 0,
+        endColumn: 0,
+        value: 'x',
+      })
+    },
+    (app) => app.journal().bulkConstantFills.clear(),
   )
   expect(got.toasts).toContain(t('appUndoneKept'))
 }, 60_000)
