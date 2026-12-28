@@ -1358,7 +1358,14 @@ function bodyReading(editor: Editor, parsed: ParsedDocFull): ThemeReading {
   }
 }
 
-export function App({ readonly = false }: { readonly?: boolean } = {}) {
+export function App({
+  readonly = false,
+  keepsBase = false,
+}: {
+  readonly?: boolean
+  /** a host that holds the opened document whole: its saves keep undo history, see FileActionContext */
+  keepsBase?: boolean
+} = {}) {
   // subscribe to language switches for re-render; strings all go through module-level t, so memoized callbacks never capture stale closures
   const { lang } = useI18n()
   const [doc, setDoc] = useState<DocState | null>(null)
@@ -2010,10 +2017,12 @@ export function App({ readonly = false }: { readonly?: boolean } = {}) {
   } | null>(null)
   function setAiPreset(value: NonNullable<typeof aiPreset>) {
     const host = hostAi()
-    if (host) return host(value.text, {
-      kind: 'word', page: pageInfo.current,
-      selection: { from: editor.state.selection.from, to: editor.state.selection.to },
-    })
+    if (host)
+      return host(value.text, {
+        kind: 'word',
+        page: pageInfo.current,
+        selection: { from: editor.state.selection.from, to: editor.state.selection.to },
+      })
     preset(value)
   }
   // selection-scoped AI edit queue (anchors live as editor decorations)
@@ -3274,6 +3283,7 @@ export function App({ readonly = false }: { readonly?: boolean } = {}) {
 
   /** App state bundle for the extracted file actions (file-actions.ts); refreshed every render. */
   const fileCtxRef = useRef<FileActionContext>(null as unknown as FileActionContext)
+  const writtenRef = useRef<FileActionContext['writtenRef']['current']>(null)
   const seenAliasSeqRef = useRef(0)
   // style-pane previews patch the parsed styles; a font-settle rebuild must keep them
   const liveStylesRef = useRef<{
@@ -3292,6 +3302,9 @@ export function App({ readonly = false }: { readonly?: boolean } = {}) {
     dirtyRef,
     saveInFlightRef,
     saveIncompleteRef,
+    keepsBase,
+    writtenRef,
+    rerender: forceRender,
     pendingMixedExportRef,
     bumpPendingExportTick: () => setPendingExportTick((n) => n + 1),
     printAutoOpenedPreviewRef,
@@ -3879,7 +3892,12 @@ export function App({ readonly = false }: { readonly?: boolean } = {}) {
    */
   const nameWithAi = useCallback(async () => {
     const host = hostAi()
-    if (host) return host('Suggest a name for this document.', { kind: 'word', page: pageInfo.current, selection: { from: editor.state.selection.from, to: editor.state.selection.to } })
+    if (host)
+      return host('Suggest a name for this document.', {
+        kind: 'word',
+        page: pageInfo.current,
+        selection: { from: editor.state.selection.from, to: editor.state.selection.to },
+      })
     const proposed = await suggestedSaveAsName(fileCtxRef.current)
     if (!proposed) return
     await saveImpl(fileCtxRef.current, true, false, proposed)
@@ -8898,10 +8916,12 @@ export function App({ readonly = false }: { readonly?: boolean } = {}) {
     zoomFit,
     toggleAi: () => {
       const host = hostAi()
-      if (host) return host('', {
-        kind: 'word', page: pageInfo.current,
-        selection: { from: editor.state.selection.from, to: editor.state.selection.to },
-      })
+      if (host)
+        return host('', {
+          kind: 'word',
+          page: pageInfo.current,
+          selection: { from: editor.state.selection.from, to: editor.state.selection.to },
+        })
       setShowAi((v) => !v)
     },
     toggleDark: () => updateDarkPage(!darkPageRef.current),

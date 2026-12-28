@@ -142,7 +142,8 @@ import { isBlankDocument, parseHtmlFragment, replaceBlockRange } from './ai/prot
 import { carryDocSeen } from './ai/tools'
 import { loadDesignDefault, type DesignDefault } from './design-default'
 import { marginsFitPage } from './components/MarginDialog'
-import { isDocDirty, resetCrossDocEditState } from './doc-dirty'
+import { isDocDirty, resetCrossDocEditState, writtenEdits } from './doc-dirty'
+import type { WrittenEdits } from './doc-dirty'
 import { defaultParagraphStyleId } from './style-gallery'
 import { pruneUnreferencedNumbering } from './numbering-actions'
 import { applySectPrRewrites, type SectPrRewrite } from './sectpr-rewrite'
@@ -182,6 +183,12 @@ export interface FileActionContext {
   dirtyRef: { current: boolean }
   saveInFlightRef: { current: boolean }
   saveIncompleteRef: { current: boolean }
+  /** the host holds the opened document whole, so a save can leave it as the base of the next one */
+  keepsBase: boolean
+  /** the edits the last save stored while it kept the base document, see isDocDirty */
+  writtenRef: { current: WrittenEdits | null }
+  /** draws the app again: a save that changes no state still changes whether it is dirty */
+  rerender: () => void
   pendingMixedExportRef: { current: PendingPdfExport | false }
   /** re-arms the deferred-export effect even when the preview is already open */
   bumpPendingExportTick: () => void
@@ -1203,7 +1210,12 @@ async function buildDoc(
   ctx: FileActionContext,
   pmOverride?: (live: PmNode) => PmNode,
   sectionOverride?: SectionSettings,
-): Promise<{ bytes: Uint8Array; fontsWritten: WrittenFontConversion[] } | null> {
+): Promise<{
+  bytes: Uint8Array
+  fontsWritten: WrittenFontConversion[]
+  /** the context the bytes were made from */
+  from: FileActionContext
+} | null> {
   const current = await contextAfterReload(ctx)
   if (!current) return null
   ctx = current
@@ -1362,13 +1374,13 @@ async function buildDoc(
     themeColors: ctx.themeColorsDirty && ctx.themeColors ? ctx.themeColors : undefined,
     themeFormat: ctx.themeFormat ?? undefined,
   })
-  if (!ctx.fontConversions) return { bytes, fontsWritten: [] }
+  if (!ctx.fontConversions) return { bytes, fontsWritten: [], from: ctx }
   const fonts = await writeFontConversions(
     bytes,
     ctx.fontConversions.pending,
     ctx.fontConversions.written,
   )
-  return { bytes: fonts.bytes, fontsWritten: fonts.written }
+  return { bytes: fonts.bytes, fontsWritten: fonts.written, from: ctx }
 }
 
 /**
@@ -1843,8 +1855,11 @@ async function saveOnce(
       passwordIntentPending = result.passwordIntentPending === true
       if (result.dataUrl) fullBytes = await fetchDocBytes(result.dataUrl)
     }
+    // A save of the open file keeps the document it was opened from as the base of the next one. The
+    // editor's anchors point into that base, so they hold in the undo history too and nothing is reloaded.
+    const keeps = ctx.keepsBase && !saveAs && !explicitTarget && !transform && !!doc.filePath
     // parse before the identity check: a document opened during this await must not be rewritten
-    const reparsed = await parseDocxOffThread(fullBytes ?? bytes)
+    const reparsed = keeps ? null : await parseDocxOffThread(fullBytes ?? bytes)
     if (
       editor.state.doc !== docSnapshot ||
       passwordIntentPending ||
@@ -1871,6 +1886,16 @@ async function saveOnce(
       // No success toast: the doc is still dirty (state raced the save), and the
       // close-guard's saveUntilPersisted retries would repeat it on every pass —
       // the converging complete save below toasts once.
+      return true
+    }
+    if (!reparsed) {
+      ctx.writtenRef.current = writtenEdits(fresh!.from)
+      ctx.dirtyRef.current = false
+      ctx.setStatus(
+        auto ? t('appAutoSavedAt', { time: new Date().toLocaleTimeString() }) : t('appSaved'),
+      )
+      ctx.rerender()
+      if (!auto) showToast(t('appSaved'))
       return true
     }
     // Reload from saved bytes so docxIndex anchors point at the new file.

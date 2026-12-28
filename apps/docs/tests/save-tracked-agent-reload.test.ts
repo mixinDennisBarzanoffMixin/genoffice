@@ -139,6 +139,24 @@ describe('production save reload with track changes enabled', () => {
     },
   )
 
+  it('keeps undo history when the host keeps the base, and writes what undo leaves', async () => {
+    const { editor, ctx, path, bytes } = await fixture(false)
+    Object.assign(ctx, { keepsBase: true, writtenRef: { current: null }, rerender: () => {} })
+    const opened = editor.getText()
+    editor.view.dispatch(editor.state.tr.delete(0, editor.state.doc.child(0).nodeSize))
+    const edited = editor.state.doc
+    expect(await save(ctx, false, true)).toBe(true)
+    expect(editor.state.doc, 'the editor is not reloaded').toBe(edited)
+    expect(
+      (await parseDocx(await readFile(path))).blocks.map((block) => block.docxIndex),
+    ).not.toEqual(ctx.doc!.parsed.blocks.map((block) => block.docxIndex))
+    expect(editor.commands.undo()).toBe(true)
+    expect(editor.getText()).toBe(opened)
+    ctx.dirtyRef.current = true
+    expect(await save(ctx, false, true)).toBe(true)
+    await assertUntouched(bytes, await readFile(path))
+  })
+
   it('keeps tracking-off edits clean through the same production save', async () => {
     const { editor, ctx, path, bytes } = await fixture(false)
     // No AI tracking override: this control follows the currently disabled recorder.

@@ -46,7 +46,31 @@ export async function runGuardedCandidate<T>(
   return true
 }
 
+/** What the last save held beside the body, and the parsed document it was written from. */
+export interface WrittenEdits {
+  base: unknown
+  values: unknown[]
+}
+
+/**
+ * Every value of the file context that an edit can replace. Read off the object rather than listed:
+ * a field missed here would be an edit AutoSave never stores, one too many only costs a save.
+ */
+function editState(s: object): unknown[] {
+  return Object.entries(s)
+    .filter(
+      ([key, value]) => typeof value !== 'function' && !/^(editor|doc|pageCount)$|Ref$/.test(key),
+    )
+    .map(([, value]) => value)
+}
+
+export function writtenEdits(s: DocDirtyState): WrittenEdits {
+  return { base: s.doc?.parsed, values: editState(s) }
+}
+
 export interface DocDirtyState {
+  doc?: { parsed: unknown } | null
+  writtenRef?: { current: WrittenEdits | null }
   dirtyRef: { current: boolean }
   sectionDirty: boolean
   sectionsDirty: readonly number[]
@@ -101,8 +125,23 @@ export interface DocDirtyState {
 }
 
 export function isDocDirty(s: DocDirtyState): boolean {
+  if (s.dirtyRef.current) return true
+  return hasSideEdits(s) && !isWritten(s)
+}
+
+/** A save that keeps its base leaves the edits beside the body standing: unchanged since, they are on disk. */
+function isWritten(s: DocDirtyState): boolean {
+  const written = s.writtenRef?.current
+  if (!written || written.base !== s.doc?.parsed) return false
+  const values = editState(s)
   return (
-    s.dirtyRef.current ||
+    values.length === written.values.length &&
+    values.every((v, i) => Object.is(v, written.values[i]))
+  )
+}
+
+function hasSideEdits(s: DocDirtyState): boolean {
+  return (
     s.sectionDirty ||
     s.sectionsDirty.length > 0 ||
     s.trailingStartType !== null ||
