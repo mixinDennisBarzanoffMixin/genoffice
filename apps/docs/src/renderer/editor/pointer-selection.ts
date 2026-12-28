@@ -17,7 +17,7 @@ export const PointerSelectionExtension = Extension.create({
           handleDOMEvents: {
             keydown: (view) => {
               // reading in the middle of an IME composition would break it
-              if (!view.composing) readDomSelection(view)
+              if (!view.composing) readPendingSelection(view)
               return false
             },
           },
@@ -27,7 +27,7 @@ export const PointerSelectionExtension = Extension.create({
   },
 })
 
-/** ProseMirror's own read of the DOM selection, which its key handling only runs when one is scheduled. */
-function readDomSelection(view: EditorView) {
+/** the browser reports a click's selection a moment after the click: what comes in between reads it here */
+export function readPendingSelection(view: EditorView): void {
   ;(view as unknown as { domObserver: { flush(): void } }).domObserver.flush()
 }
