@@ -145,7 +145,7 @@ describe('ribbon header z-order lift', () => {
             { colIndex: 0, label: 'A' },
             { colIndex: 1, label: 'B' },
           ],
-          onCreate: () => null,
+          onCreate: async () => null,
           onClose: () => {},
         }),
       ),

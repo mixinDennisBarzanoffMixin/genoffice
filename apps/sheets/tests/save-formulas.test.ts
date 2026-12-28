@@ -141,6 +141,22 @@ test('a spill the file keeps is reported only when the save wrote something it r
   expect((await refresh({ formulas: async () => spill('=SEQUENCE(3)'), recalc: unused }, session, cfg, idle)).status.kind).toBe('refreshed')
 })
 
+test('a kept spill blocked in the file is reported when a cell that may have blocked it is cleared', async () => {
+  // blocked, the file says it fills its own cell C1 alone
+  const blocked = (formula: string) => ({ ...inventory, unsupported: true, cells: [{ row: 0, column: 2, formula, arrayRef: 'C1', value: '#SPILL!' }] })
+  const status = async (formula: string, row: number, column: number, value: number | null) => {
+    const cfg = request()
+    cfg.edits = [{ sheetId: 'sheet', row, column, writeValue: true, value }]
+    return (await refresh({ formulas: async () => blocked(formula), recalc: unused }, session, cfg, idle)).status.kind
+  }
+  expect(await status('=SEQUENCE(3)', 1, 2, null)).toBe('not_refreshed')
+  // a value written there does not free it, nor does a cell it could not reach
+  expect(await status('=SEQUENCE(3)', 1, 2, 7)).toBe('refreshed')
+  expect(await status('=SEQUENCE(3)', 1, 0, null)).toBe('refreshed')
+  // one cell is all an array formula that cannot spill ever fills
+  expect(await status('=SUM(A1:A3*2)', 1, 2, null)).toBe('refreshed')
+})
+
 test('a kept result is reported when it lost its source through a spill or a shared formula', async () => {
   const run = async (inventory_: object, row: number, column: number) => {
     const cfg = request()

@@ -211,3 +211,15 @@ describe('newlines inside string literals', () => {
     expect(guardLiteralNewlines(second)).toBe(second)
   })
 })
+
+describe('closing brackets added on commit', () => {
+  it('adds none to a result called again, and still closes what is open', () => {
+    const local = new LexerTreeBuilder()
+    const wrap = wrapLexer(local)
+    expect(local.checkIfAddBracket('=LAMBDA(x,LAMBDA(y,x+y))(1)(2)')).toBe(0)
+    expect(local.checkIfAddBracket('=LAMBDA(x,x&")")(1)(2)')).toBe(0)
+    expect(local.checkIfAddBracket('=SUM(A1:A3')).toBe(1)
+    expect(local.checkIfAddBracket('=IF(A1,SUM(B1')).toBe(2)
+    wrap.dispose()
+  })
+})

@@ -1727,7 +1727,8 @@ pub(crate) fn strip_future_function_markers(formula: &str) -> String {
                 // `A1#` is stored as ANCHORARRAY(A1) and typed as `A1#`.
                 if token[marker_len..].eq_ignore_ascii_case("ANCHORARRAY") {
                     if let Some((anchor, after)) = spill_anchor(formula, end) {
-                        out.push_str(anchor);
+                        // a call keeps the markers of what it is made of
+                        out.push_str(&strip_future_function_markers(anchor));
                         out.push('#');
                         copied_from = after;
                         index = after;
@@ -1751,8 +1752,8 @@ pub(crate) fn strip_future_function_markers(formula: &str) -> String {
     out
 }
 
-/// The one reference or name, with its sheet, in the brackets opening at `from`,
-/// and where they close. None for anything else, such as `INDIRECT("A1")`.
+/// The one reference, name or call, with its sheet, in the brackets opening at
+/// `from`, and where they close. None for anything else, such as `A1+1`.
 fn spill_anchor(formula: &str, from: usize) -> Option<(&str, usize)> {
     let inner = formula[from..].trim_start().strip_prefix('(')?.trim_start();
     let at = formula.len() - inner.len();
@@ -1772,10 +1773,37 @@ fn spill_anchor(formula: &str, from: usize) -> Option<(&str, usize)> {
     if formula[end..].starts_with('!') {
         end = formula_name_end(formula, end + 1);
     }
+    if end > at && formula[end..].starts_with('(') {
+        end = bracket_end(formula, end)?;
+    }
     let close = formula[end..].trim_start().strip_prefix(')')?;
     // a name LET binds (`_xlpm.x`) keeps the call, so its marker is read back
     let anchor = &formula[at..end];
-    (!anchor.is_empty() && !anchor.starts_with("_xl")).then_some((anchor, formula.len() - close.len()))
+    (!anchor.is_empty() && !anchor.starts_with("_xlpm."))
+        .then_some((anchor, formula.len() - close.len()))
+}
+
+/// Past the bracket that closes the one at `open`. Brackets in text and in
+/// quoted sheet names are not counted.
+fn bracket_end(formula: &str, open: usize) -> Option<usize> {
+    let mut depth = 0;
+    let mut quote = None;
+    for (offset, character) in formula[open..].char_indices() {
+        match (quote, character) {
+            (Some(open), _) if open == character => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(character),
+            (None, '(') => depth += 1,
+            (None, ')') => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(open + offset + 1);
+                }
+            }
+            (None, _) => {}
+        }
+    }
+    None
 }
 
 fn formula_name_end(formula: &str, start: usize) -> usize {

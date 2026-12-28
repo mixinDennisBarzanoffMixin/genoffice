@@ -415,7 +415,7 @@ interface ExcelShellProps {
   /// Function descriptions from the running formula engine (Insert Function).
   readonly onListFunctions: () => readonly IFunctionInfo[]
   readonly functionArguments: FunctionArgumentsHost
-  readonly onCreateSubtotal: (config: SubtotalConfig) => string | null
+  readonly onCreateSubtotal: (config: SubtotalConfig) => Promise<string | null>
   readonly onCreateConsolidate: (config: ConsolidateConfig) => string | null
   /// Prefill for the Consolidate reference input (current multi-cell selection).
   readonly onGetConsolidateDefault: () => string

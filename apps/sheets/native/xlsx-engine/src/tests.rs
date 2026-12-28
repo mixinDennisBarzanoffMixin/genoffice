@@ -189,11 +189,17 @@ fn a_stored_spill_reference_reads_as_typed() {
         "SUM($A$1#)+'Q1''s data'!B2#*2"
     );
     assert_eq!(strip_future_function_markers("_xlfn.ANCHORARRAY( Sheet2!A1 )"), "Sheet2!A1#");
-    // not one reference: there is no `#` form to type
+    // the `#` after a call
     assert_eq!(
-        strip_future_function_markers("_xlfn.ANCHORARRAY(INDIRECT(\"A1\"))"),
-        "ANCHORARRAY(INDIRECT(\"A1\"))"
+        strip_future_function_markers("SUM(_xlfn.ANCHORARRAY(INDIRECT(\"A1)\")))"),
+        "SUM(INDIRECT(\"A1)\")#)"
     );
+    assert_eq!(
+        strip_future_function_markers("_xlfn.ANCHORARRAY(_xlfn.XLOOKUP(1,_xlfn.ANCHORARRAY(B1),C1:C3))"),
+        "XLOOKUP(1,B1#,C1:C3)#"
+    );
+    // not one reference or call: there is no `#` form to type
+    assert_eq!(strip_future_function_markers("_xlfn.ANCHORARRAY(A1+1)"), "ANCHORARRAY(A1+1)");
     assert_eq!(strip_future_function_markers("_xlfn.ANCHORARRAY(_xlpm.x)"), "ANCHORARRAY(x)");
 }
 

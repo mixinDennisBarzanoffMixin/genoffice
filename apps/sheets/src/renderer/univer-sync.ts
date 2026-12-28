@@ -2469,6 +2469,21 @@ export async function readSheetRangeMapped(
   mode?: WorkbookRangeRequest['mode'],
   foreground = false,
 ): Promise<MappedRangeRead | null> {
+  const ops = [...(state.editJournal.structuralOps.get(sheetId) ?? [])]
+  const mapped = await readSheetRangeRecovered(state, sheetId, screenRange, sheet, mode, foreground)
+  const now = state.editJournal.structuralOps.get(sheetId) ?? []
+  if (now.length === ops.length && now.every((op, at) => op === ops[at])) return mapped
+  // A row or column edit landed while the read was out: its positions are the old ones.
+  return readSheetRangeMapped(state, sheetId, screenRange, sheet, mode, foreground)
+}
+async function readSheetRangeRecovered(
+  state: LazyWorkbookState,
+  sheetId: string,
+  screenRange: IRange,
+  sheet: WorkbookFile['sheets'][number],
+  mode: WorkbookRangeRequest['mode'],
+  foreground: boolean,
+): Promise<MappedRangeRead | null> {
   try {
     return await readSheetRangeMappedOnce(state, sheetId, screenRange, sheet, mode, foreground)
   } catch (error: unknown) {
@@ -4152,17 +4167,8 @@ async function stream(
     // structural edits, but a fresh install after a shift would be stale —
     // skip it (rare: the sheet was being edited before it first rendered).
     if (!hasStructuralOps) {
-      await applyConditionalRules(worksheet, state, sheetId, result.conditionalRules)
+      await installSheetDecorations(runtime, state, worksheet, sheetId, result)
       if (metadataReady) {
-        applySheetFilter(
-          runtime,
-          worksheet,
-          state,
-          sheetId,
-          result.autoFilter,
-          result.autoFilterColumns,
-        )
-        applyDataValidations(runtime, state, sheetId, result.dataValidations)
         if (
           result.indexingComplete &&
           result.autoFilterColumns.length &&
@@ -4182,9 +4188,6 @@ async function stream(
               if (current()) setMessage(String(error))
             })
         }
-        state.decorationsPendingSheets.delete(sheetId)
-      } else {
-        state.decorationsPendingSheets.add(sheetId)
       }
     } else {
       // Structurally-edited sheets never install decorations (see above), so
@@ -6963,21 +6966,7 @@ async function preloadEntireWorkbookInner(
         trackPreIndexMeasuredRows(sheetKey, qualifying)
       }
       if (ops.length === 0) {
-        if (result.indexingComplete) {
-          await applyConditionalRules(worksheet, state, sheetId, result.conditionalRules)
-          applySheetFilter(
-            runtime,
-            worksheet,
-            state,
-            sheetId,
-            result.autoFilter,
-            result.autoFilterColumns,
-          )
-          applyDataValidations(runtime, state, sheetId, result.dataValidations)
-          state.decorationsPendingSheets.delete(sheetId)
-        } else {
-          state.decorationsPendingSheets.add(sheetId)
-        }
+        await installSheetDecorations(runtime, state, worksheet, sheetId, result)
       } else {
         state.decorationsPendingSheets.delete(sheetId)
       }
@@ -7027,8 +7016,14 @@ export async function ensureSheetFileState(
   state: LazyWorkbookState,
   sheetId: string,
   lazyWorkbookRef: { current: LazyWorkbookState | null },
+  // Given for an edit that moves cells: the sheet's decorations go in first, in the file's positions.
+  grid?: { runtime: UniverRuntime; worksheet: UniverWorksheet },
 ): Promise<boolean> {
-  if (state.sheetPageBreaks.has(sheetId) || state.editJournal.sheets.added.has(sheetId)) {
+  const waiting = grid !== undefined && state.decorationsPendingSheets.has(sheetId)
+  if (
+    (state.sheetPageBreaks.has(sheetId) && !waiting) ||
+    state.editJournal.sheets.added.has(sheetId)
+  ) {
     return true
   }
   if (!lazySheetMeta(state, sheetId)) return true
@@ -7047,6 +7042,9 @@ export async function ensureSheetFileState(
     }
     if (result.metadataReady ?? result.indexingComplete) {
       captureSheetFileState(state, sheetId, result)
+      if (grid && !state.editJournal.structuralOps.get(sheetId)?.length) {
+        await installSheetDecorations(grid.runtime, state, grid.worksheet, sheetId, result)
+      }
       return true
     }
     await new Promise((resolve) => setTimeout(resolve, 100))
@@ -7950,6 +7948,53 @@ export function dropShadowedPaintOnceRules(
           rule.ranges.every((range) => other.ranges.some((cover) => covers(cover, range))),
       ),
   )
+}
+
+/** Each sheet's install: the last one asked for, and whether one had the whole metadata. */
+const installs = new WeakMap<
+  LazyWorkbookState,
+  Map<string, { last: Promise<void>; done: boolean }>
+>()
+
+/**
+ * The file's conditional formats, filter and validations, in file positions: before any row or
+ * column edit. Installs of one sheet run one after another, so a caller never returns while
+ * another's rules are still being read, and the sheet stays pending until one is done.
+ */
+function installSheetDecorations(
+  runtime: UniverRuntime,
+  state: LazyWorkbookState,
+  worksheet: UniverWorksheet,
+  sheetId: string,
+  result: WorkbookRangeResult,
+): Promise<void> {
+  const sheets = installs.get(state) ?? new Map<string, { last: Promise<void>; done: boolean }>()
+  installs.set(state, sheets)
+  const install = sheets.get(sheetId) ?? { last: Promise.resolve(), done: false }
+  sheets.set(sheetId, install)
+  const run = async () => {
+    // Nothing is left to add, and a sheet marked pending again would refuse its next row edit.
+    if (!install.done) {
+      state.decorationsPendingSheets.add(sheetId)
+      await applyConditionalRules(worksheet, state, sheetId, result.conditionalRules)
+      // Filters and validations are only known once the metadata is.
+      if (!(result.metadataReady ?? result.indexingComplete)) return
+      applySheetFilter(
+        runtime,
+        worksheet,
+        state,
+        sheetId,
+        result.autoFilter,
+        result.autoFilterColumns,
+      )
+      applyDataValidations(runtime, state, sheetId, result.dataValidations)
+      install.done = true
+    }
+    state.decorationsPendingSheets.delete(sheetId)
+  }
+  if (!install.done) state.decorationsPendingSheets.add(sheetId)
+  install.last = install.last.then(run, run)
+  return install.last
 }
 
 async function applyConditionalRules(
