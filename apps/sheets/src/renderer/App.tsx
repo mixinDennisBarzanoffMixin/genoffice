@@ -5620,6 +5620,18 @@ export function App({
       appliedDvSheets: new Set(),
       decorationsPendingSheets: new Set(),
       mergedSheets: new Set(),
+      // Sparklines copy the values when they are drawn.
+      onCellsLoaded: () => {
+        const runtime = univerRef.current
+        if (runtime) {
+          queueSparklineInstall(
+            runtime,
+            lazyWorkbookRef,
+            sparklineDisposablesRef,
+            sparklineTimerRef,
+          )
+        }
+      },
       ...(progressive
         ? {
             deferredSparklines: new Map(),
