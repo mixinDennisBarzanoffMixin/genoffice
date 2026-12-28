@@ -1735,11 +1735,10 @@ export async function applyAiDocContent(
 /** Which header and footer parts each section names. */
 function stripRefs(doc: ParsedDocFull): string {
   return JSON.stringify(
-    readSections(doc).map((sec) =>
-      [...sec.sectPrXml.matchAll(/<w:(header|footer)Reference\b[^>]*>/g)]
-        .map((found) => `${found[1]} ${/w:type="(\w+)"/.exec(found[0])![1]}`)
-        .sort(),
-    ),
+    readSections(doc).map((sec) => [
+      Object.keys(sec.headerRefs).sort(),
+      Object.keys(sec.footerRefs).sort(),
+    ]),
   )
 }
 

@@ -491,10 +491,10 @@ const EDITS: Record<string, { body?: boolean; run: (doc: Doc, n: number) => unkn
 /**
  * The parts of a file, without what a save is free to choose. Ignored, each a generated id or clock:
  * relationship ids (rId…) and the names of media and header/footer parts they point to, drawing ids
- * (wp:docPr / pic:cNvPr id), paragraph ids (w14:paraId, w14:textId, w:rsid…), revision, comment
- * range and bookmark ids, w:date stamps. Comment and list instance numbers are kept. Also ignored:
- * settings.xml w:displayBackgroundShape, which a save that reloads leaves behind when a page colour is
- * removed again and one from the opened base never writes.
+ * (wp:docPr / pic:cNvPr id), paragraph ids (w14:paraId, w14:textId, w:rsid…), revision and
+ * bookmark ids, w:date stamps. Comment and list instance numbers are kept. Also ignored on a page
+ * without a colour: settings.xml w:displayBackgroundShape, which a save that reloads leaves behind when
+ * the colour is removed again and one from the opened base never writes.
  */
 async function stored(path: string) {
   const zip = await JSZip.loadAsync(await readFile(path))
@@ -519,6 +519,14 @@ async function stored(path: string) {
       )
     }
   }
+  // every part has a content type, or Word asks to repair the file
+  const types = await text('[Content_Types].xml')
+  for (const name of Object.keys(zip.files).filter((n) => !zip.files[n].dir))
+    expect(
+      types.includes(`PartName="/${name}"`) ||
+        types.includes(`Extension="${name.split('.').at(-1)}"`),
+      `${name} has a content type`,
+    ).toBe(true)
   const resolve = (name: string, xml: string) =>
     xml.replace(/r:(id|embed|link)="([^"]+)"/g, (_, attr, id) => {
       const rels = name.replace(/([^/]+)$/, '_rels/$1.rels')
@@ -533,7 +541,10 @@ async function stored(path: string) {
       /\.rels$|media\/|(header|footer)\d*\.xml$|\[Content_Types\]/.test(name)
     )
       continue
-    parts[name] = normal(resolve(name, await text(name))).replace('<w:displayBackgroundShape/>', '')
+    const part = normal(resolve(name, await text(name)))
+    const plain =
+      name === 'word/settings.xml' && !parts['word/document.xml'].includes('<w:background')
+    parts[name] = plain ? part.replace('<w:displayBackgroundShape/>', '') : part
   }
   return parts
 }
