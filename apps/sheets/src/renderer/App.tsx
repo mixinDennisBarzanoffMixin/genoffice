@@ -96,6 +96,7 @@ import {
 } from '@genoffice/ui'
 
 import {
+  CanceledError,
   CellValueType,
   ICommandService,
   CommandType,
@@ -2560,7 +2561,8 @@ export function App({
           if (navigation(command.id, command.type === CommandType.OPERATION)) return
           if (command.type === CommandType.COMMAND)
             window.dispatchEvent(new Event('genoffice:readonly-denied'))
-          throw new Error('Connected workbook is read-only')
+          // Univer's own refusal: the command returns false to whoever ran it, nothing is thrown at the page.
+          throw new CanceledError()
         })
     }
     // The hidden spare can have a canvas/editor before Univer finishes booting.
@@ -2876,7 +2878,9 @@ export function App({
       recordNoteChange(state.editJournal, sheetId)
       setPendingEdits(journalSize(state.editJournal))
     }
-    void window.desktopApi.getUserDisplayName?.().then((name) => threadStore.setAuthor(name))
+    // The author of new comments; a read-only workbook takes none, and its host refuses the call.
+    if (!readonly)
+      void window.desktopApi.getUserDisplayName?.().then((name) => threadStore.setAuthor(name))
     const offAuthorChanged = window.desktopApi.onUserDisplayNameChanged?.((name) =>
       threadStore.setAuthor(name),
     )
@@ -6384,6 +6388,8 @@ export function App({
     saveTo: async (path, overwrite) => handleSave('save-as', true, { path, overwrite }),
   }
   useEffect(() => {
+    // Agent commands edit the workbook, and a read-only host refuses the whole channel.
+    if (readonly) return
     const handlers = mcpSheetHandlersRef
     return installSheetsMcpBridge({
       hasWorkbook: () => handlers.current?.hasWorkbook() ?? false,
