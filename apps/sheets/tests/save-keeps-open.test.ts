@@ -28,6 +28,7 @@ const file = {
   path: '/tmp/a.xlsx',
   sha256: 'b',
   sheets: [],
+  visuals: [],
 }
 
 beforeEach(() => {
@@ -60,6 +61,7 @@ function stateWith(journal: EditJournal, sheets: { id: string; name: string }[] 
       needsSaveAs: false,
       restoredFromRecovery: false,
       sheets,
+      visuals: [],
     },
   }
 }

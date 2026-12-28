@@ -743,8 +743,6 @@ async function save(
       return { ok: true, ...(result.file.path !== undefined ? { path: result.file.path } : {}) }
     }
     const written = { cells: edits.length, total, structuralOps, sheetOps }
-    // Saves again what was done while `file` was being written, on the grid as
-    // it stands: null when nothing needs that.
     // What a save would write now. Nothing when something made meanwhile cannot be saved: the written
     // file is taken all the same, and the next pass says why, with nothing written.
     const current = () => {
@@ -761,6 +759,8 @@ async function save(
     const warn = (lost: boolean) => {
       if (lost) showToast(t('appUndoneKept'), 'error')
     }
+    // Saves again what was done while `file` was being written, on the grid as
+    // it stands: null when nothing needs that.
     const again = async (
       file: WorkbookFile,
       reinstall: boolean,

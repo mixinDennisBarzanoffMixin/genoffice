@@ -96,7 +96,7 @@ export function takeLate(
   const moved = movedTabs(ctx, state, sent.order)
   // Anchors the write took out of a drawing move the ones after them.
   const anchor = movedAnchors(sent.snapshot)
-  const visuals = state.file.visuals?.flatMap((visual) => {
+  const visuals = state.file.visuals.flatMap((visual) => {
     const next = anchor(visual)
     return next ? [next] : []
   })
@@ -105,7 +105,7 @@ export function takeLate(
   ctx.rekeyRedactions?.((marks) => rekeyWritten(marks, state.editJournal, sent.snapshot, before))
   ctx.adoptSavedSession(file, sent.snapshot.structuralOps)
   // With what the write added: until a reinstall the grid shows it, and it can be changed again.
-  state.file.visuals = [...(visuals ? visuals : []), ...drawn]
+  state.file.visuals = [...visuals, ...drawn]
   ctx.setPendingEdits?.(journalSize(state.editJournal))
   // The file no longer has a removed sheet's cells, so no step may bring it
   // back, also when the save that follows fails and the grid stays.

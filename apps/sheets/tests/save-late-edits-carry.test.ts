@@ -42,7 +42,7 @@ function stateWith(journal: EditJournal, sessionId: string) {
     flags: { preloadComplete: true },
     mergedSheets: new Set<string>(),
     pivotDefinitions: new Map(),
-    file: { sessionId, needsSaveAs: false, restoredFromRecovery: false, sheets: [] },
+    file: { sessionId, needsSaveAs: false, restoredFromRecovery: false, sheets: [], visuals: [] },
   }
 }
 
@@ -98,7 +98,7 @@ describe('handleSave keeps edits made while the save IPC is pending', () => {
     recordSetRangeValues(journal, 'sheet-1', { 0: { 0: { v: 'saved' } } })
     const lazyWorkbookRef = { current: stateWith(journal, '11111111-1111-4111-8111-111111111111') }
     const reopened = stateWith(createEditJournal(), '22222222-2222-4222-8222-222222222222')
-    const file = { sessionId: reopened.file.sessionId, path: '/tmp/a.xlsx', sha256: 'b', sheets: [] }
+    const file = { sessionId: reopened.file.sessionId, path: '/tmp/a.xlsx', sha256: 'b', sheets: [], visuals: [] }
     saveWorkbookEdits.mockImplementation(async () => {
       if (editDuringSave) {
         recordSetRangeValues(journal, 'sheet-1', { 1: { 0: { v: 'late' } } })
@@ -144,7 +144,7 @@ describe('handleSave after a save that wrote only cells', () => {
     recordSetRangeValues(journal, 'sheet-1', { 0: { 0: { v: 'saved' } } })
     const state = stateWith(journal, '11111111-1111-4111-8111-111111111111')
     const lazyWorkbookRef = { current: { ...state, file: { ...state.file, path: '/tmp/a.xlsx' } } }
-    const file = { sessionId: '22222222-2222-4222-8222-222222222222', path: '/tmp/a.xlsx', sha256: 'b', sheets: [] }
+    const file = { sessionId: '22222222-2222-4222-8222-222222222222', path: '/tmp/a.xlsx', sha256: 'b', sheets: [], visuals: [] }
     saveWorkbookEdits.mockImplementation(async () => {
       recordSetRangeValues(journal, 'sheet-1', { 1: { 0: { v: 'late' } } })
       return { canceled: false, file, formulaCache }
@@ -176,7 +176,7 @@ describe('handleSave after a save that renumbered no cell', () => {
     recordStructuralOp(journal, 'sheet-1', { kind: 'merge-cells', range: merge })
     const state = stateWith(journal, '11111111-1111-4111-8111-111111111111')
     const lazyWorkbookRef = { current: { ...state, file: { ...state.file, path: '/tmp/a.xlsx' } } }
-    const file = { sessionId: '22222222-2222-4222-8222-222222222222', path: '/tmp/a.xlsx', sha256: 'b', sheets: [] }
+    const file = { sessionId: '22222222-2222-4222-8222-222222222222', path: '/tmp/a.xlsx', sha256: 'b', sheets: [], visuals: [] }
     saveWorkbookEdits.mockImplementation(async () => {
       recordStructuralOp(journal, 'sheet-1', { kind: 'unmerge-cells', range: merge })
       return { canceled: false, file, formulaCache }
@@ -203,8 +203,8 @@ describe("handleSave preserves late structural and sheet ops made during an ordi
     recordSetRangeValues(journal, "sheet-1", { 1: { 1: { v: 1500 } } })
     const lazyWorkbookRef = { current: stateWith(journal, "11111111-1111-4111-8111-111111111111") }
     const reopened = stateWith(createEditJournal(), "33333333-3333-4333-8333-333333333333")
-    const file1 = { sessionId: "22222222-2222-4222-8222-222222222222", path: "/tmp/a.xlsx", sha256: "b", sheets: [] }
-    const file2 = { sessionId: reopened.file.sessionId, path: "/tmp/a.xlsx", sha256: "c", sheets: [] }
+    const file1 = { sessionId: "22222222-2222-4222-8222-222222222222", path: "/tmp/a.xlsx", sha256: "b", sheets: [], visuals: [] }
+    const file2 = { sessionId: reopened.file.sessionId, path: "/tmp/a.xlsx", sha256: "c", sheets: [], visuals: [] }
     let calls = 0
     saveWorkbookEdits.mockImplementation(async () => {
       calls++
@@ -248,7 +248,7 @@ describe("handleSave preserves late structural and sheet ops made during an ordi
     const journal = createEditJournal()
     recordSetRangeValues(journal, "sheet-1", { 0: { 0: { v: 1 } } })
     const lazyWorkbookRef = { current: stateWith(journal, "11111111-1111-4111-8111-111111111111") }
-    const file1 = { sessionId: "22222222-2222-4222-8222-222222222222", path: "/tmp/a.xlsx", sha256: "b", sheets: [] }
+    const file1 = { sessionId: "22222222-2222-4222-8222-222222222222", path: "/tmp/a.xlsx", sha256: "b", sheets: [], visuals: [] }
     saveWorkbookEdits.mockImplementation(async () => {
       recordStructuralOp(journal, "sheet-1", { kind: "insert-rows", index: 0, count: 1 })
       return { canceled: false, file: file1, formulaCache }
