@@ -4181,6 +4181,8 @@ export function App({
     const onSelectionPointerDown = (event: PointerEvent): void => {
       if (event.button !== 0 || gridHost?.classList.contains('sheet-shape-drawing')) return
       setAiSelectionAskAnchor(null)
+      // The cell that is already current raises no SelectionChanged.
+      if (event.target instanceof HTMLCanvasElement) clearVisualSelection()
       selectionDragRef.current = {
         start: { x: event.clientX, y: event.clientY },
         initialRangeKey: activeRangeKey(),
@@ -5865,7 +5867,15 @@ export function App({
       replaceFormulaWorkbook(
         previousRuntime?.univerAPI,
         { formula: formulaRef.current, reason: opts.reason },
-        () => loadWorkbookSkeleton(previousRuntime, selected),
+        () => {
+          // Replacing the workbook moves the selection, which is not a click.
+          journalSuppression.active = true
+          try {
+            loadWorkbookSkeleton(previousRuntime, selected)
+          } finally {
+            journalSuppression.active = false
+          }
+        },
       )
     } finally {
       installingFileSkeleton.current = false
