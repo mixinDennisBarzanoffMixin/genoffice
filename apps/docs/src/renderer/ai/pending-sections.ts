@@ -93,6 +93,36 @@ function rewritePendingGenXml(
   return false
 }
 
+/** ids of sections behind unsaved breaks, clear of every block index */
+let pendingIds = -1
+
+/**
+ * The document as a save writes it: each unsaved break's paragraph holds the sectPr `xmlOf`
+ * gives its section. `json` is `pmDoc` as JSON.
+ */
+export function withPendingSectPrs<T extends { content?: T[]; attrs?: Record<string, unknown> }>(
+  json: T,
+  pmDoc: PmDocNode,
+  sections: SectionInfo[],
+  xmlOf: (sec: SectionInfo) => string,
+): T {
+  if (!sections.some((s) => s.pendingBreak)) return json
+  const { sectionOf } = topBlockSections(pmDoc, sections)
+  return {
+    ...json,
+    content: json.content?.map((node, i) => {
+      const sec = sections[sectionOf[i] ?? 0]
+      const genXml = node.attrs?.genXml
+      if (!sec?.pendingBreak || typeof genXml !== 'string' || !genXml.includes(sec.sectPrXml))
+        return node
+      return {
+        ...node,
+        attrs: { ...node.attrs, genXml: genXml.replace(sec.sectPrXml, () => xmlOf(sec)) },
+      }
+    }),
+  }
+}
+
 /**
  * The section a break inserted after top-level block `afterBlock` closes: it
  * owns the owner's blocks up to the break (by docxIndex), the owner keeps the
@@ -115,6 +145,7 @@ export function pendingSectionAt(
   return {
     ...owner,
     pendingBreak: true,
+    pendingId: --pendingIds,
     sectPrXml,
     lastBlockIndex: lastDocx ?? owner.firstBlockIndex - 1,
   }

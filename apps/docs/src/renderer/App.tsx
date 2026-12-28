@@ -243,6 +243,8 @@ import {
   withHfFieldLink,
   withHfPictureLink,
   type HfSectionState,
+  sectionId,
+  withNewPartRefs,
 } from './hf-sections'
 import { installHfFloatEdit, tagHfFloatEl } from './editor/hf-float-edit'
 import { HF_MARGIN_SKIP, hfBandAt, pageMarginBands } from './editor/hf-margin-hit'
@@ -3998,10 +4000,10 @@ export function App({
       afterBlockIndex?: number,
       // the AI tool's own section mirror (fresh between renders) and the sectPr copy it chose
       ai?: { sectPr: string; sections: SectionInfo[] },
-      // the save that follows re-reads the file and empties the undo history
+      // the desktop's save that follows re-reads the file and empties the undo history
       saveNow = true,
-    ): boolean => {
-      if (!editor || !doc) return false
+    ): SectionInfo | null => {
+      if (!editor || !doc) return null
       const pmDoc = editor.state.doc
       const live = ai?.sections ?? sections
       // an explicit block (AI tool) targets that block's section instead of the cursor's
@@ -4010,6 +4012,8 @@ export function App({
           ? activeSection
           : sectionIndexAtBlock(pmDoc, live, Math.max(afterBlockIndex, 0))
       const target = live[targetSection]
+      // a header or footer made in this session is named, so the break copies it
+      const shared = target && withNewPartRefs({ ...hfState, sections: live }, targetSection)
       const sectPrCopy =
         ai?.sectPr ||
         effectiveSectPrXml(targetSection) ||
@@ -4047,7 +4051,7 @@ export function App({
         afterBlockIndex ?? ($head.depth > 0 ? $head.index(0) : pmDoc.childCount - 1)
       const created =
         target && (ai || doc.filePath)
-          ? pendingSectionAt(pmDoc, target, breakAfter, sectPrCopy)
+          ? pendingSectionAt(pmDoc, shared!, breakAfter, sectPrCopy)
           : null
       // the section after the break is terminated by the "original current section sectPr",
       // whose w:type decides how the new section starts: always write the chosen type back
@@ -4069,6 +4073,8 @@ export function App({
       if (created) {
         setSections((prev) => {
           const next = [...prev]
+          const { headerRefs, footerRefs } = shared!
+          next[targetSection] = { ...next[targetSection]!, headerRefs, footerRefs }
           next.splice(targetSection, 0, created)
           if (next[targetSection + 1]) {
             next[targetSection + 1] = {
@@ -4097,7 +4103,7 @@ export function App({
       } else {
         setStatus(t('appSectionBreakPending'))
       }
-      return created !== null
+      return created
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- effectiveSectPrXml is rebuilt per render from the state listed here
     [
@@ -4112,12 +4118,11 @@ export function App({
       titlePgDirty,
       pgNumEdit,
       pgNumDirtySections,
+      hfState,
     ],
   )
-  // "This point forward" needs the section after the new break modelled at once: a saved
-  // document, and a caret section that is not itself waiting behind an unsaved break
-  const canApplyForward =
-    !!doc?.filePath && sections.length > 0 && !sections[activeSection]?.pendingBreak
+  // "This point forward" needs the section after the new break modelled at once: a saved document
+  const canApplyForward = !!doc?.filePath && sections.length > 0
   const insertSectionBreakRef = useRef(insertSectionBreak)
   insertSectionBreakRef.current = insertSectionBreak
 
@@ -6360,8 +6365,8 @@ export function App({
         const set = prevSecs ? prevSecs[si]?.settings : section
         let out: ReturnType<typeof hfBodyObstacles> = []
         if (cut && set) {
-          const end = prevSecs?.[si]?.lastBlockIndex
-          const hsi = end === undefined ? -1 : hfSections.findIndex((s) => s.lastBlockIndex === end)
+          const cur = prevSecs?.[si]
+          const hsi = cur ? hfSections.findIndex((s) => sectionId(s) === sectionId(cur)) : -1
           const images = hfResolveAt(hsi >= 0 ? hsi : si, 'header', cut.hf.variant).images
           out = hfBodyObstacles(
             images,
@@ -6598,9 +6603,8 @@ export function App({
           // measured and document-derived section lists agree except mid-transition:
           // bridge them by the break paragraph so the strip matches what an edit targets
           const resolveLive = (si: number, kind: 'header' | 'footer', variant: HfView) => {
-            const end = secList?.[si]?.lastBlockIndex
-            const hsi =
-              end === undefined ? -1 : hfSections.findIndex((s) => s.lastBlockIndex === end)
+            const cur = secList?.[si]
+            const hsi = cur ? hfSections.findIndex((s) => sectionId(s) === sectionId(cur)) : -1
             return hfResolveAt(hsi >= 0 ? hsi : si, kind, variant)
           }
           const pageHfOf = (
@@ -7941,7 +7945,7 @@ export function App({
         pageCount: visiblePageCount(layout.slices),
         edited: dirtyRef.current,
         hfPage: (sectionEnd, variant) => {
-          const section = secs?.findIndex((s) => s.lastBlockIndex === sectionEnd) ?? -1
+          const section = secs?.findIndex((s) => sectionId(s) === sectionEnd) ?? -1
           const i = cuts.findIndex(
             (c) => c.section === section && c.hf.variant === variant && !c.blank,
           )
@@ -11046,19 +11050,20 @@ export function App({
         const ownerIdx = sectionIndexAtBlock(pmDoc, ctx.sections, Math.max(afterBlockIndex, 0))
         const owner = ctx.sections[ownerIdx]
         const copyXml = ctx.effective[ownerIdx]
-        insertSectionBreakRef.current(
+        const created = insertSectionBreakRef.current(
           type,
           afterBlockIndex,
           copyXml ? { sectPr: copyXml, sections: ctx.sections } : undefined,
         )
-        if (!owner || !copyXml) return null
+        if (!owner || !copyXml || !created) return null
         // insertSectionBreak committed the new section to state; the mirror follows
-        const created = pendingSectionAt(pmDoc, owner, afterBlockIndex, copyXml)
         // the remainder starts with the chosen type; a pending owner's sectPr was
         // patched in place by insertSectionBreak, the others get it written on save
         const remainderXml = applySectionStartType(copyXml, type)
         const ownerNext: SectionInfo = {
           ...owner,
+          headerRefs: created.headerRefs,
+          footerRefs: created.footerRefs,
           firstBlockIndex: created.lastBlockIndex + 1,
           startType: type,
           ...(owner.pendingBreak ? { sectPrXml: remainderXml } : {}),
@@ -11333,8 +11338,26 @@ export function App({
         $head.depth > 0 &&
         breakStandsBetweenFileBlocks(editor.state.doc, $head.index(0))
       const made = insertSectionBreak(breakType, undefined, undefined, !unsaved)
-      if (made && unsaved && pageSetupUndoRef.current)
-        pageSetupUndoRef.current.madeBreak = activeSection
+      if (made && pageSetupUndoRef.current) pageSetupUndoRef.current.madeBreak = activeSection
+      // the caret's section was behind an unsaved break: what follows the new one saves from
+      // that break's paragraph
+      const behind = sections[activeSection]
+      const rewritten =
+        made && editor && behind?.pendingBreak
+          ? rewritePendingSectPrs(
+              editor,
+              [
+                ...sections.slice(0, activeSection),
+                made,
+                { ...behind, sectPrXml: applySectionStartType(behind.sectPrXml, breakType) },
+                ...sections.slice(activeSection + 1),
+              ],
+              (s, i) =>
+                i === activeSection + 1
+                  ? applySectionSettings(s.sectPrXml, change(s.settings))
+                  : null,
+            )[activeSection + 1]!.sectPrXml
+          : null
       const shift = made ? 1 : 0
       const from = activeSection + shift
       const count = sections.length + shift
@@ -11345,7 +11368,10 @@ export function App({
             : {
                 ...s,
                 settings: change(s.settings),
-                sectPrXml: (i > from && patched[i - shift]?.sectPrXml) || s.sectPrXml,
+                sectPrXml:
+                  (i === from && rewritten) ||
+                  (i > from && patched[i - shift]?.sectPrXml) ||
+                  s.sectPrXml,
               },
         ),
       )
@@ -11407,17 +11433,28 @@ export function App({
     },
     onSectionStart: (type: SectionInfo['startType']) => {
       const sec = sections[activeSection]
-      if (sec?.pendingBreak || type === activeStartType) return
+      if (type === activeStartType) return
       armPageSetupUndo()
+      // behind an unsaved break the type is written into the break's paragraph
+      const sectPrXml = sec?.pendingBreak ? applySectionStartType(sec.sectPrXml, type) : null
+      if (sectPrXml && editor) patchPendingSectPr(editor, sections, activeSection, sectPrXml)
       if (sec)
         setSections((prev) =>
-          prev.map((s, i) => (i === activeSection ? { ...s, startType: type } : s)),
+          prev.map((s, i) =>
+            i === activeSection
+              ? { ...s, startType: type, ...(sectPrXml ? { sectPrXml } : {}) }
+              : s,
+          ),
         )
+      if (sectPrXml) return
       if (sections.length <= 1 || activeSection === sections.length - 1) setTrailingStartType(type)
       else setSectionsDirty((d) => (d.includes(activeSection) ? d : [...d, activeSection]))
     },
-    onInsertSectionBreak: (type: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage') =>
-      insertSectionBreak(type),
+    onInsertSectionBreak: (type: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage') => {
+      armPageSetupUndo()
+      if (insertSectionBreak(type) && pageSetupUndoRef.current)
+        pageSetupUndoRef.current.madeBreak = activeSection
+    },
     onPageColor: (next: string | null) => {
       armPageSetupUndo()
       setPageColor(next)
@@ -13781,7 +13818,6 @@ export function App({
           sectionIndex={activeSection}
           section={(sections[activeSection]?.settings ?? section)!}
           startType={activeStartType}
-          startLocked={!!sections[activeSection]?.pendingBreak}
           gutterAtTop={gutterAtTop}
           multiSection={sections.length > 1}
           mirror={mirrorMargins}

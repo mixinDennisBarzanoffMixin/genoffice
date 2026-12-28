@@ -15,7 +15,13 @@ import { inlineSegments, type InlineRun, type InlineSegments } from '../text-lay
 import { MultiSelect } from './multi-select'
 import { PointerSelectionExtension } from './pointer-selection'
 import { retypedCellParas } from './retyped-cell-paras'
-import { pictureDisplaySrc, type PictureVector } from './picture-vectors'
+import {
+  pictureDisplaySrc,
+  pictureVectorAttr,
+  rememberPictureVector,
+  type PictureVector,
+} from './picture-vectors'
+import { SVG_FALLBACK_SCALE } from './svg-raster'
 import { CrossCellDrag } from './cross-cell-drag'
 import { Editor, Extension, Node, type AnyExtension } from '@tiptap/core'
 import { SHAPE_INLINE_WRAP } from './floating-z-order'
@@ -4312,6 +4318,21 @@ const imageMetaJson = (attrs: Record<string, unknown>): string =>
     imageWrap: attrs.imageWrap ?? null,
   })
 
+const SVG_DATA_URL = 'data:image/svg+xml;base64,'
+/** where a copy without the desktop clipboard keeps the SVG beside the PNG it carries */
+const VECTOR_ATTR = 'data-image-vector'
+
+/**
+ * The SVG of a pasted picture, for the node and for the save, which writes it beside the bitmap
+ * again.
+ */
+function pastedVector(el: Element, bitmapUrl: string): PictureVector | null {
+  const url = el.closest(`[${VECTOR_ATTR}]`)?.getAttribute(VECTOR_ATTR)
+  if (!url?.startsWith(SVG_DATA_URL)) return null
+  rememberPictureVector(bitmapUrl.slice(bitmapUrl.indexOf(',') + 1), url.slice(SVG_DATA_URL.length))
+  return pictureVectorAttr(bitmapUrl, url)
+}
+
 export const ImageCopyExtension = Extension.create({
   name: 'imageClipboardCopy',
   addProseMirrorPlugins() {
@@ -4336,11 +4357,13 @@ export const ImageCopyExtension = Extension.create({
         const img = dom?.querySelector?.('img.doc-protected-img') as HTMLImageElement | null
         if (!img || !img.naturalWidth || !img.naturalHeight) return false
         const canvas = document.createElement('canvas')
-        canvas.width = img.naturalWidth
-        canvas.height = img.naturalHeight
+        // an SVG has no pixels of its own: its bitmap gets those a fallback bitmap holds
+        const scale = dataUrl.startsWith(SVG_DATA_URL) ? SVG_FALLBACK_SCALE : 1
+        canvas.width = img.naturalWidth * scale
+        canvas.height = img.naturalHeight * scale
         const ctx = canvas.getContext('2d')
         if (!ctx) return false
-        ctx.drawImage(img, 0, 0)
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
         try {
           dataUrl = canvas.toDataURL('image/png')
         } catch {
@@ -4359,6 +4382,8 @@ export const ImageCopyExtension = Extension.create({
           node.content,
         )
         const copy = view.serializeForClipboard(new Slice(Fragment.from(png), 0, 0))
+        if (drawn.startsWith(SVG_DATA_URL))
+          copy.dom.querySelector('[data-image-meta]')?.setAttribute(VECTOR_ATTR, drawn)
         event.clipboardData.setData('text/html', copy.dom.innerHTML)
         event.clipboardData.setData('text/plain', copy.text)
         event.preventDefault()
@@ -4638,6 +4663,7 @@ export const DocProtected = Node.create({
         blockType: 'image',
         label: 'Image',
         imageDataUrl: src,
+        imageVector: pastedVector(el, src),
         imageWidthPx: num(meta.imageWidthPx) ?? num(img?.width) ?? null,
         imageHeightPx: num(meta.imageHeightPx) ?? num(img?.height) ?? null,
         imageAlign: str(meta.imageAlign),
@@ -4675,6 +4701,7 @@ export const DocProtected = Node.create({
             blockType: 'image',
             label: 'Image',
             imageDataUrl: src,
+            imageVector: pastedVector(img, src),
             imageWidthPx: num(meta.imageWidthPx) ?? (img.width || null),
             imageHeightPx: num(meta.imageHeightPx) ?? (img.height || null),
             imageAlign: str(meta.imageAlign),

@@ -3,7 +3,8 @@
  * pagination heights, print preview, the AI tool, the save path).
  *
  * A section is identified by its break paragraph (lastBlockIndex): positions
- * shift when breaks are inserted or deleted, the paragraph does not. Per
+ * shift when breaks are inserted or deleted, the paragraph does not. One behind
+ * an unsaved break has an id of its own (sectionId). Per
  * (section, kind, variant) the pending state is one of:
  *   - an own part with pending content   → `edits[editKey(...)]`
  *   - an own part deleted (Link to Previous switched on) → `links[linkKey(...)]`
@@ -13,8 +14,11 @@
  * since the save rewrites that shared part. No section is special-cased.
  */
 import {
+  injectIntoSectPr,
+  NEW_HF_REF_PREFIX,
   NEW_PICTURE_TOKEN_PREFIX,
   pictureLinkToken,
+  removeHfReference,
   retargetImageBlip,
   withPictureLink,
   type BlockLinkField,
@@ -77,6 +81,9 @@ export function variantKey(kind: HfKind, variant: Exclude<HfView, 'default'>): H
   return `${kind}${variant === 'first' ? 'First' : 'Even'}`
 }
 
+export const sectionId = (sec: Pick<SectionInfo, 'lastBlockIndex' | 'pendingId'>): number =>
+  sec.pendingId ?? sec.lastBlockIndex
+
 export function editKey(sectionEnd: number, kind: HfKind, variant: HfView): string {
   return variant === 'default' ? `${sectionEnd}:${kind}` : `${sectionEnd}:${kind}:${variant}`
 }
@@ -135,8 +142,8 @@ function pendingForRef(
 ): HeaderFooter | undefined {
   for (const sec of state.sections) {
     if (refOf(sec, kind, variant) !== rId) continue
-    if (state.links[linkKey(sec.lastBlockIndex, kind, variant)]) continue
-    const edited = state.edits[editKey(sec.lastBlockIndex, kind, variant)]
+    if (state.links[linkKey(sectionId(sec), kind, variant)]) continue
+    const edited = state.edits[editKey(sectionId(sec), kind, variant)]
     if (edited) return edited
   }
   return undefined
@@ -203,7 +210,7 @@ export function ownHf(
   const sec = state.sections[si]
   const single = state.sections.length <= 1
   if (!sec && !single) return undefined
-  if (sec && state.links[linkKey(sec.lastBlockIndex, kind, variant)]) return undefined
+  if (sec && state.links[linkKey(sectionId(sec), kind, variant)]) return undefined
   const rId = refOf(sec, kind, variant)
   const parts = state.parsed?.hfParts
   const images = rId
@@ -211,7 +218,7 @@ export function ownHf(
     : single
       ? docImages(state.parsed, kind, variant)
       : undefined
-  const own = sec ? state.edits[editKey(sec.lastBlockIndex, kind, variant)] : undefined
+  const own = sec ? state.edits[editKey(sectionId(sec), kind, variant)] : undefined
   if (own) return { value: own, images: withHfPictureEdits(images, own) }
   if (rId) {
     const shared = pendingForRef(state, kind, variant, rId)
@@ -268,7 +275,24 @@ export function hfCommitTarget(
   if (ownerAtOpen !== undefined && owner !== ownerAtOpen && owner !== si) return null
   const sec = state.sections[owner]
   if (!sec) return null
-  return { key: editKey(sec.lastBlockIndex, kind, variant), owner }
+  // behind an unsaved break, a shared part's edit is held by the section that stays if the break goes
+  const holder =
+    sec.pendingId === undefined
+      ? sec
+      : (sharers(state, sec, kind, variant).find((s) => s.pendingId === undefined) ?? sec)
+  return { key: editKey(sectionId(holder), kind, variant), owner }
+}
+
+/** the other sections naming the part `sec` names, which the save writes once for all of them */
+function sharers(state: HfSectionState, sec: SectionInfo, kind: HfKind, variant: HfView) {
+  const rId = refOf(sec, kind, variant)
+  if (!rId) return []
+  return state.sections.filter(
+    (s) =>
+      s !== sec &&
+      refOf(s, kind, variant) === rId &&
+      !state.links[linkKey(sectionId(s), kind, variant)],
+  )
 }
 
 /** the pending maps after writing `next` to the strip of section `si` */
@@ -282,10 +306,15 @@ export function withHfEdit(
 ): Pick<HfSectionState, 'edits' | 'links'> | null {
   const target = hfCommitTarget(state, si, kind, variant, ownerAtOpen)
   if (!target) return null
-  return {
-    edits: { ...state.edits, [target.key]: hfTextCommit(state.edits[target.key], next) },
-    links: state.links,
-  }
+  // one pending content per part: an older one held by another section of the part gives way
+  const stale = sharers(state, state.sections[target.owner]!, kind, variant)
+    .concat(state.sections[target.owner]!)
+    .map((s) => editKey(sectionId(s), kind, variant))
+    .filter((key) => key !== target.key && state.edits[key])
+  const edits = { ...state.edits }
+  const prev = edits[target.key] ?? edits[stale[0]!]
+  for (const key of stale) delete edits[key]
+  return { edits: { ...edits, [target.key]: hfTextCommit(prev, next) }, links: state.links }
 }
 
 /**
@@ -349,10 +378,10 @@ export function hfPictureLinkRows(state: HfSectionState): HfPictureLinkRow[] {
       for (const variant of HF_VIEWS) {
         const rId = refOf(sec, kind, variant)
         const linked = rId && !seen.has(rId) ? parts[rId]?.linkedPictures : undefined
-        if (!rId || !linked || state.links[linkKey(sec.lastBlockIndex, kind, variant)]) continue
+        if (!rId || !linked || state.links[linkKey(sectionId(sec), kind, variant)]) continue
         seen.add(rId)
         const pending =
-          state.edits[editKey(sec.lastBlockIndex, kind, variant)] ??
+          state.edits[editKey(sectionId(sec), kind, variant)] ??
           pendingForRef(state, kind, variant, rId)
         const rewritten = pending && !pending.pictureOnly && !pending.keepContent
         for (const picture of linked) {
@@ -491,10 +520,10 @@ export function hfFieldLinkRows(state: HfSectionState): HfFieldLinkRow[] {
       for (const variant of HF_VIEWS) {
         const rId = refOf(sec, kind, variant)
         const fields = rId && !seen.has(rId) ? parts[rId]?.linkFields : undefined
-        if (!rId || !fields || state.links[linkKey(sec.lastBlockIndex, kind, variant)]) continue
+        if (!rId || !fields || state.links[linkKey(sectionId(sec), kind, variant)]) continue
         seen.add(rId)
         const pending =
-          state.edits[editKey(sec.lastBlockIndex, kind, variant)] ??
+          state.edits[editKey(sectionId(sec), kind, variant)] ??
           pendingForRef(state, kind, variant, rId)
         if (pending && !pending.pictureOnly && !pending.keepContent) continue
         for (const field of fields) {
@@ -593,7 +622,7 @@ export function withHfLink(
 ): Pick<HfSectionState, 'edits' | 'links'> | null {
   const sec = state.sections[si]
   if (!sec || si === 0) return null
-  const key = editKey(sec.lastBlockIndex, kind, variant)
+  const key = editKey(sectionId(sec), kind, variant)
   if (on) {
     const { [key]: _dropped, ...edits } = state.edits
     return { edits, links: { ...state.links, [key]: true } }
@@ -655,6 +684,49 @@ export function withHfFieldResults(
   return out
 }
 
+const HF_REF_VIEWS = HF_KINDS.flatMap((kind) => HF_VIEWS.map((variant) => ({ kind, variant })))
+
+/** what a part the file does not have yet is named by until a save makes it */
+const newPartRef = (id: number, kind: HfKind, variant: HfView): string =>
+  `${NEW_HF_REF_PREFIX}${id}-${kind}-${variant}`
+
+/** the name the section's part of a slot goes by: its reference, or a new part's placeholder */
+function partRef(state: HfSectionState, sec: SectionInfo, kind: HfKind, variant: HfView) {
+  const rId = refOf(sec, kind, variant)
+  if (rId) return rId
+  return state.edits[editKey(sectionId(sec), kind, variant)]
+    ? newPartRef(sectionId(sec), kind, variant)
+    : undefined
+}
+
+/**
+ * The section as a break inserted in it copies it: a part made in this session is named already,
+ * so the section before the break shows it too, as it would had a save made the part in between.
+ */
+export function withNewPartRefs(state: HfSectionState, si: number): SectionInfo {
+  const sec = state.sections[si]!
+  return HF_REF_VIEWS.reduce((out, { kind, variant }) => {
+    const ref = partRef(state, sec, kind, variant)
+    if (!ref || refOf(sec, kind, variant)) return out
+    const field = kind === 'header' ? 'headerRefs' : 'footerRefs'
+    return { ...out, [field]: { ...out[field], [variant]: ref } }
+  }, sec)
+}
+
+/**
+ * The sectPr a save writes for a section behind an unsaved break. Its paragraph holds a copy
+ * made when the break was, so the references it needs and the ones unlinked since are put in here.
+ */
+export function pendingSectPrXml(state: HfSectionState, sec: SectionInfo): string {
+  return HF_REF_VIEWS.reduce((xml, { kind, variant }) => {
+    const bare = removeHfReference(xml, kind, variant)
+    if (state.links[linkKey(sectionId(sec), kind, variant)]) return bare
+    const ref = partRef(state, sec, kind, variant)
+    if (!ref || bare !== xml) return xml
+    return injectIntoSectPr(xml, `<w:${kind}Reference w:type="${variant}" r:id="${ref}"/>`)
+  }, sec.sectPrXml)
+}
+
 /**
  * The engine's save options for the pending state. The final section's parts
  * go through the trailing-sectPr options (they also carry the watermark and
@@ -664,16 +736,27 @@ export function withHfFieldResults(
 export function hfSaveOptions(state: HfSectionState): HfSaveOptions {
   const out: HfSaveOptions = {}
   const last = state.sections[state.sections.length - 1]
-  const lastEnd = last?.lastBlockIndex
+  const lastEnd = last && sectionId(last)
   const sectionHf: NonNullable<HfSaveOptions['sectionHf']> = []
   for (const [key, hf] of Object.entries(state.edits)) {
     const { sectionEnd, kind, variant } = parseEditKey(key)
     if (state.links[key]) continue
+    const sec = state.sections.find((s) => sectionId(s) === sectionEnd)
+    // the section left with the break that made it: an undo can bring both back
+    if (!sec && sectionEnd < -1) continue
+    // named where no block of the file leads to the part: behind an unsaved break, or a new part
+    // that such a section shares
+    const ref =
+      sec &&
+      (sec.pendingId !== undefined || refOf(sec, kind, variant)?.startsWith(NEW_HF_REF_PREFIX))
+        ? partRef(state, sec, kind, variant)
+        : undefined
+    const part = ref ? { ...hf, ref } : hf
     if (sectionEnd === lastEnd) {
       const slot =
         variant === 'default' ? kind : (`${kind}${variant === 'first' ? 'First' : 'Even'}` as const)
-      out[slot] = hf
-    } else sectionHf.push({ lastBlockIndex: sectionEnd, kind, variant, hf })
+      out[slot] = part
+    } else sectionHf.push({ lastBlockIndex: sectionEnd, kind, variant, hf: part })
   }
   if (sectionHf.length) out.sectionHf = sectionHf
   const unlink = Object.keys(state.links).map((key) => {

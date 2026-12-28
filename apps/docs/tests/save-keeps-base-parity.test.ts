@@ -25,8 +25,8 @@ import {
   resolveComment,
 } from '../src/renderer/review-actions'
 import { allocateListNumId, restartNumbering } from '../src/renderer/numbering-actions'
-import { withHfEdit } from '../src/renderer/hf-sections'
-import { pendingSectionAt } from '../src/renderer/ai/pending-sections'
+import { withHfEdit, withNewPartRefs } from '../src/renderer/hf-sections'
+import { dropRemovedPendingSections, pendingSectionAt } from '../src/renderer/ai/pending-sections'
 import { insertPictureAtSelection } from '../src/renderer/editor/insert-picture'
 
 ;(globalThis as { CSS?: unknown }).CSS ??= { escape: (s: string) => s }
@@ -212,14 +212,23 @@ async function tool(doc: Doc, name: string, input: State) {
 const blockOf = (editor: Editor, text: string) =>
   editor.state.doc.resolve(at(editor, text)).index(0)
 
-const header = (doc: Doc, kind: 'header' | 'footer', text: string) => {
-  const next = withHfEdit(
-    { sections: doc.ctx.sections, edits: doc.ctx.sectionHfEdits, links: doc.ctx.hfLinks },
-    doc.ctx.sections.length - 1,
-    kind,
-    'default',
-    { text, pageNumber: false, paras: [{ runs: [{ text }] }] } as never,
-  )
+const hfState = (doc: Doc) => ({
+  sections: doc.ctx.sections,
+  edits: doc.ctx.sectionHfEdits,
+  links: doc.ctx.hfLinks,
+})
+
+const header = (
+  doc: Doc,
+  kind: 'header' | 'footer',
+  text: string,
+  section = doc.ctx.sections.length - 1,
+) => {
+  const next = withHfEdit(hfState(doc), section, kind, 'default', {
+    text,
+    pageNumber: false,
+    paras: [{ runs: [{ text }] }],
+  } as never)
   expect(next).not.toBeNull()
   doc.ctx.sectionHfEdits = next!.edits
 }
@@ -321,7 +330,7 @@ const EDITS: Record<string, { body?: boolean; run: (doc: Doc, n: number) => unkn
   },
   editNote: {
     run: (doc, n) => {
-      doc.ctx.footnotes = doc.ctx.footnotes.map((f: State) =>
+      doc.ctx.footnotes = doc.ctx.footnotes.map((f) =>
         f.id === '1' ? { id: '1', text: `Changed note ${n}` } : f,
       )
       doc.ctx.notesDirty = true
@@ -329,6 +338,8 @@ const EDITS: Record<string, { body?: boolean; run: (doc: Doc, n: number) => unkn
   },
   header: { run: (doc, n) => header(doc, 'header', `Head ${n}`) },
   footer: { run: (doc, n) => header(doc, 'footer', `Foot ${n}`) },
+  // the strip of the first section: the one before the break, once there is a break
+  headerBefore: { run: (doc, n) => header(doc, 'header', `Before ${n}`, 0) },
   tracked: {
     run: (doc, n) => {
       doc.editor.storage.trackChanges.enabled = true
@@ -338,7 +349,7 @@ const EDITS: Record<string, { body?: boolean; run: (doc: Doc, n: number) => unkn
   },
   pageSetup: {
     run: (doc, n) => {
-      doc.ctx.section = { ...doc.ctx.section, marginLeft: 1000 + n }
+      doc.ctx.section = { ...doc.ctx.section!, marginLeft: 1000 + n }
       doc.ctx.sectionDirty = true
     },
   },
@@ -356,7 +367,7 @@ const EDITS: Record<string, { body?: boolean; run: (doc: Doc, n: number) => unkn
   },
   fonts: {
     run: (doc, n) => {
-      doc.ctx.defaultFonts = { ascii: n % 2 ? 'Arial' : 'Georgia' }
+      doc.ctx.defaultFonts = { font: n % 2 ? 'Arial' : 'Georgia' }
     },
   },
   style: {
@@ -369,7 +380,7 @@ const EDITS: Record<string, { body?: boolean; run: (doc: Doc, n: number) => unkn
   },
   properties: {
     run: (doc, n) => {
-      doc.ctx.propertyChanges = { title: `Title ${n}` }
+      doc.ctx.propertyChanges = { core: { title: `Title ${n}` } }
       doc.ctx.dirtyRef.current = true
     },
   },
@@ -467,13 +478,14 @@ const EDITS: Record<string, { body?: boolean; run: (doc: Doc, n: number) => unkn
       const index = blockOf(doc.editor, 'Bravo')
       // as the App's effectiveSectPrXml: the break copies the section as it stands, unsaved page setup included
       const base = doc.ctx.sections[0].sectPrXml
-      const setup = doc.ctx.sectionDirty ? applySectionSettings(base, doc.ctx.section) : base
+      const setup = doc.ctx.sectionDirty ? applySectionSettings(base, doc.ctx.section!) : base
       const titled = doc.ctx.titlePgDirty ? applyTitlePg(setup, doc.ctx.titlePg) : setup
       const pg = doc.ctx.pgNumEdit
       const sectPr = pg ? applyPageNumType(titled, pg.fmt, pg.start, pg.chapter) : titled
       let pos = 0
       for (let i = 0; i <= index; i++) pos += doc.editor.state.doc.child(i).nodeSize
-      const sec = pendingSectionAt(doc.editor.state.doc, doc.ctx.sections[0], index, sectPr)
+      const shared = withNewPartRefs(hfState(doc), 0)
+      const sec = pendingSectionAt(doc.editor.state.doc, shared, index, sectPr)
       doc.editor.commands.insertContentAt(pos, {
         type: 'docProtected',
         attrs: {
@@ -483,10 +495,14 @@ const EDITS: Record<string, { body?: boolean; run: (doc: Doc, n: number) => unkn
           genXml: `<w:p><w:pPr>${sectPr}</w:pPr></w:p>`,
         },
       })
-      doc.ctx.sections = [sec, ...doc.ctx.sections]
+      doc.ctx.sections = [sec, shared, ...doc.ctx.sections.slice(1)]
     },
   },
 }
+
+// jsdom keeps every parsed document listening to its window, so each parse is slower than the last:
+// a part is checked once
+const wellFormed = new Set<string>()
 
 /**
  * The parts of a file, without what a save is free to choose. Ignored, each a generated id or clock:
@@ -500,8 +516,11 @@ async function stored(path: string) {
   const zip = await JSZip.loadAsync(await readFile(path))
   const text = async (name: string) => (await zip.file(name)?.async('string')) ?? ''
   for (const name of Object.keys(zip.files).filter((n) => /\.(xml|rels)$/.test(n))) {
-    const parsed = new DOMParser().parseFromString(await text(name), 'application/xml')
+    const xml = await text(name)
+    if (wellFormed.has(xml)) continue
+    const parsed = new DOMParser().parseFromString(xml, 'application/xml')
     expect(parsed.getElementsByTagName('parsererror').length, `${name} is well-formed`).toBe(0)
+    wellFormed.add(xml)
   }
   const targets = new Map<string, string>()
   for (const name of Object.keys(zip.files).filter((n) => n.endsWith('.rels'))) {
@@ -585,11 +604,21 @@ const withoutWatermarkStrips = (parts: Record<string, string>) => ({
   ),
 })
 
+// A watermark on first and even pages needs headers there. Once it is removed, a save that reloads
+// keeps them as blank strips, which one from the opened base never writes: they show the same.
+const withoutBlankStrips = (parts: Record<string, string>) => ({
+  ...parts,
+  'word/document.xml': parts['word/document.xml'].replace(
+    /<w:headerReference w:type="(first|even)" r:id="part:<w:hdr><w:p><w:pPr><w:jc w:val="center"\/><\/w:pPr><\/w:p><\/w:hdr>"\/>/g,
+    '',
+  ),
+})
+
 /** What opening the saved file shows, and what saving it again stores. */
 async function read(doc: Doc) {
   await doc.reopen()
   const { ctx } = doc
-  const parsed = ctx.doc.parsed
+  const parsed = ctx.doc!.parsed
   const shown = {
     body: doc.editor.getJSON(),
     comments: ctx.comments.map(({ paraId, ...rest }: State) => rest),
@@ -656,12 +685,17 @@ async function run(seed: number, keepsBase: boolean) {
     }
     files.push(await write(doc, label))
     // undo and redo of what was just saved, each saved: back and forth again gives the same file
-    if (keepsBase && EDITS[name].body && name !== 'sectionBreak' && doc.editor.can().undo()) {
+    if (keepsBase && EDITS[name].body && doc.editor.can().undo()) {
       const edited = doc.editor.state.doc
+      const sections = doc.ctx.sections
       doc.editor.commands.undo()
       if (!doc.editor.state.doc.eq(edited)) {
+        // as the App: a break taken back takes its section along, and redoing it brings it back
+        const live = dropRemovedPendingSections(doc.editor.state.doc, sections)
+        if (live) doc.ctx.sections = live.sections
         await write(doc, `${label} undone`)
         doc.editor.commands.redo()
+        doc.ctx.sections = sections
         expect(await write(doc, `${label} redone`), `${label}: redo restores the file`).toEqual(
           files[n],
         )
@@ -683,18 +717,28 @@ describe('a save that keeps its base stores what a save that reloads stores', ()
         // is put on those new headers too with the base kept, the reloading save leaves them out.
         const spread =
           until.includes('watermark') && until.indexOf('watermark') < until.indexOf('pageNumbers')
-        expect(spread ? withoutWatermarkStrips(keeps.files[n]) : keeps.files[n], label).toEqual(
-          reload.files[n],
-        )
+        const removed =
+          until.includes('removals') && until.indexOf('watermark') < until.indexOf('removals')
+        const shown = removed ? withoutBlankStrips : (parts: Record<string, string>) => parts
+        expect(
+          shown(spread ? withoutWatermarkStrips(keeps.files[n]) : keeps.files[n]),
+          label,
+        ).toEqual(shown(reload.files[n]))
       }
       const reopened = await read(keeps.doc)
       const names = keeps.names
       const spread =
         names.includes('watermark') && names.indexOf('watermark') < names.indexOf('pageNumbers')
+      const rewritten = await read(reload.doc)
       expect(
-        spread ? { ...reopened, saved: withoutWatermarkStrips(reopened.saved) } : reopened,
+        {
+          ...reopened,
+          saved: withoutBlankStrips(
+            spread ? withoutWatermarkStrips(reopened.saved) : reopened.saved,
+          ),
+        },
         `seed ${seed}: reopened`,
-      ).toEqual(await read(reload.doc))
+      ).toEqual({ ...rewritten, saved: withoutBlankStrips(rewritten.saved) })
       expect(reopened.comments.filter((c: State) => c.parentId === '0')).toHaveLength(1)
     }, 60_000)
   }
@@ -711,6 +755,24 @@ describe('a save that keeps its base stores what a save that reloads stores', ()
     }
     expect(files[1]).toEqual(files[0])
   }, 60_000)
+
+  // the break ends on the block its own section ends on: the two stay apart all the same
+  it.each([true, false])(
+    'a header typed before a saved break is stored there (header there before: %s)',
+    async (headed) => {
+      const files = []
+      for (const keepsBase of [false, true]) {
+        const doc = await open(keepsBase, !headed)
+        doc.editor.commands.setTextSelection(at(doc.editor, 'closing'))
+        await EDITS.sectionBreak.run(doc, 1)
+        await write(doc, 'break')
+        await EDITS.headerBefore.run(doc, 2)
+        files.push(await write(doc, 'header'))
+      }
+      expect(files[1]).toEqual(files[0])
+    },
+    60_000,
+  )
 
   it('undo to the start gives the opened document back', async () => {
     const doc = await open(true)
