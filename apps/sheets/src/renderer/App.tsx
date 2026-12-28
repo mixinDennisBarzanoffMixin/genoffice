@@ -704,9 +704,15 @@ function dateTextKind(value: string): 'date-like' | 'text' {
 export function App({
   queuedWorkbookAtBoot = false,
   readonly = false,
+  retire = (dispose) => dispose(),
 }: {
   queuedWorkbookAtBoot?: boolean
   readonly?: boolean
+  /**
+   * Takes Univer's disposal from a host that unmounts this editor, to run it once the unmount has returned:
+   * Univer draws its own React root, which cannot be unmounted while this one is (opencode-veritly#1376).
+   */
+  retire?: (dispose: () => void) => void
 } = {}): React.JSX.Element {
   const immutable = useRef(false)
   const adapterRef = useRef(new InMemoryWorkbookAdapter(initialSnapshot))
@@ -4399,7 +4405,7 @@ export function App({
       if (lazyState) {
         void window.desktopApi.closeWorkbook(lazyState.file.sessionId)
       }
-      runtime.univer.dispose()
+      retire(() => runtime.univer.dispose())
       univerRef.current = null
     }
   }, [])
