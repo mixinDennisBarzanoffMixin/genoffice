@@ -86,6 +86,13 @@ function editEntry(e: KeyboardEvent, ctx: ActionCtx): Partial<EditingState> | nu
   return e.key === 'Enter' ? { selectAll: true } : {}
 }
 
+/** ⌘V outside a text field: a text field keeps the browser's own paste */
+export function handleGlobalPaste(ctx: ActionCtx, e: ClipboardEvent): void {
+  if (ctx.slideShow || ctx.presenter || ctx.editing || inTextField()) return
+  e.preventDefault()
+  void clipboardActions.pasteClipboard(ctx)
+}
+
 // Shortcuts: ⌘/Ctrl+Z undo, ⇧⌘Z / Ctrl+Y redo, ⌘/Ctrl+=/-/0 zoom,
 // Delete/Backspace delete selection, arrow keys nudge selection
 export function handleGlobalKeydown(
@@ -271,8 +278,7 @@ export function handleGlobalKeydown(
       void clipboardActions.pasteFormat(ctx)
       return
     }
-    e.preventDefault()
-    void clipboardActions.pasteClipboard(ctx)
+    // the browser's own paste event follows, and carries what it may not be asked for otherwise
     return
   }
   // Cells picked in a table: arrows and Tab move the pick, Shift+arrow extends it, Enter or

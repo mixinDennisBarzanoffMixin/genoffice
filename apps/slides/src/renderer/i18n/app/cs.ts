@@ -206,6 +206,7 @@ export const cs = {
   appStatusCommentAdded: 'Komentář přidán',
   appStatusKeepOneSlide: 'Nelze odstranit; musí zůstat alespoň jeden snímek',
   appStatusSlideCopied: 'Snímek zkopírován — vložte ho do libovolné otevřené prezentace',
+  appStatusClipboardDenied: 'Prohlížeč nepovolil přístup ke schránce. Stiskněte Ctrl+V nebo tomuto webu přístup ke schránce povolte.',
   appStatusSlideCopyFailed: 'Snímek se nepodařilo zkopírovat',
   appStatusSlideCut: 'Snímek vyjmut — vložte ho do libovolné otevřené prezentace',
   appStatusSlidePasteFailed: 'Snímek se nepodařilo vložit',

@@ -640,6 +640,30 @@ let elementClipboard: {
   senderId: number
 } | null = null
 
+/** What a host that keeps copies on its own clipboard takes out of this app and puts back */
+export type SlidesClip =
+  | { kind: 'slides'; bundles: SlideBundle[]; pngs?: string[] }
+  | { kind: 'elements'; items: ElementClipboardItem[] }
+
+export function takeSlidesClip(kind: SlidesClip['kind']): SlidesClip | null {
+  if (kind === 'slides') return slideClipboard && { kind, ...slideClipboard }
+  return elementClipboard && { kind, items: elementClipboard.items }
+}
+
+export function putSlidesClip(clip: SlidesClip): void {
+  if (clip.kind === 'slides') {
+    slideClipboard = { bundles: clip.bundles, ...(clip.pngs ? { pngs: clip.pngs } : {}) }
+    return
+  }
+  // no page here was copied from, so the first paste lands where the element was
+  elementClipboard = {
+    items: clip.items,
+    cascade: newPasteCascade(null),
+    token: randomUUID(),
+    senderId: 0,
+  }
+}
+
 /** Shell hook: the deck's file took a new name or folder; everything keyed on the path follows */
 let slidesFileMovedHook: ((oldPath: string, newPath: string) => void) | null = null
 export function setSlidesFileMovedHook(

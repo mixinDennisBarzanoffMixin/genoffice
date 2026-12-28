@@ -207,6 +207,7 @@ export const ja = {
   appStatusCommentAdded: 'コメントを追加しました',
   appStatusKeepOneSlide: '少なくとも 1 枚のスライドが必要なため、削除できません',
   appStatusSlideCopied: 'スライドをコピーしました。他のファイルに貼り付けられます',
+  appStatusClipboardDenied: 'ブラウザーがクリップボードを許可しませんでした。Ctrl+V を押すか、このサイトにクリップボードの使用を許可してください。',
   appStatusSlideCopyFailed: 'スライドをコピーできませんでした',
   appStatusSlideCut: 'スライドを切り取りました。他のファイルに貼り付けられます',
   appStatusSlidePasteFailed: 'スライドを貼り付けられませんでした',

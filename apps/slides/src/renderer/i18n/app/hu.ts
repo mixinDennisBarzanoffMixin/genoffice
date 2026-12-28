@@ -213,6 +213,7 @@ export const hu = {
   appStatusCommentAdded: 'Megjegyzés hozzáadva',
   appStatusKeepOneSlide: 'A törlés nem lehetséges; legalább egy diának maradnia kell',
   appStatusSlideCopied: 'Dia másolva — illeszd be bármelyik megnyitott bemutatóba',
+  appStatusClipboardDenied: 'A böngésző nem engedélyezte a vágólapot. Nyomja meg a Ctrl+V billentyűket, vagy engedélyezze a vágólapot ennek az oldalnak.',
   appStatusSlideCopyFailed: 'A dia másolása nem sikerült',
   appStatusSlideCut: 'Dia kivágva — illeszd be bármelyik megnyitott bemutatóba',
   appStatusSlidePasteFailed: 'A dia beillesztése nem sikerült',

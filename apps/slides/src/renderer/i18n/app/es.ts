@@ -213,6 +213,7 @@ export const es = {
   appStatusCommentAdded: 'Comentario agregado',
   appStatusKeepOneSlide: 'No se puede eliminar; debe quedar al menos una diapositiva',
   appStatusSlideCopied: 'Diapositiva copiada: péguela en otra presentación',
+  appStatusClipboardDenied: 'El navegador no permitió usar el portapapeles. Pulse Ctrl+V o permita a este sitio acceder al portapapeles.',
   appStatusSlideCopyFailed: 'No se pudo copiar la diapositiva',
   appStatusSlideCut: 'Diapositiva cortada: pégala en cualquier archivo abierto',
   appStatusSlidePasteFailed: 'No se pudo pegar la diapositiva',

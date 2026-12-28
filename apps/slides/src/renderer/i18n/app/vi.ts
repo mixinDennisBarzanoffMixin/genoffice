@@ -203,6 +203,7 @@ export const vi = {
   appStatusCommentAdded: 'Đã thêm nhận xét',
   appStatusKeepOneSlide: 'Không thể xóa; phải giữ lại ít nhất một trang chiếu',
   appStatusSlideCopied: 'Đã sao chép trang chiếu — có thể dán vào bất kỳ bản trình bày nào đang mở',
+  appStatusClipboardDenied: 'Trình duyệt không cho phép dùng bảng nhớ tạm. Nhấn Ctrl+V hoặc cho phép trang này truy cập bảng nhớ tạm.',
   appStatusSlideCopyFailed: 'Không thể sao chép trang chiếu',
   appStatusSlideCut: 'Đã cắt trang chiếu — có thể dán vào bất kỳ bản trình bày nào đang mở',
   appStatusSlidePasteFailed: 'Không thể dán trang chiếu',

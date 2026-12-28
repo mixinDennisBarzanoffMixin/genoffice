@@ -211,6 +211,7 @@ export const ms = {
   appStatusCommentAdded: 'Komen ditambah',
   appStatusKeepOneSlide: 'Tidak dapat memadam; sekurang-kurangnya satu slaid mesti dikekalkan',
   appStatusSlideCopied: 'Slaid disalin — tampal ke persembahan lain',
+  appStatusClipboardDenied: 'Pelayar tidak membenarkan papan keratan. Tekan Ctrl+V, atau benarkan akses papan keratan untuk tapak ini.',
   appStatusSlideCopyFailed: 'Gagal menyalin slaid',
   appStatusSlideCut: 'Slaid dipotong — tampal dalam mana-mana fail terbuka',
   appStatusSlidePasteFailed: 'Gagal menampal slaid',

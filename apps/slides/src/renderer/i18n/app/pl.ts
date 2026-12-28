@@ -212,6 +212,7 @@ export const pl = {
   appStatusCommentAdded: 'Dodano komentarz',
   appStatusKeepOneSlide: 'Nie można usunąć; musi pozostać co najmniej jeden slajd',
   appStatusSlideCopied: 'Slajd skopiowany — wklej go do innej prezentacji',
+  appStatusClipboardDenied: 'Przeglądarka nie zezwoliła na użycie schowka. Naciśnij Ctrl+V lub zezwól tej witrynie na dostęp do schowka.',
   appStatusSlideCopyFailed: 'Nie udało się skopiować slajdu',
   appStatusSlideCut: 'Slajd wycięty — wklej go w dowolnym otwartym pliku',
   appStatusSlidePasteFailed: 'Nie udało się wkleić slajdu',

@@ -300,7 +300,7 @@ import * as styleActions from './style-actions'
 import * as effectsActions from './effects-actions'
 import { accentColors } from './effect-presets'
 import { selectionTargets, takesEffects } from './selection-targets'
-import { handleGlobalKeydown, inEditorOverlay, slideRailHasFocus } from './keyboard-actions'
+import { handleGlobalKeydown, handleGlobalPaste, inEditorOverlay, slideRailHasFocus } from './keyboard-actions'
 import { pasteFormats, type PasteFormat } from './paste-special'
 import { clickSelection, currentAfterHistory, normalizeSelection } from '../shared/slide-selection'
 import {
@@ -1372,9 +1372,19 @@ export function App({ readonly = false }: { readonly?: boolean } = {}) {
   // Global shortcuts (keyboard-actions.ts): the handler reads the latest state via ctxRef, so attach once
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (!readonly) handleGlobalKeydown(ctxRef.current, e) }
+    const onPaste = (e: ClipboardEvent) => { if (!readonly) handleGlobalPaste(ctxRef.current, e) }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('paste', onPaste)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('paste', onPaste)
+    }
   }, [])
+
+  useEffect(
+    () => window.slidesApi.onClipboardDenied(() => setStatus(t('appStatusClipboardDenied'))),
+    [],
+  )
 
   // Zoom preview shared by trackpad pinch and the status-bar slider: a setZoom per event
   // re-renders the whole App (thumbnails included) dozens of times per gesture and froze

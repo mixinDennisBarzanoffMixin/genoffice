@@ -221,6 +221,7 @@ export const de = {
   appStatusCommentAdded: 'Kommentar hinzugefügt',
   appStatusKeepOneSlide: 'Löschen nicht möglich; mindestens eine Folie muss erhalten bleiben',
   appStatusSlideCopied: 'Folie kopiert — in eine andere Präsentation einfügen',
+  appStatusClipboardDenied: 'Der Browser hat die Zwischenablage nicht freigegeben. Drücken Sie Strg+V oder erlauben Sie dieser Website den Zugriff.',
   appStatusSlideCopyFailed: 'Folie konnte nicht kopiert werden',
   appStatusSlideCut: 'Folie ausgeschnitten — in jede geöffnete Datei einfügbar',
   appStatusSlidePasteFailed: 'Folie konnte nicht eingefügt werden',

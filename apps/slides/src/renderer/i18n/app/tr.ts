@@ -205,6 +205,7 @@ export const tr = {
   appStatusCommentAdded: 'Açıklama eklendi',
   appStatusKeepOneSlide: 'Silinemiyor; en az bir slayt kalmalı',
   appStatusSlideCopied: 'Slayt kopyalandı — açık herhangi bir sunuya yapıştırın',
+  appStatusClipboardDenied: 'Tarayıcı panoya izin vermedi. Ctrl+V tuşlarına basın veya bu sitenin panoya erişmesine izin verin.',
   appStatusSlideCopyFailed: 'Slayt kopyalanamadı',
   appStatusSlideCut: 'Slayt kesildi — açık herhangi bir sunuya yapıştırın',
   appStatusSlidePasteFailed: 'Slayt yapıştırılamadı',

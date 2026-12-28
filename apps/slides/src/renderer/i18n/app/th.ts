@@ -199,6 +199,7 @@ export const th = {
   appStatusCommentAdded: 'เพิ่มข้อคิดเห็นแล้ว',
   appStatusKeepOneSlide: 'ลบไม่ได้ ต้องมีสไลด์อย่างน้อยหนึ่งสไลด์',
   appStatusSlideCopied: 'คัดลอกสไลด์แล้ว วางในไฟล์อื่นได้',
+  appStatusClipboardDenied: 'เบราว์เซอร์ไม่อนุญาตให้ใช้คลิปบอร์ด กด Ctrl+V หรืออนุญาตให้ไซต์นี้เข้าถึงคลิปบอร์ด',
   appStatusSlideCopyFailed: 'คัดลอกสไลด์ไม่สำเร็จ',
   appStatusSlideCut: 'ตัดสไลด์แล้ว วางในไฟล์อื่นที่เปิดอยู่ได้',
   appStatusSlidePasteFailed: 'วางสไลด์ไม่สำเร็จ',

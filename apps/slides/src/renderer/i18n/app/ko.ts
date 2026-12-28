@@ -201,6 +201,7 @@ export const ko = {
   appStatusCommentAdded: '메모를 추가했습니다',
   appStatusKeepOneSlide: '슬라이드는 최소 한 장 있어야 하므로 삭제할 수 없습니다',
   appStatusSlideCopied: '슬라이드를 복사했습니다. 다른 파일에 붙여넣을 수 있습니다',
+  appStatusClipboardDenied: '브라우저가 클립보드 사용을 허용하지 않았습니다. Ctrl+V를 누르거나 이 사이트의 클립보드 액세스를 허용하세요.',
   appStatusSlideCopyFailed: '슬라이드를 복사할 수 없습니다',
   appStatusSlideCut: '슬라이드를 잘라냈습니다. 다른 파일에 붙여넣을 수 있습니다',
   appStatusSlidePasteFailed: '슬라이드를 붙여넣을 수 없습니다',
