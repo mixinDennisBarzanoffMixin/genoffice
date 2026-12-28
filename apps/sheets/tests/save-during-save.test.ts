@@ -779,6 +779,9 @@ function context(app: Editor, during: (moment: string) => void): SaveContext {
     lazyWorkbookRef: app.ref,
     setMessage: () => {},
     openLazyWorkbook: async (file: WorkbookFile) => {
+      // As the app does: the session before goes, unless it is the one being opened.
+      const previous = app.state().file.sessionId
+      if (previous !== file.sessionId) await invoke('workbook:close', previous)
       app.reinstall(file)
       return true
     },
