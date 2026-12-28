@@ -124,6 +124,8 @@ function apply(value: LexerNode, more: LexerNode): boolean {
   }
   if (word(child.getToken()) === 'LET') return apply(child.getChildren().at(-1) as LexerNode, more)
   if (called(child)) return apply(child.getChildren()[0] as LexerNode, more)
+  // IF or CHOOSE picking a lambda is no call: the arguments would land among its own
+  if (word(child.getToken()) !== 'LAMBDA' && !child.getToken().includes('·')) return false
   more.setParent(child)
   ;(child.getChildren() as Child[]).unshift(more)
   return true
