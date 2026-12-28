@@ -19,6 +19,7 @@ use ironcalc::base::Model;
 use ironcalc::base::types::{Cell, CellType, FormulaValue, SpillValue};
 use serde::{Deserialize, Serialize};
 
+use crate::gaps;
 use crate::rels_normalize::load_model;
 use crate::{CellRange, SidecarError};
 
@@ -386,6 +387,11 @@ fn run(
         entry.model.evaluate();
     }
 
+    let refused = if reads.is_empty() {
+        Default::default()
+    } else {
+        gaps::find(&entry.model)
+    };
     let mut cells = Vec::new();
     for read in reads {
         let sheet = sheet_index(&entry.model, &read.sheet)?;
@@ -421,7 +427,7 @@ fn run(
                     entry.model.get_cell_type(sheet, row_1, column_1),
                     Ok(CellType::ErrorValue)
                 );
-                cells.push(RecalcCell {
+                let mut cell = RecalcCell {
                     sheet: read.sheet.clone(),
                     row: row as u32,
                     column: column as u32,
@@ -432,7 +438,20 @@ fn run(
                     is_formula,
                     value,
                     reason,
-                });
+                };
+                if refused.contains(&(sheet, row_1, column_1)) {
+                    // Read like a function the engine lacks: the grid keeps what it shows.
+                    cell = RecalcCell {
+                        formatted: "#NAME?".into(),
+                        number: None,
+                        boolean: None,
+                        is_error: true,
+                        value: None,
+                        reason: Some("engine_gap"),
+                        ..cell
+                    };
+                }
+                cells.push(cell);
             }
         }
     }
