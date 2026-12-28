@@ -56,9 +56,11 @@ export function patchPendingSectPr(
   sections: SectionInfo[],
   index: number,
   nextXml: string,
+  joined = false,
 ): boolean {
   const tr = editor.state.tr
   if (!rewritePendingGenXml(tr, sections, index, nextXml)) return false
+  if (joined) tr.setMeta('appendedTransaction', tr)
   editor.view.dispatch(tr)
   markDocSeen(editor)
   return true

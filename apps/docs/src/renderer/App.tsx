@@ -113,6 +113,8 @@ import { PasteOptionsChip } from './components/PasteOptionsChip'
 import {
   effectiveSectPrXml,
   insertBreakParagraph,
+  pointForwardApplied,
+  type BreakInsert,
   replayedSections,
   settingsApplied,
   startTypeApplied,
@@ -3980,8 +3982,8 @@ export function App({
       ai?: { sectPr: string; sections: SectionInfo[] },
       // the desktop's save that follows re-reads the file and empties the undo history
       saveNow = true,
-      // the command has edited the document already, and the two undo together
-      joined = false,
+      // the command it is part of: see BreakInsert
+      command?: Pick<BreakInsert, 'joined' | 'closed'>,
     ): SectionInfo | null => {
       if (!editor || !doc) return null
       const pmDoc = editor.state.doc
@@ -4006,7 +4008,7 @@ export function App({
         sectPr,
         shared,
         modelled: !!(ai || doc.filePath),
-        joined,
+        ...command,
       })
       const { created, dirtied, reindex, trailingStartType } = inserted
       setSections(inserted.sections)
@@ -4027,7 +4029,8 @@ export function App({
         nextColumn: t('appBreakNextPage'),
       }
       if (doc.filePath) {
-        if (saveNow) pendingSectionSaveRef.current = true
+        // a closing break is listed only once the save has re-read the file
+        if (saveNow || inserted.closing) pendingSectionSaveRef.current = true
         setStatus(t('appSectionBreakInserted', { type: labels[type] }))
       } else {
         setStatus(t('appSectionBreakPending'))
@@ -11244,13 +11247,6 @@ export function App({
         return
       }
       if (!canApplyForward) return
-      // a later section behind an unsaved break saves from its break paragraph: written there too
-      const patched = editor
-        ? rewritePendingSectPrs(editor, sections, (s, i) =>
-            i > activeSection ? applySectionSettings(s.sectPrXml, change(s.settings)) : null,
-          )
-        : sections
-      // the break's own section takes the caret's index; everything after it changes.
       // Without a save the break and the settings stay one step Undo can take back
       const $head = editor?.state.selection.$head
       const unsaved =
@@ -11258,48 +11254,17 @@ export function App({
         !!$head &&
         $head.depth > 0 &&
         breakStandsBetweenFileBlocks(editor.state.doc, $head.index(0))
-      const edited = patched.some((s, i) => s !== sections[i])
-      const made = insertSectionBreak(breakType, undefined, undefined, !unsaved, edited)
-      if (made && pageSetupUndoRef.current) pageSetupUndoRef.current.madeBreak = activeSection
-      // the caret's section was behind an unsaved break: what follows the new one saves from
-      // that break's paragraph
-      const behind = sections[activeSection]
-      const rewritten =
-        made && editor && behind?.pendingBreak
-          ? rewritePendingSectPrs(
-              editor,
-              [
-                ...sections.slice(0, activeSection),
-                made,
-                { ...behind, sectPrXml: applySectionStartType(behind.sectPrXml, breakType) },
-                ...sections.slice(activeSection + 1),
-              ],
-              (s, i) =>
-                i === activeSection + 1
-                  ? applySectionSettings(s.sectPrXml, change(s.settings))
-                  : null,
-              true,
-            )[activeSection + 1]!.sectPrXml
-          : null
-      const shift = made ? 1 : 0
-      const from = activeSection + shift
-      const count = sections.length + shift
-      setSections((prev) =>
-        prev.map((s, i) =>
-          i < from
-            ? s
-            : {
-                ...s,
-                settings: change(s.settings),
-                sectPrXml:
-                  (i === from && rewritten) ||
-                  (i > from && patched[i - shift]?.sectPrXml) ||
-                  s.sectPrXml,
-              },
-        ),
+      const forward = pointForwardApplied(
+        editor,
+        { sections, at: activeSection, type: breakType, change },
+        (joined, closed) =>
+          insertSectionBreak(breakType, undefined, undefined, !unsaved, { joined, closed }),
       )
-      const earlier = Array.from({ length: count - 1 - from }, (_, k) => from + k)
-      if (earlier.length > 0) setSectionsDirty((d) => [...new Set([...d, ...earlier])])
+      if (forward.made && pageSetupUndoRef.current)
+        pageSetupUndoRef.current.madeBreak = activeSection
+      setSections(forward.sections)
+      if (forward.dirtied.length > 0)
+        setSectionsDirty((d) => [...new Set([...d, ...forward.dirtied])])
       // the last section is written from its own state
       if (section) {
         setSection(change(section))

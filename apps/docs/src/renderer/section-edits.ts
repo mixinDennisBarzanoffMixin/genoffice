@@ -83,6 +83,8 @@ export interface BreakInsert {
   modelled: boolean
   /** the command has edited the document already, and the two undo together */
   joined?: boolean
+  /** what else the new paragraph's sectPr takes when it closes the half after the caret */
+  closed?: (sectPr: string) => string
 }
 
 /**
@@ -91,6 +93,7 @@ export interface BreakInsert {
  */
 export function insertBreakParagraph(editor: Editor, insert: BreakInsert) {
   const { type, sections, target, afterBlockIndex, sectPr, shared, modelled } = insert
+  const closed = insert.closed ?? ((xml: string) => xml)
   const pmDoc = editor.state.doc
   const current = sections[target]
   const { $head } = editor.state.selection
@@ -104,7 +107,8 @@ export function insertBreakParagraph(editor: Editor, insert: BreakInsert) {
   // an unsaved section's sectPr lives in its own break paragraph: write the
   // type there before the copy goes in (the copy carries the same XML)
   const pendingXml = current?.pendingBreak ? applySectionStartType(current.sectPrXml, type) : null
-  const patched = !!pendingXml && patchPendingSectPr(editor, sections, target, pendingXml)
+  const patched =
+    !!pendingXml && patchPendingSectPr(editor, sections, target, pendingXml, insert.joined)
   let pos = $head.depth > 0 ? $head.after(1) : $head.pos
   if (afterBlockIndex !== undefined) {
     pos = 0
@@ -120,7 +124,7 @@ export function insertBreakParagraph(editor: Editor, insert: BreakInsert) {
         blockType: 'passthrough',
         label: 'Section break paragraph',
         previewText: '',
-        genXml: `<w:p><w:pPr>${closing ? applySectionStartType(sectPr, type) : sectPr}</w:pPr></w:p>`,
+        genXml: `<w:p><w:pPr>${closing ? closed(applySectionStartType(sectPr, type)) : sectPr}</w:pPr></w:p>`,
       },
     })
     .run()
@@ -153,6 +157,8 @@ export function insertBreakParagraph(editor: Editor, insert: BreakInsert) {
   }
   return {
     created,
+    /** the new paragraph closes the half after the caret, which only a save lists */
+    closing,
     sections: listed,
     /** how the last section starts now; undefined: unchanged */
     trailingStartType: trailing ? type : undefined,
@@ -202,6 +208,78 @@ export function startTypeApplied(
       )) as Sections,
     trailingStartType: !sectPrXml && last ? type : undefined,
     dirtied: !sectPrXml && !last ? idx : undefined,
+  }
+}
+
+/**
+ * Page setup "This point forward": a break at the caret, then `change` on everything after it.
+ * `insert` puts the break in; `joined` says the document is edited already, `closed` is what a
+ * paragraph closing the half after the caret takes, which the list then does not show.
+ */
+export function pointForwardApplied(
+  editor: Editor | null,
+  forward: {
+    sections: SectionInfo[]
+    /** the caret's section */
+    at: number
+    type: SectionInfo['startType']
+    change: (s: SectionSettings) => SectionSettings
+  },
+  insert: (joined: boolean, closed: (sectPr: string) => string) => SectionInfo | null,
+) {
+  const { sections, at, type, change } = forward
+  const changed = (s: SectionInfo, xml = s.sectPrXml) =>
+    applySectionSettings(xml, change(s.settings))
+  // a later section behind an unsaved break saves from its break paragraph: written there too
+  const patched = editor
+    ? rewritePendingSectPrs(editor, sections, (s, i) => (i > at ? changed(s) : null))
+    : sections
+  const behind = sections[at]
+  let closing = false
+  const made = insert(
+    patched.some((s, i) => s !== sections[i]),
+    (sectPr) => {
+      closing = true
+      return changed(behind!, sectPr)
+    },
+  )
+  // the caret's section was behind an unsaved break: what follows the new one saves from
+  // that break's paragraph
+  const rewritten =
+    made && editor && behind?.pendingBreak
+      ? rewritePendingSectPrs(
+          editor,
+          [
+            ...sections.slice(0, at),
+            made,
+            { ...behind, sectPrXml: applySectionStartType(behind.sectPrXml, type) },
+            ...sections.slice(at + 1),
+          ],
+          (s, i) => (i === at + 1 ? changed(s) : null),
+          true,
+        )[at + 1]!.sectPrXml
+      : null
+  // the break's own section takes the caret's index, and everything after it changes
+  const shift = made ? 1 : 0
+  const from = closing ? at + 1 : at + shift
+  const count = sections.length + shift
+  return {
+    made: !!made,
+    sections: ((prev) =>
+      prev.map((s, i) =>
+        i < from
+          ? s
+          : {
+              ...s,
+              settings: change(s.settings),
+              sectPrXml:
+                (i === from && rewritten) ||
+                (i > from - (closing ? 1 : 0) && patched[i - shift]?.sectPrXml) ||
+                s.sectPrXml,
+            },
+      )) as Sections,
+    /** the sections before the last that the save has to rewrite from the list */
+    dirtied: Array.from({ length: count - 1 - from }, (_, k) => from + k),
   }
 }
 

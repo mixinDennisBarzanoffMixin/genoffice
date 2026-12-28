@@ -16,8 +16,11 @@ import {
   type SectionSettings,
 } from '@genoffice/docx-engine'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
-import { type GoneBreak, settlePendingSections } from '../src/renderer/ai/pending-sections'
-import { sectionIndexAtBlock } from '../src/renderer/ai/pending-sections'
+import {
+  type GoneBreak,
+  sectionIndexAtBlock,
+  settlePendingSections,
+} from '../src/renderer/ai/pending-sections'
 import { hfVariantsFromParsed, type HfView } from '../src/renderer/doc-state'
 import { save } from '../src/renderer/file-actions'
 import { isDocDirty } from '../src/renderer/doc-dirty'
@@ -43,7 +46,9 @@ import {
 import { liveSections } from '../src/renderer/pagination-sections'
 import {
   effectiveSectPrXml,
+  type BreakInsert,
   insertBreakParagraph,
+  pointForwardApplied,
   replayedSections,
   settingsApplied,
   startTypeApplied,
@@ -265,48 +270,76 @@ function app(doc: Doc) {
     )
   }
 
+  /** App's insertSectionBreak: the break at the caret, and what it does to the section state */
+  const breakAtCaret = (
+    type: SectionInfo['startType'],
+    target: number,
+    command?: Pick<BreakInsert, 'joined' | 'closed'>,
+  ) => {
+    const shared = withNewPartRefs(hf(ctx.sections), target)
+    const sectPr = effectiveSectPrXml(
+      {
+        sections: ctx.sections,
+        sectionsDirty: ctx.sectionsDirty,
+        pgNumDirtySections: ctx.pgNumDirtySections,
+        section: ctx.section,
+        sectionDirty: ctx.sectionDirty,
+        titlePg: true,
+        titlePgDirty: false,
+        trailingStartType: ctx.trailingStartType,
+        pgNumEdit: null,
+      },
+      target,
+    )!
+    const inserted = insertBreakParagraph(editor, {
+      type,
+      sections: ctx.sections,
+      target,
+      sectPr,
+      shared,
+      modelled: true,
+      ...command,
+    })
+    ctx.sections = inserted.sections(ctx.sections)
+    ctx.hfLinks = inserted.links(ctx.hfLinks)
+    if (inserted.trailingStartType !== undefined) ctx.trailingStartType = inserted.trailingStartType
+    if (inserted.dirtied !== undefined) dirty(inserted.dirtied)
+    if (inserted.reindex) ctx.sectionsDirty = inserted.reindex(ctx.sectionsDirty)
+    return inserted.created
+  }
+  const caretSection = () =>
+    sectionIndexAtBlock(editor.state.doc, ctx.sections, editor.state.selection.$head.index(0))
+
   const COMMANDS: Record<string, (pick: (n: number) => number, n: number) => string | null> = {
     insertBreak: (pick) => {
       if (!caret(pick)) return null
       const type = STARTS[pick(STARTS.length)]!
-      const target = sectionIndexAtBlock(
-        editor.state.doc,
-        ctx.sections,
-        editor.state.selection.$head.index(0),
-      )
+      const target = caretSection()
       command(() => {
-        const shared = withNewPartRefs(hf(ctx.sections), target)
-        const sectPr = effectiveSectPrXml(
-          {
-            sections: ctx.sections,
-            sectionsDirty: ctx.sectionsDirty,
-            pgNumDirtySections: ctx.pgNumDirtySections,
-            section: ctx.section,
-            sectionDirty: ctx.sectionDirty,
-            titlePg: true,
-            titlePgDirty: false,
-            trailingStartType: ctx.trailingStartType,
-            pgNumEdit: null,
-          },
-          target,
-        )!
-        const inserted = insertBreakParagraph(editor, {
-          type,
-          sections: ctx.sections,
-          target,
-          sectPr,
-          shared,
-          modelled: true,
-        })
-        ctx.sections = inserted.sections(ctx.sections)
-        ctx.hfLinks = inserted.links(ctx.hfLinks)
-        if (inserted.trailingStartType !== undefined)
-          ctx.trailingStartType = inserted.trailingStartType
-        if (inserted.dirtied !== undefined) dirty(inserted.dirtied)
-        if (inserted.reindex) ctx.sectionsDirty = inserted.reindex(ctx.sectionsDirty)
+        breakAtCaret(type, target)
         return target
       })
       return `insert a ${type} break in section ${target}`
+    },
+    pointForward: (pick) => {
+      if (!caret(pick)) return null
+      const type = STARTS[pick(STARTS.length)]!
+      const at = caretSection()
+      const marginLeft = 2000 + 100 * pick(9)
+      const change = (s: SectionSettings) => ({ ...s, marginLeft })
+      command(() => {
+        const forward = pointForwardApplied(
+          editor,
+          { sections: ctx.sections, at, type, change },
+          (joined, closed) => breakAtCaret(type, at, { joined, closed }),
+        )
+        ctx.sections = forward.sections(ctx.sections)
+        forward.dirtied.forEach(dirty)
+        ctx.section = change(ctx.section!)
+        ctx.sectionDirty = true
+        return forward.made ? at : undefined
+      })
+      return `margin ${marginLeft} from a ${type} break in section ${at} forward`
     },
     deleteBreak: (pick) => {
       const ends = new Set(
