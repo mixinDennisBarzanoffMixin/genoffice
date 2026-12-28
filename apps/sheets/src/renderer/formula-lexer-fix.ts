@@ -220,7 +220,20 @@ function wrapNodeMaker(lexer: LexerInternals): () => void {
   }
 }
 
+/// Text, quoted sheet names and table columns, whose brackets close nothing.
+const QUOTED = /"[^"]*"?|'[^']*'?|\[(?:[^[\]]|\[[^\]]*\])*\]/g
+
+/// On commit sheets-ui appends the brackets `checkIfAddBracket` asks for, and
+/// it counts a second call of a result, `(1)(2)`, as one more open function:
+/// never more than the formula has open.
+function openBrackets(formula: string): number {
+  const bare = formula.replace(QUOTED, '')
+  return Math.max(0, bare.split('(').length - bare.split(')').length)
+}
+
 export function wrapLexer(lexer: LexerTreeBuilder): { dispose(): void } {
+  const close = lexer.checkIfAddBracket.bind(lexer)
+  lexer.checkIfAddBracket = (formula: string) => Math.min(close(formula), openBrackets(formula))
   const original = lexer.sequenceNodesBuilder.bind(lexer) as (
     formula: string,
   ) => SequenceEntry[] | undefined | null
@@ -230,6 +243,7 @@ export function wrapLexer(lexer: LexerTreeBuilder): { dispose(): void } {
   return {
     dispose() {
       delete (lexer as { sequenceNodesBuilder?: typeof wrapped }).sequenceNodesBuilder
+      delete (lexer as { checkIfAddBracket?: typeof close }).checkIfAddBracket
       unwrapNodeMaker()
     },
   }

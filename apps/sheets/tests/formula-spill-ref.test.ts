@@ -7,7 +7,7 @@ import {
 } from '../../../packages/xlsx-gateway/src/gateway/future-functions'
 import { installExcel365Functions } from '../src/renderer/excel-365-functions'
 import { computeFormulaClosure } from '../src/renderer/formula-closure'
-import { keptSpill } from '../src/renderer/univer-sync'
+import { keptSpill, toRichTextDocument } from '../src/renderer/univer-sync'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 import { workbook } from './formula-workbook'
 
@@ -145,6 +145,31 @@ describe('a spill reference', () => {
     book.dispose()
   }, 5_000)
 
+  it('reads a stored spill whose first cell holds its text as a document', async () => {
+    // wrapped or formatted text: the cell has no `v`
+    const book = await open('document', {
+      0: { 0: { p: toRichTextDocument('a\r\nb'), custom: { spill: [1, 0, 'a\r\nb'] } } },
+      1: { 0: { v: 'c' } },
+    })
+    await book.set('B1', '=ROWS(A1#)')
+    await book.set('C1', '=INDEX(A1#,2)')
+    expect(['B1', 'C1'].map(book.read)).toEqual([2, 'c'])
+    book.dispose()
+  }, 5_000)
+
+  it.each([
+    { way: 'cut and pasted', from: 'A2', to: 'F9' },
+    { way: 'moved into another column', from: 'A2', to: 'B2' },
+  ])('spills once the cell in its way is $way', async ({ from, to }) => {
+    const book = await open('vacated')
+    await book.value('A2', 9)
+    await book.set('A1', '=SEQUENCE(3)')
+    expect(book.read('A1')).toBe('#SPILL!')
+    await book.move(from, to)
+    expect(['A1', 'A2', 'A3'].map(book.read)).toEqual([1, 2, 3])
+    book.dispose()
+  }, 5_000)
+
   it('forgets a stored spill that rows or columns change inside', async () => {
     const stored = {
       0: { 0: { v: 1, custom: { spill: [2, 0, 1] } } },
@@ -222,6 +247,14 @@ describe('a spill reference', () => {
       'SUM(_xlfn.ANCHORARRAY(DATA1))+_xlfn.ANCHORARRAY(Sales2024)',
     )
     expect(stored("'Week1#'!B2+rate_a1")).toBe("'Week1#'!B2+rate_a1")
+    // the `#` after a call, whose own brackets may be nested or quoted
+    expect(stored('SUM(INDIRECT("A1")#)')).toBe('SUM(_xlfn.ANCHORARRAY(INDIRECT("A1")))')
+    expect(stored('OFFSET(INDIRECT("a(1")#,0,0)#&")#"')).toBe(
+      '_xlfn.ANCHORARRAY(OFFSET(_xlfn.ANCHORARRAY(INDIRECT("a(1")),0,0))&")#"',
+    )
+    expect(stored("_xlfn.XLOOKUP(1,'a)#'!A1:A2,B1#)#")).toBe(
+      "_xlfn.ANCHORARRAY(_xlfn.XLOOKUP(1,'a)#'!A1:A2,_xlfn.ANCHORARRAY(B1)))",
+    )
     expect(spillsDynamicArray('A1#')).toBe(true)
   })
 })

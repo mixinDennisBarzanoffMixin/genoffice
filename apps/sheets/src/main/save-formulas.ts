@@ -170,12 +170,23 @@ function filed<T>(entries: readonly (readonly [Cell, T])[]) {
 }
 
 /**
+ * A spill kept in one cell may be a blocked one: its area is not known, so a cell
+ * cleared anywhere below and right of it may have been what stood in its way.
+ */
+function unblocked(cell: Formula, emptied: readonly Cell[]) {
+  if (cell.spill === undefined || spilled(cell).length || !spills(cell.formula)) return false
+  return emptied.some(at => at.sheet.toLowerCase() === cell.sheet.toLowerCase() &&
+    at.row >= cell.row && at.column >= cell.column && (at.row !== cell.row || at.column !== cell.column))
+}
+
+/**
  * Whether the file's result of one of `kept` may be out of date: it, or a
  * formula it reads, was written or reads a written cell. A spilled formula also
  * reads its own area, where a written cell turns its result into #SPILL!. A
- * formula typed to spill, one of `spilling`, may write anywhere below and right.
+ * formula typed to spill, one of `spilling`, may write anywhere below and right,
+ * and one of `emptied` may let a blocked spill through.
  */
-function outdated(formulas: readonly Formula[], written: readonly Cell[], kept: readonly Formula[], spilling: readonly Cell[]) {
+function outdated(formulas: readonly Formula[], written: readonly Cell[], kept: readonly Formula[], spilling: readonly Cell[], emptied: readonly Cell[]) {
   if (!written.length) return false
   const spills = formulas.flatMap(cell => spilled(cell).map(found => ({ cell, found })))
   if (spills.reduce((total, { found }) => total + extent(found), 0) > SPILLED) return true
@@ -188,7 +199,7 @@ function outdated(formulas: readonly Formula[], written: readonly Cell[], kept: 
   // a Set is walked in the order of insertion, so the formulas added here are walked too
   const read = new Set(kept)
   for (const cell of read) {
-    if (anywhere(cell.formula)) return true
+    if (anywhere(cell.formula) || unblocked(cell, emptied)) return true
     const references = [cell.formula, cell.spill === undefined ? '' : cell.spill].flatMap(parseFormulaReferences)
     // a quoted 'First:Last'!A1 names several sheets, which are not listed here
     if (references.some(reference => reference.qualifier !== undefined && reference.qualifier.includes(':'))) return true
@@ -314,7 +325,8 @@ export async function refresh(
   const settle = (reason: Status['reason'], failed: Formula[], found: Value[] = []) => {
     const kept = [...failed.filter(cell => !held.has(key(cell.sheet, cell.row, cell.column))), ...loose]
     const changed = () => cleared.reduce((total, found) => total + extent(found), 0) > SPILLED ||
-      outdated([...followers, ...formulas.values()], [...edits, ...cleared.flatMap(members)], kept, spilling)
+      outdated([...followers, ...formulas.values()], [...edits, ...cleared.flatMap(members)], kept, spilling,
+        edits.filter(cell => cell.input === ''))
     const stale = kept.length > 0 && (reshaped || changed())
     return stale ? save(reason, failed.length + loose.length, found) : save('complete', 0, found)
   }

@@ -114,12 +114,18 @@ describe('formulaKeepsCache with the engine registry probe', () => {
       supports: (name) => ['LET', 'LAMBDA'].includes(name),
     })
     expect(formulaKeepsCache('LET(f,LAMBDA(a,a+1),f(A1))')).toBe(false)
+    expect(formulaKeepsCache('LET(f,LAMBDA(a,a+1),-f(A1))')).toBe(false)
+    expect(formulaKeepsCache('LET(f,LAMBDA(5),f())')).toBe(false)
+    expect(formulaKeepsCache('LAMBDA(g,g(3))(LAMBDA(x,x+1))')).toBe(false)
+    expect(formulaKeepsCache('LET(f,LAMBDA(x,LAMBDA(y,x+y)),f(1)(2))')).toBe(false)
     // calls that stay calls: Excel's stored value must not turn into an error
-    expect(formulaKeepsCache('LET(f,LAMBDA(a,a+1),-f(A1))')).toBe(true)
-    expect(formulaKeepsCache('LET(f,LAMBDA(5),f())')).toBe(true)
     expect(formulaKeepsCache('LET(g,A1,g(2))')).toBe(true)
-    expect(formulaKeepsCache('LAMBDA(g,g(3))(LAMBDA(x,x+1))')).toBe(true)
-    expect(formulaKeepsCache('LET(f,LAMBDA(x,LAMBDA(y,x+y)),f(1)(2))')).toBe(true)
+    expect(formulaKeepsCache('LET(f,LAMBDA(x,IF(x>0,LAMBDA(y,y+1),LAMBDA(y,-y))),f(1)(2))')).toBe(true)
+    expect(formulaKeepsCache('LET(f,LAMBDA(x,LAMBDA(z,IF(x>0,LAMBDA(y,y+1),LAMBDA(y,-y)))),f(1)(5)(2))')).toBe(true)
+    // calls itself twice: writing it out stops at the budget
+    expect(formulaKeepsCache('LET(f,LAMBDA(g,n,IF(n<2,n,g(g,n-1)+g(g,n-2))),f(f,5))')).toBe(true)
+    expect(formulaKeepsCache('LET(f,LAMBDA(g,g(g)),f(f))')).toBe(true)
+    expect(formulaKeepsCache('SUM(MAP(A1:A3,LAMBDA(f,f(1))))')).toBe(true)
   })
 
   it('treats sheet and cell references as references, not calls', () => {
