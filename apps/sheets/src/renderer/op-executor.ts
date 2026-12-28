@@ -427,7 +427,9 @@ async function applyChangePlanNow(
     const spanError = await precheckStructuralDeletes(state, workbook, plannedOps, runtime)
     if (spanError) throw new Error(options.userFacing ? t('appDeleteSpanFormulas') : spanError)
     for (const sheetId of planTargetSheets(plan)) {
-      if (!(await ensureSheetFileState(state, sheetId, lazyWorkbookRef))) {
+      const worksheet = workbook.getSheetBySheetId(sheetId)
+      const grid = worksheet ? { runtime, worksheet } : undefined
+      if (!(await ensureSheetFileState(state, sheetId, lazyWorkbookRef, grid))) {
         throw new Error(t('appProtectionNeedsIndexed'))
       }
     }

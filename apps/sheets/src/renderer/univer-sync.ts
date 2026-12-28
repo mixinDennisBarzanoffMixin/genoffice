@@ -2469,6 +2469,28 @@ export async function readSheetRangeMapped(
   mode?: WorkbookRangeRequest['mode'],
   foreground = false,
 ): Promise<MappedRangeRead | null> {
+  const ops = [...(state.editJournal.structuralOps.get(sheetId) ?? [])]
+  const mapped = await readSheetRangeRecovered(
+    state,
+    sheetId,
+    screenRange,
+    sheet,
+    mode,
+    foreground,
+  )
+  const now = state.editJournal.structuralOps.get(sheetId) ?? []
+  if (now.length === ops.length && now.every((op, at) => op === ops[at])) return mapped
+  // A row or column edit landed while the read was out: its positions are the old ones.
+  return readSheetRangeMapped(state, sheetId, screenRange, sheet, mode, foreground)
+}
+async function readSheetRangeRecovered(
+  state: LazyWorkbookState,
+  sheetId: string,
+  screenRange: IRange,
+  sheet: WorkbookFile['sheets'][number],
+  mode: WorkbookRangeRequest['mode'],
+  foreground: boolean,
+): Promise<MappedRangeRead | null> {
   try {
     return await readSheetRangeMappedOnce(state, sheetId, screenRange, sheet, mode, foreground)
   } catch (error: unknown) {
@@ -6964,17 +6986,7 @@ async function preloadEntireWorkbookInner(
       }
       if (ops.length === 0) {
         if (result.indexingComplete) {
-          await applyConditionalRules(worksheet, state, sheetId, result.conditionalRules)
-          applySheetFilter(
-            runtime,
-            worksheet,
-            state,
-            sheetId,
-            result.autoFilter,
-            result.autoFilterColumns,
-          )
-          applyDataValidations(runtime, state, sheetId, result.dataValidations)
-          state.decorationsPendingSheets.delete(sheetId)
+          await installSheetDecorations(runtime, state, worksheet, sheetId, result)
         } else {
           state.decorationsPendingSheets.add(sheetId)
         }
@@ -7027,8 +7039,14 @@ export async function ensureSheetFileState(
   state: LazyWorkbookState,
   sheetId: string,
   lazyWorkbookRef: { current: LazyWorkbookState | null },
+  // Given for an edit that moves cells: the sheet's decorations go in first, in the file's positions.
+  grid?: { runtime: UniverRuntime; worksheet: UniverWorksheet },
 ): Promise<boolean> {
-  if (state.sheetPageBreaks.has(sheetId) || state.editJournal.sheets.added.has(sheetId)) {
+  const waiting = grid !== undefined && state.decorationsPendingSheets.has(sheetId)
+  if (
+    (state.sheetPageBreaks.has(sheetId) && !waiting) ||
+    state.editJournal.sheets.added.has(sheetId)
+  ) {
     return true
   }
   if (!lazySheetMeta(state, sheetId)) return true
@@ -7047,6 +7065,9 @@ export async function ensureSheetFileState(
     }
     if (result.metadataReady ?? result.indexingComplete) {
       captureSheetFileState(state, sheetId, result)
+      if (grid && !state.editJournal.structuralOps.get(sheetId)?.length) {
+        await installSheetDecorations(grid.runtime, state, grid.worksheet, sheetId, result)
+      }
       return true
     }
     await new Promise((resolve) => setTimeout(resolve, 100))
@@ -7950,6 +7971,27 @@ export function dropShadowedPaintOnceRules(
           rule.ranges.every((range) => other.ranges.some((cover) => covers(cover, range))),
       ),
   )
+}
+
+/** The file's conditional formats, filter and validations, in file positions: before any row or column edit. */
+async function installSheetDecorations(
+  runtime: UniverRuntime,
+  state: LazyWorkbookState,
+  worksheet: UniverWorksheet,
+  sheetId: string,
+  result: WorkbookRangeResult,
+): Promise<void> {
+  await applyConditionalRules(worksheet, state, sheetId, result.conditionalRules)
+  applySheetFilter(
+    runtime,
+    worksheet,
+    state,
+    sheetId,
+    result.autoFilter,
+    result.autoFilterColumns,
+  )
+  applyDataValidations(runtime, state, sheetId, result.dataValidations)
+  state.decorationsPendingSheets.delete(sheetId)
 }
 
 async function applyConditionalRules(
