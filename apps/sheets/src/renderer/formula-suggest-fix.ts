@@ -10,16 +10,34 @@
  * text differs from the one it was made for, and Enter takes an entry only
  * after the arrows chose it. A stale list is also closed, so that it cannot be
  * clicked.
+ *
+ * Univer also keeps the highlight's place from the list before and drops it
+ * when the mouse leaves, so Tab took another entry or none at all: a new list
+ * starts at its first entry, and the mouse leaving keeps the entry it was on.
+ *
+ * And it places the caret after a taken entry on a 30 ms timer: keys typed
+ * before it, or a timer a busy page runs late, went into the wrong place
+ * (`SUBBTOTAL2:B3)(`). The caret is placed here, with the entry.
  */
 import { ICommandService, type IDisposable } from '@univerjs/core'
 import { RichTextEditingMutation } from '@univerjs/docs'
-import { IEditorService } from '@univerjs/docs-ui'
+import { IEditorService, ReplaceTextRunsCommand } from '@univerjs/docs-ui'
 import { IShortcutService, KeyCode } from '@univerjs/ui'
 
 import type { UniverRuntime } from './univer-state'
 
+/** What the text rewrite of a taken entry is told: the new text, and where the caret goes in it. */
+type ReplaceTextRuns = {
+  unitId: string
+  body: { dataStream: string }
+  textRanges?: { startOffset: number; endOffset: number; collapsed: boolean }[]
+}
+
 /** The id of the list's shortcuts: this prefix, then its editor's unit id. */
 const SEARCH = 'sheet.formula-embedding-editor.search_function.'
+/** The most entries Univer's list has. */
+const ENTRIES = 10
+const LIST = 'ul[data-u-comp="sheets-formula-editor"]'
 
 export function installFormulaSuggestFix(runtime: UniverRuntime): IDisposable {
   const injector = runtime.univer.__getInjector()
@@ -28,6 +46,57 @@ export function installFormulaSuggestFix(runtime: UniverRuntime): IDisposable {
   const editors = injector.get(IEditorService)
   const register = shortcuts.registerShortcut
   let picked = false
+  // The editor the open list belongs to.
+  let owner = ''
+
+  // The entry being taken: its editor, and the caret and text length before it.
+  let taking: { id: string; caret: number; length: number } | undefined
+
+  // Univer takes an entry in one call: it reads the caret to time its own placing of it, then rewrites the
+  // text. That read is answered with no caret, so there is no timer, and the rewrite itself carries the caret.
+  const take = (id: string) => {
+    const editor = editors.getEditor(id)
+    const caret = editor?.getSelectionRanges()[0]
+    const body = editor?.getDocumentData().body
+    if (!editor || !caret || !body) return
+    // The text ends with a paragraph and a section mark, which the rewrite leaves out.
+    taking = { id, caret: caret.startOffset, length: body.dataStream.length - 2 }
+    const restore = () => Reflect.deleteProperty(editor, 'getSelectionRanges')
+    Object.assign(editor, {
+      getSelectionRanges: () => {
+        restore()
+        return []
+      },
+    })
+    setTimeout(() => {
+      restore()
+      taking = undefined
+    })
+  }
+  const keys = commands.beforeCommandExecuted((command) => {
+    if (command.id === ReplaceTextRunsCommand.id && taking) {
+      const params = command.params as ReplaceTextRuns
+      if (params.unitId !== taking.id) return
+      const offset = taking.caret + params.body.dataStream.length - taking.length
+      params.textRanges = [{ startOffset: offset, endOffset: offset, collapsed: true }]
+      taking = undefined
+      return
+    }
+    if (!command.id.startsWith(SEARCH)) return
+    const key = (command.params as { keyCode: KeyCode }).keyCode
+    if (key === KeyCode.TAB || key === KeyCode.ENTER) take(command.id.slice(SEARCH.length))
+  })
+  // Both before React, which listens below the document.
+  const click = (event: MouseEvent) => {
+    if ((event.target as Element).closest(`${LIST} li`)) take(owner)
+  }
+  const leave = (event: MouseEvent) => {
+    const list = (event.target as Element).closest(LIST)
+    if (list && !list.contains(event.relatedTarget as Node | null)) event.stopPropagation()
+  }
+  document.addEventListener('click', click, true)
+  document.addEventListener('mouseout', leave, true)
+
   shortcuts.registerShortcut = (item) => {
     if (!item.id.startsWith(SEARCH)) return register.call(shortcuts, item)
     const id = item.id.slice(SEARCH.length)
@@ -45,6 +114,11 @@ export function installFormulaSuggestFix(runtime: UniverRuntime): IDisposable {
       },
     })
     if (item.binding !== KeyCode.ESC) return shortcut
+    // Each list registers its keys once. Up as often as it has entries leaves the first one highlighted.
+    owner = id
+    Array.from({ length: ENTRIES }).forEach(() =>
+      commands.syncExecuteCommand(item.id, { keyCode: KeyCode.ARROW_UP }),
+    )
     // Taking an entry edits the text too: closed here, while the list's command is still registered.
     const watch = commands.onCommandExecuted((command) => {
       if (command.id !== RichTextEditingMutation.id || text() === listed) return
@@ -61,6 +135,9 @@ export function installFormulaSuggestFix(runtime: UniverRuntime): IDisposable {
   return {
     dispose: () => {
       shortcuts.registerShortcut = register
+      keys.dispose()
+      document.removeEventListener('click', click, true)
+      document.removeEventListener('mouseout', leave, true)
     },
   }
 }

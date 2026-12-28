@@ -4399,7 +4399,8 @@ export function App({
       if (lazyState) {
         void window.desktopApi.closeWorkbook(lazyState.file.sessionId)
       }
-      runtime.univer.dispose()
+      // Univer draws its own React root, which cannot be unmounted while this one is (opencode-veritly#1376).
+      queueMicrotask(() => runtime.univer.dispose())
       univerRef.current = null
     }
   }, [])
