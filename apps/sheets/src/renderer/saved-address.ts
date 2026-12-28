@@ -154,10 +154,9 @@ function visuals(
   }
   const again = new Set<string>()
   const drawn: WorkbookVisualObject[] = []
-  const present = new Set(file.sheets.map((item) => item.id))
   const inFile = (sheetId: string): boolean => {
     const alias = journal.aliases.get(sheetId)
-    return present.has(alias ? alias : sheetId)
+    return file.sheets.some((item) => item.id === (alias ? alias : sheetId))
   }
   // What was added to a sheet removed since went with the sheet.
   const written = [...sent.visuals.values()].filter(
@@ -222,7 +221,7 @@ type Item = Record<string, unknown>
 
 /** What tells one written change from another, and whether a later one only adds to its fields. */
 const KEPT = {
-  chartEdits: { patch: true, id: ['chartPath'] },
+  chartEdits: { patch: true, deep: true, id: ['chartPath'] },
   visualEdits: { patch: true, id: ['drawingPath', 'drawingIndex'] },
   tableEdits: { patch: true, id: ['sheetId', 'tableName'] },
   pageSetupStates: { patch: true, id: ['sheetId'] },
@@ -298,7 +297,10 @@ export function takenBack(
         'seriesSet' in match
           ? Object.fromEntries(Object.entries(item).filter(([field]) => !REPLACED.includes(field)))
           : item
-      return lacks(then, match)
+      // Only a chart edit merges within a field; elsewhere a later value replaces the field whole.
+      return 'deep' in rule
+        ? lacks(then, match)
+        : Object.keys(then).some((field) => !(field in match))
     })
   })
   if (entry || WHOLE.some((key) => sent[key] !== null && now[key] === null)) return true

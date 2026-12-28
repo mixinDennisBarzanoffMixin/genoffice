@@ -801,18 +801,6 @@ async function save(
           state.editJournal.filterDirty.delete(sheetId)
         }
       }
-      // What was done meanwhile can cancel out: nothing is left for a further pass to write, and the
-      // file as written is shown.
-      if (journalSize(state.editJournal) === 0) {
-        // From here, not from the write: what is typed during the reopen is carried over.
-        const settled = snapshotSent(state.editJournal)
-        if (!(await reopenCarryingLateEdits(ctx, state, settled, file))) return { ok: false }
-        const saved = t(stale ? 'appSavedStale' : 'appSaved')
-        ctx.setMessage(saved)
-        if (stale) showToast(saved, 'error')
-        warn(lost)
-        return { ok: true, ...(file.path !== undefined ? { path: file.path } : {}) }
-      }
       // Given up only now: the journal has to say what the written file lacks.
       if (pass >= MAX_LATE_SAVE_PASSES) {
         const failed = t('appSaveFailed')
@@ -831,8 +819,20 @@ async function save(
         undefined,
         pass + 1,
       )
+      // What was done meanwhile can cancel out: the next pass has nothing to write, and the file as
+      // written is shown.
+      if (next.reason !== 'no-edits' || ctx.lazyWorkbookRef.current !== state) {
+        warn(lost)
+        return next
+      }
+      // From here, not from the write: what is typed during the reopen is carried over.
+      const settled = snapshotSent(state.editJournal)
+      if (!(await reopenCarryingLateEdits(ctx, state, settled, file))) return { ok: false }
+      const saved = t(stale ? 'appSavedStale' : 'appSaved')
+      ctx.setMessage(saved)
+      if (stale) showToast(saved, 'error')
       warn(lost)
-      return next
+      return { ok: true, ...(file.path !== undefined ? { path: file.path } : {}) }
     }
     if (!splitSave) {
       // A save the grid already matches: reinstalling it would drop whatever is

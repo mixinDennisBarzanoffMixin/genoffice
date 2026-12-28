@@ -231,6 +231,20 @@ describe('takenBack', () => {
     ).toBe(true)
   })
 
+  it.each([
+    ['cleared', { center: 'Draft' }, null],
+    ['moved to another section', { left: 'Draft' }, { center: 'Draft' }],
+    ['emptied of one section', { left: 'A', right: 'B' }, { left: 'A' }],
+  ])('is quiet about a header %s', (_, from, to) => {
+    const journal = createEditJournal()
+    const snapshot = snapshotSent(journal)
+    const states = (header: unknown) => ({
+      ...request(journal),
+      pageSetupStates: [{ sheetId: 'sheet-1', header }],
+    })
+    expect(takenBack(journal, file, snapshot, states(from), states(to))).toBe(false)
+  })
+
   it('is quiet about a fill that goes with its column, and says one undone', () => {
     const made = (journal: ReturnType<typeof createEditJournal>) =>
       void recordBulkConstantFill(journal, fill)
