@@ -4350,8 +4350,13 @@ export const ImageCopyExtension = Extension.create({
       if (!write) {
         // no bridge (a browser): the default HTML-only copy does, unless the paste rule would
         // refuse the picture it carries. Then the same HTML is written here, carrying the PNG.
-        if (directlyCopyable || !event.clipboardData) return false
-        const png = node.type.create({ ...node.attrs, imageDataUrl: dataUrl }, node.content)
+        // what travels is what is drawn: a picture with a vector carries the SVG, not its bitmap
+        const drawn = pictureDisplaySrc(node.attrs.imageDataUrl, node.attrs.imageVector)
+        if (PERSISTABLE_IMAGE_URL.test(drawn) || !event.clipboardData) return false
+        const png = node.type.create(
+          { ...node.attrs, imageDataUrl: dataUrl, imageVector: null },
+          node.content,
+        )
         const copy = view.serializeForClipboard(new Slice(Fragment.from(png), 0, 0))
         event.clipboardData.setData('text/html', copy.dom.innerHTML)
         event.clipboardData.setData('text/plain', copy.text)
