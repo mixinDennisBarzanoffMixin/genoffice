@@ -765,16 +765,21 @@ describe('a save that keeps its base stores what a save that reloads stores', ()
   // typing over a break takes its section along; the undo brings it back with its header
   it('a saved break deleted, saved and undone keeps the header typed before it', async () => {
     const doc = await open(true)
-    doc.editor.commands.setTextSelection(at(doc.editor, 'closing'))
-    await EDITS.sectionBreak.run(doc, 1)
-    await write(doc, 'break')
-    await EDITS.headerBefore.run(doc, 2)
-    const headed = await write(doc, 'header')
     const settle = (gone: GoneBreak[]) => {
       const next = settlePendingSections(doc.editor.state.doc, doc.ctx.sections, gone)!
       doc.ctx.sections = next.sections
       return next.gone
     }
+    doc.editor.commands.setTextSelection(at(doc.editor, 'closing'))
+    // a break made and undone at the same place first: it is not the one that comes back later
+    await EDITS.sectionBreak.run(doc, 0)
+    doc.editor.commands.undo()
+    const undone = settle([])
+    doc.editor.view.dispatch(closeHistory(doc.editor.state.tr))
+    await EDITS.sectionBreak.run(doc, 1)
+    await write(doc, 'break')
+    await EDITS.headerBefore.run(doc, 2)
+    const headed = await write(doc, 'header')
     let pos = 0
     let index = 0
     for (; !doc.editor.state.doc.child(index).attrs.genXml?.includes('<w:sectPr'); index++)
@@ -785,7 +790,7 @@ describe('a save that keeps its base stores what a save that reloads stores', ()
       from: pos,
       to: pos + doc.editor.state.doc.child(index).nodeSize,
     })
-    const gone = settle([])
+    const gone = settle(undone)
     await write(doc, 'break deleted')
     doc.editor.commands.undo()
     settle(gone)

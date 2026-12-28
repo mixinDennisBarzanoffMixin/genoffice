@@ -184,6 +184,26 @@ describe('sections sharing one part (pending breaks, copied sectPr)', () => {
     })
   })
 
+  it('unlink and link again leaves what the other sections of the part show', () => {
+    const shared = section(40, { default: 'rH' })
+    const s: HfSectionState = {
+      ...pendingBreak(),
+      sections: [
+        section(5, { default: 'rP' }),
+        { ...shared, lastBlockIndex: 12, pendingBreak: true, pendingId: -2 },
+        shared,
+      ],
+      parsed: { hfParts: { rP: part('preface'), rH: part('report header') } },
+    }
+    const toggled = (state: HfSectionState) => {
+      const off = apply(state, withHfLink(state, 1, 'header', 'default', false))
+      return apply(off, withHfLink(off, 1, 'header', 'default', true))
+    }
+    expect(resolveHf(toggled(s), 2, 'header', 'default').value?.text).toBe('report header')
+    const typed = apply(s, withHfEdit(s, 2, 'header', 'default', hf('typed')))
+    expect(resolveHf(toggled(typed), 2, 'header', 'default').value?.text).toBe('typed')
+  })
+
   it('pending break, then Link to Previous on the last section drops only its own reference', () => {
     const s = pendingBreak()
     const linked = apply(s, withHfLink(s, 1, 'header', 'default', true))

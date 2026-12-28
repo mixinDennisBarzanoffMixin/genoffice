@@ -1610,7 +1610,7 @@ export function App({
   /** Header/footer edits for non-final sections (key = `${lastBlockIndex}:${kind}`), saved via SaveOptions.sectionHf */
   const [sectionHfEdits, setSectionHfEdits] = useState<Record<string, HeaderFooter>>({})
   /** Link to Previous switched on for `${sectionIdx}:${kind}`: the section's own default reference goes on save */
-  const [hfLinks, setHfLinks] = useState<Record<string, true>>({})
+  const [hfLinks, setHfLinks] = useState<Record<string, boolean>>({})
   /** the strip whose editor is open (drives the contextual Header & Footer tab) */
   const [hfEditing, setHfEditing] = useState<{
     kind: 'header' | 'footer'

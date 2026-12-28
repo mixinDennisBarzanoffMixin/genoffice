@@ -233,7 +233,10 @@ function withReturnedSections(pmDoc: PmDocNode, sections: SectionInfo[], gone: G
   pmDoc.forEach((node) => {
     if (typeof node.attrs.genXml === 'string') holding.push(node.attrs.genXml)
   })
-  return [...gone]
+  // of two that fit one place the one gone last is the one an undo brings back
+  return gone
+    .slice()
+    .reverse()
     .sort((a, b) => a.index - b.index)
     .reduce<{ sections: SectionInfo[]; added: number[] }>(
       (out, { index, section, startType }) => {
