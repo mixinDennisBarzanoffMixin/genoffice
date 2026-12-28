@@ -270,6 +270,14 @@ function app(doc: Doc) {
     )
   }
 
+  /** a break the list does not show yet: the App saves at once, which reads it from the file */
+  let unlisted = false
+  const due = () => {
+    const was = unlisted
+    unlisted = false
+    return was
+  }
+
   /** App's insertSectionBreak: the break at the caret, and what it does to the section state */
   const breakAtCaret = (
     type: SectionInfo['startType'],
@@ -305,6 +313,7 @@ function app(doc: Doc) {
     if (inserted.trailingStartType !== undefined) ctx.trailingStartType = inserted.trailingStartType
     if (inserted.dirtied !== undefined) dirty(inserted.dirtied)
     if (inserted.reindex) ctx.sectionsDirty = inserted.reindex(ctx.sectionsDirty)
+    unlisted ||= inserted.closing
     return inserted.created
   }
   const caretSection = () =>
@@ -451,7 +460,7 @@ function app(doc: Doc) {
     })
   }
 
-  return { COMMANDS, settle, screen }
+  return { COMMANDS, settle, screen, due }
 }
 
 /** what the saved file shows of every section, read as opening it would */
@@ -503,7 +512,7 @@ async function session(seed: number, steps: string[]) {
   const start = names[seed % names.length]!
   steps.push(`open ${start}`)
   const doc = await open(true, await STARTING[start]())
-  const { COMMANDS, settle, screen } = app(doc)
+  const { COMMANDS, settle, screen, due } = app(doc)
   const commands = Object.keys(COMMANDS)
 
   const check = async () => {
@@ -525,8 +534,8 @@ async function session(seed: number, steps: string[]) {
     if (done === null) continue
     steps.push(done)
     settle()
-    const due = pick(3) === 0
-    if (due || process.env.SECTION_EVERY) await check()
+    const chance = pick(3) === 0
+    if (due() || chance || process.env.SECTION_EVERY) await check()
   }
   await check()
   doc.editor.destroy()

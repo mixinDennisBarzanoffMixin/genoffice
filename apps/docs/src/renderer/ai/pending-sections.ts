@@ -183,37 +183,44 @@ export function rewritePendingSectPrs(
 }
 
 /**
- * The unsaved sections that still have a break paragraph. The paragraph that holds a section's
- * own sectPr is its; the rest are counted by position, since the model can trail a patch.
- * A later break's section has a lower id.
+ * The unsaved sections that still have a break paragraph. List and paragraphs stand in the same
+ * order, so the two are aligned: as many sections as find a paragraph, then as many as find their
+ * own sectPr in it (the model can trail a patch), then the older ones: a later break's section
+ * has a lower id, and an undo takes the newer back.
  */
 function paragraphsHeld(
   breaks: { after: number; before: number; xml: string }[],
   sections: SectionInfo[],
 ) {
-  const taken = new Set<(typeof breaks)[number]>()
-  const held = new Set<SectionInfo>()
-  const claim = (fits: (xml: string, sec: SectionInfo) => boolean) =>
-    sections
-      .filter((sec) => sec.pendingBreak && !held.has(sec))
-      // of two the paragraphs cannot tell apart the older stays: an undo takes the newer back
-      .sort((a, b) => b.pendingId! - a.pendingId!)
-      .forEach((sec) => {
-        const end = sec.lastBlockIndex
-        // a break between the halves of a split paragraph has one docxIndex on both sides
-        const found = breaks.find(
-          (b) =>
-            !taken.has(b) &&
-            (b.before > b.after ? b.after <= end && b.before > end : b.after === end) &&
-            fits(b.xml, sec),
-        )
-        if (!found) return
-        taken.add(found)
-        held.add(sec)
-      })
-  claim((xml, sec) => xml.includes(sec.sectPrXml))
-  claim(() => true)
-  return held
+  const none = { held: [] as SectionInfo[], own: 0, age: 0 }
+  type Choice = typeof none
+  const better = (a: Choice, b: Choice) =>
+    (a.held.length - b.held.length || a.own - b.own || a.age - b.age) >= 0 ? a : b
+  // `after[j]`: the best the later sections make of the paragraphs from `j` on
+  const best = sections
+    .filter((sec) => sec.pendingBreak)
+    .reduceRight<Choice[]>(
+      (after, sec) =>
+        breaks.reduceRight<Choice[]>(
+          (row, b, j) => {
+            const skipped = better(after[j]!, row[0]!)
+            const end = sec.lastBlockIndex
+            // a break between the halves of a split paragraph has one docxIndex on both sides
+            if (!(b.before > b.after ? b.after <= end && b.before > end : b.after === end))
+              return [skipped, ...row]
+            const rest = after[j + 1]!
+            const taken = {
+              held: [...rest.held, sec],
+              own: rest.own + Number(b.xml.includes(sec.sectPrXml)),
+              age: rest.age + sec.pendingId!,
+            }
+            return [better(taken, skipped), ...row]
+          },
+          [none],
+        ),
+      Array<Choice>(breaks.length + 1).fill(none),
+    )
+  return new Set(best[0]!.held)
 }
 
 /**
@@ -289,8 +296,11 @@ function withReturnedSections(pmDoc: PmDocNode, sections: SectionInfo[], gone: G
           { ...list[at]!, firstBlockIndex: section.lastBlockIndex + 1, startType },
           ...list.slice(at + 1),
         ]
-        // the paragraph has to stand where this section ends
-        if (dropRemovedPendingSections(pmDoc, next)) return out
+        // the paragraph has to stand where this section ends, and in its place among the breaks
+        // hold its sectPr: another gone one can fit the spot
+        const place = next.filter((s) => s.pendingBreak).indexOf(section)
+        const own = holding.filter((xml) => xml.includes('<w:sectPr'))[place]
+        if (!own?.includes(section.sectPrXml) || dropRemovedPendingSections(pmDoc, next)) return out
         return { sections: next, added: [...out.added, at] }
       },
       { sections, added: [] },
