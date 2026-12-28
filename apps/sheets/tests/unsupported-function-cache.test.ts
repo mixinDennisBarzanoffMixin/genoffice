@@ -120,6 +120,8 @@ describe('formulaKeepsCache with the engine registry probe', () => {
     expect(formulaKeepsCache('LET(f,LAMBDA(x,LAMBDA(y,x+y)),f(1)(2))')).toBe(false)
     // calls that stay calls: Excel's stored value must not turn into an error
     expect(formulaKeepsCache('LET(g,A1,g(2))')).toBe(true)
+    // calls itself twice: writing it out stops at the budget
+    expect(formulaKeepsCache('LET(f,LAMBDA(g,n,IF(n<2,n,g(g,n-1)+g(g,n-2))),f(f,5))')).toBe(true)
     expect(formulaKeepsCache('LET(f,LAMBDA(g,g(g)),f(f))')).toBe(true)
     expect(formulaKeepsCache('SUM(MAP(A1:A3,LAMBDA(f,f(1))))')).toBe(true)
   })

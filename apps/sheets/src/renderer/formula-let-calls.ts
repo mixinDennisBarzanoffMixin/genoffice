@@ -44,6 +44,13 @@ function fresh(name: string) {
 
 // calls written inside calls; a lambda that is handed itself would never end
 const DEPTH = 32
+// All the bodies one formula may copy: one that calls itself twice doubles at every depth.
+const NODES = 10_000
+
+const size = (lexer: LexerNode): number =>
+  lexer
+    .getChildren()
+    .reduce((sum: number, child: Child) => sum + (child instanceof LexerNode ? size(child) : 1), 1)
 
 /** A token's unary prefix, `-x` or `@x`, and the name behind it. */
 function parts(token: string) {
@@ -198,6 +205,7 @@ function signed(prefix: string, operand: Child[]): Child[] {
 function rewrite(root: LexerNode): boolean {
   if (!needsRewrite(root)) return true
   let complete = true
+  let room = NODES
 
   const walk = (lexer: LexerNode, scope: Scope, depth: number) => {
     const kind = word(lexer.getToken())
@@ -235,8 +243,12 @@ function rewrite(root: LexerNode): boolean {
     const list = direct
       ? ((child.getChildren()[0] as LexerNode).getChildren() as Child[])
       : (child.getChildren() as Child[])
-    const made = target && depth < DEPTH ? call(target, list) : undefined
-    if (!made) return [child]
+    if (target) room -= size(target.body)
+    const made = target && depth < DEPTH && room >= 0 ? call(target, list) : undefined
+    if (!made) {
+      if (room < 0) complete = false
+      return [child]
+    }
     const walked = made.flatMap((item) => walkChild(item, parent, scope, depth + 1))
     for (const item of walked) if (item instanceof LexerNode) item.setParent(parent)
     return prefix.includes('-') ? signed(prefix, walked) : walked
