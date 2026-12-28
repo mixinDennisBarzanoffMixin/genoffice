@@ -90,9 +90,10 @@ export function installFormulaSuggestFix(runtime: UniverRuntime): IDisposable {
   const click = (event: MouseEvent) => {
     if ((event.target as Element).closest(`${LIST} li`)) take(owner)
   }
+  // From an entry to anything but an entry, the list's own padding and scrollbar included.
   const leave = (event: MouseEvent) => {
-    const list = (event.target as Element).closest(LIST)
-    if (list && !list.contains(event.relatedTarget as Node | null)) event.stopPropagation()
+    const entry = (node: EventTarget | null) => (node as Element | null)?.closest(`${LIST} li`)
+    if (entry(event.target) && !entry(event.relatedTarget)) event.stopPropagation()
   }
   document.addEventListener('click', click, true)
   document.addEventListener('mouseout', leave, true)
