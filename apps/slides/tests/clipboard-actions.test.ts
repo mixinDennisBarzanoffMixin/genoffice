@@ -6,6 +6,7 @@ import {
   cutSelected,
   deleteSelected,
   pasteAs,
+  pasteClipboard,
   pasteParagraphs,
 } from '../src/renderer/clipboard-actions'
 import { flushActiveEdit } from '../src/renderer/active-edit'
@@ -162,6 +163,25 @@ describe('pasteParagraphs', () => {
     const chars = out.paragraphs.flatMap((p) => p.runs.map((r) => r.text)).join('').length
     expect(chars).toBeLessThanOrEqual(1_000_000)
     expect(pasteParagraphs('a\n'.repeat(60_000)).truncated).toBe(true)
+  })
+})
+
+describe('a plain paste', () => {
+  async function paste(kind: 'internal' | 'none') {
+    const pasteElements = vi.fn(async () => null)
+    vi.stubGlobal('window', {
+      slidesApi: { clipboardExternal: vi.fn(async () => ({ kind })), pasteElements },
+    })
+    await pasteClipboard({ current: 0 } as ActionCtx)
+    return pasteElements
+  }
+
+  it('pastes the copied elements while they are what the clipboard holds', async () => {
+    expect(await paste('internal')).toHaveBeenCalledTimes(1)
+  })
+
+  it('pastes no earlier element copy once the clipboard holds nothing Slides takes', async () => {
+    expect(await paste('none')).not.toHaveBeenCalled()
   })
 })
 

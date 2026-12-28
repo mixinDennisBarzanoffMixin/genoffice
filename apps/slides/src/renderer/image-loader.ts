@@ -16,7 +16,9 @@ export type ApplyImages = (entries: ReadonlyArray<readonly [string, HTMLImageEle
 
 /** EMF/WMF data URLs: browsers cannot decode metafiles — rasterize to PNG first (keyed by the original url). */
 const METAFILE_RE = /^data:(image\/x-(?:emf|wmf)|image\/(?:emf|wmf));base64,/
-const LAZY_METAFILE_RE = /^genoffice-slide-media:.*[?&]mime=image%2F(?:x-)?(emf|wmf)(?:&|$)/i
+// A browser host's address is a blob, which names the type after `#`.
+const LAZY_METAFILE_RE =
+  /^(?:genoffice-slide-media|blob):.*[?&#]mime=image%2F(?:x-)?(emf|wmf)(?:&|$)/i
 
 /**
  * EMF headers size the raster from their device bounds, up to the converter's 8192px cap:
