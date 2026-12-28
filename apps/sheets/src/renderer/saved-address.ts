@@ -192,7 +192,14 @@ function visuals(
       if (from < 0 || at < from) {
         if (anchor) {
           const { drawingPath, drawingIndex } = anchor
-          drawn.push({ ...now[at]!, drawingPath, drawingIndex })
+          // The chart part is what a later edit of a chart is filed under.
+          const { chartPath } = anchor
+          drawn.push({
+            ...now[at]!,
+            drawingPath,
+            drawingIndex,
+            ...(chartPath === undefined ? {} : { chartPath }),
+          })
         }
         continue
       }
@@ -226,6 +233,25 @@ const KEPT = {
 
 const WHOLE = ['definedNamesState', 'workbookProtectionState', 'themeState'] as const
 
+/** A new set of series replaces what was set per series, which is no undo. */
+const REPLACED = ['series', 'seriesColors', 'pointColors', 'pointExplosions']
+
+/** Whether `now` lacks a field `then` has, at any depth; lists of series go by their index. */
+function lacks(then: unknown, now: unknown): boolean {
+  if (Array.isArray(then)) {
+    return then.some((item: { index?: number }) => {
+      if (item?.index === undefined) return false
+      const match = (now as { index?: number }[]).find((other) => other.index === item.index)
+      return !match || lacks(item, match)
+    })
+  }
+  if (typeof then !== 'object' || then === null) return false
+  const later = now as Item
+  return Object.entries(then).some(([key, value]) =>
+    value === undefined ? false : !(key in later) || lacks(value, later[key]),
+  )
+}
+
 /**
  * Whether something the write holds was taken back during it in a way no later save says: its entry
  * left the journal, or lost a field of it. The file keeps it. What the next save removes anyway, with
@@ -256,14 +282,23 @@ export function takenBack(
     const later = now[key] as readonly Item[]
     const id = (item: Item) => JSON.stringify(rule.id.map((field) => item[field]))
     return (sent[key] as readonly Item[]).some((item) => {
-      if (sheetGone(item.sheetId) || chartGone(item.chartPath)) return false
+      // A file picture's edit is sent without its sheet.
+      const sheetId =
+        key === 'visualEdits'
+          ? [...snapshot.visualEdits.values()].find(
+              (edit) =>
+                edit.drawingPath === item.drawingPath && edit.drawingIndex === item.drawingIndex,
+            )?.sheetId
+          : item.sheetId
+      if (sheetGone(sheetId) || chartGone(item.chartPath)) return false
       const match = later.find((other) => id(other) === id(item))
       if (!match) return true
       if (!rule.patch || match.remove === true) return false
-      // New series carry their own colours.
-      return Object.keys(item).some(
-        (field) => !(field in match) && !(field === 'seriesColors' && 'seriesSet' in match),
-      )
+      const then =
+        'seriesSet' in match
+          ? Object.fromEntries(Object.entries(item).filter(([field]) => !REPLACED.includes(field)))
+          : item
+      return lacks(then, match)
     })
   })
   if (entry || WHOLE.some((key) => sent[key] !== null && now[key] === null)) return true
@@ -271,12 +306,13 @@ export function takenBack(
   const written = new Set([...snapshot.structuralOps.values()].flat())
   return snapshot.placed.some((item) => {
     if (held.has(item.id) || sheetGone(item.sheetId)) return false
-    if (item.row === undefined) return true
-    // A picture in a cell also leaves when another takes its cell or its row or column goes.
+    // A sparkline stays where it is; a fill and a picture in a cell also leave with their rows.
+    if (item.row === undefined && typeof item.id === 'string') return true
     const replaced = journal.cellImageAdds.some(
       (other) =>
         other.sheetId === item.sheetId && other.row === item.row && other.column === item.column,
     )
+    // A picture in a cell also leaves when another takes its cell.
     const cut = journal.structuralOps
       .get(item.sheetId)
       ?.some((op) => !written.has(op) && (op.kind === 'remove-rows' || op.kind === 'remove-cols'))

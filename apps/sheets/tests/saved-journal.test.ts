@@ -8,6 +8,11 @@ import {
   recordConnectionRemoval,
   recordPivotAdd,
   recordTableAdd,
+  recordBulkConstantFill,
+  recordChartEdit,
+  recordVisualEdit,
+  toSaveChartEdits,
+  toSaveVisualEdits,
   updateTableAdd,
   recordProjectQuery,
   recordSetRangeValues,
@@ -21,6 +26,7 @@ import {
   toSaveHyperlinkEdits,
   toSaveSheetOps,
 } from '../src/renderer/edit-journal'
+import { takenBack } from '../src/renderer/saved-address'
 import {
   rebaseJournal,
   rekeyWritten,
@@ -154,5 +160,85 @@ describe('what is made while a save writes', () => {
     expect([...journal.tableEdits.values()]).toEqual([
       { sheetId: 'sheet-1', tableName: 'Table1', style: 'TableStyleLight1' },
     ])
+  })
+})
+
+describe('takenBack', () => {
+  const file = workbook(['sheet-1', 'Sheet 1'], ['sheet-2', 'Sheet 2'])
+  Object.assign(file, { visuals: [] })
+  const request = (journal: ReturnType<typeof createEditJournal>) => ({
+    chartEdits: toSaveChartEdits(journal),
+    visualEdits: toSaveVisualEdits(journal),
+    tableEdits: [],
+    pageSetupStates: [],
+    sheetProtections: [],
+    filterStates: [],
+    pivotRefreshUpdates: [],
+    definedNamesState: null,
+    workbookProtectionState: null,
+    themeState: null,
+  })
+  const after = (
+    before: (journal: ReturnType<typeof createEditJournal>) => void,
+    during: (journal: ReturnType<typeof createEditJournal>) => void,
+  ) => {
+    const journal = createEditJournal()
+    before(journal)
+    const snapshot = snapshotSent(journal)
+    const sent = request(journal)
+    during(journal)
+    return takenBack(journal, file, snapshot, sent, request(journal))
+  }
+  const picture = { id: 'v', sheetId: 'sheet-2', drawingPath: 'd.xml', drawingIndex: 0 }
+  const fill = {
+    sheetId: 'sheet-1',
+    startRow: 1,
+    endRow: 2,
+    startColumn: 3,
+    endColumn: 3,
+    value: 1,
+  }
+
+  it('is quiet about a changed picture whose sheet is removed', () => {
+    expect(
+      after(
+        (journal) => recordVisualEdit(journal, picture as never, { remove: true }),
+        (journal) => recordSheetRemove(journal, 'sheet-2'),
+      ),
+    ).toBe(false)
+  })
+
+  it('is quiet about series settings that new series replace', () => {
+    expect(
+      after(
+        (journal) =>
+          recordChartEdit(journal, 'c.xml', {
+            series: [{ index: 0, name: 'a' }],
+            seriesColors: { '0': '#000000' },
+          } as never),
+        (journal) => recordChartEdit(journal, 'c.xml', { seriesSet: [] } as never),
+      ),
+    ).toBe(false)
+  })
+
+  it('says one series colour taken back beside another that stays', () => {
+    expect(
+      after(
+        (journal) =>
+          recordChartEdit(journal, 'c.xml', { seriesColors: { '0': '#000000', '1': '#FFFFFF' } }),
+        (journal) => journal.chartEdits.set('c.xml', { seriesColors: { '0': '#000000' } }),
+      ),
+    ).toBe(true)
+  })
+
+  it('is quiet about a fill that goes with its column, and says one undone', () => {
+    const made = (journal: ReturnType<typeof createEditJournal>) =>
+      void recordBulkConstantFill(journal, fill)
+    expect(
+      after(made, (journal) =>
+        recordStructuralOp(journal, 'sheet-1', { kind: 'remove-cols', index: 3, count: 1 }),
+      ),
+    ).toBe(false)
+    expect(after(made, (journal) => journal.bulkConstantFills.clear())).toBe(true)
   })
 })

@@ -418,6 +418,10 @@ async function save(
     for (const op of sheetOps) {
       if (op.kind === 'remove-sheet') state.editJournal.deleting.add(op.sheetId)
     }
+    // A sheet added and removed again is in no op, and the write leaves out what it holds.
+    for (const sheetId of state.editJournal.sheets.removed) {
+      if (state.editJournal.sheets.added.has(sheetId)) state.editJournal.deleting.add(sheetId)
+    }
   }
   // What the server's engine cannot calculate is stored from the grid's, which
   // holds a complete model only for a fully loaded workbook. The external-link
