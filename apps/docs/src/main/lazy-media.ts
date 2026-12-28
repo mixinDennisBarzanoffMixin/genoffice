@@ -27,6 +27,13 @@ import {
  *  a photo-heavy report */
 const LAZY_MEDIA_MIN_BYTES = 1024 * 1024
 
+let inline = false
+
+/** A host whose pages cannot load the media scheme (a browser) has every document open with its pictures in it */
+export function keepMediaInline(): void {
+  inline = true
+}
+
 interface Source {
   path: string
   owners: Set<number>
@@ -79,6 +86,7 @@ export async function openLazyDocx(
   filePath: string,
   wcId: number,
 ): Promise<{ bytes: Buffer; hash: string } | null> {
+  if (inline) return null
   let zip: ZipFile
   try {
     zip = await openZipFile(filePath)
