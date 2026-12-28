@@ -4808,15 +4808,15 @@ function applyMerges(
         // An overlapping merge from a previous partial pass is not fatal.
       }
     }
+    if (appliedAny && activeBefore) {
+      try {
+        worksheet.getRange(activeBefore).activate()
+      } catch {
+        // Selection restore is cosmetic; never fail the load over it.
+      }
+    }
   } finally {
     journalSuppression.active = false
-  }
-  if (appliedAny && activeBefore) {
-    try {
-      worksheet.getRange(activeBefore).activate()
-    } catch {
-      // Selection restore is cosmetic; never fail the load over it.
-    }
   }
 }
 
