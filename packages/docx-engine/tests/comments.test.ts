@@ -399,6 +399,29 @@ describe('comment replies/resolution (commentsExtended)', () => {
     const ct = await zip.file('[Content_Types].xml')!.async('string')
     expect(ct).toContain('commentsExtended+xml')
   })
+
+  it('keeps a reply in its thread when the parent is stored without a paraId', async () => {
+    const parsed = await parseDocx(await buildCommentedDocx())
+    const blocks = parsed.blocks
+      .filter((b) => !b.hidden && b.docxIndex !== null)
+      .map((b) => ({ kind: 'original' as const, docxIndex: b.docxIndex! }))
+    const comments = [
+      ...parsed.comments.map((c) => (c.id === '2' ? { ...c, done: true } : c)),
+      { id: '3', author: 'Carol', text: 'reply', parentId: '1' },
+    ]
+    const saved = await saveDocx(parsed, blocks, { comments })
+    const check = async (bytes: Uint8Array) => {
+      const found = (await parseDocx(bytes)).comments
+      expect(found.find((c) => c.id === '3')!.parentId).toBe('1')
+      expect(found.find((c) => c.id === '2')!.done).toBe(true)
+      return found
+    }
+    // the parent's formatting and both paragraphs are still its own
+    const xml = await (await JSZip.loadAsync(saved)).file('word/comments.xml')!.async('string')
+    expect(xml).toMatch(/<w:p><w:r><w:t>第一条批注<\/w:t><\/w:r><\/w:p><w:p w14:paraId="/)
+    const again = await saveDocx(await parseDocx(saved), blocks, { comments: await check(saved) })
+    await check(again)
+  })
 })
 
 describe('reference-only comments (bare w:commentReference, no range markers)', () => {
