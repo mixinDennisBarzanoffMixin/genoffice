@@ -260,6 +260,7 @@ export const zh = {
   appSparklineNeedsFile: '迷你图需要已导入的 xlsx 文件。',
   appSparklineNeedsCols: '选中至少两列数据——每行生成一个迷你图，放在选区右侧一列。',
   appSparklineNoSpace: '选区右侧没有放迷你图的空间。',
+  appSparklineKept: '已保存的文件中仍有迷你图：您撤销时它们正在保存。',
   appSparklineOutsideGrid: '迷你图的目标单元格超出工作表网格。',
   appSparklinesInserted: '已插入 {count} 个迷你图（选区右侧列），⌘S 保存进文件。',
   appSaveHeldStranded:

@@ -283,6 +283,8 @@ export const en = {
   appSparklineNeedsCols:
     'Select at least two columns of data — one sparkline per row, placed in the column right of the selection.',
   appSparklineNoSpace: 'No room for sparklines to the right of the selection.',
+  appSparklineKept:
+    'The saved file still has the sparklines: they were being saved when you undid them.',
   appSparklineOutsideGrid: 'The sparkline host cells fall outside the worksheet grid.',
   appSparklinesInserted:
     'Inserted {count} sparkline(s) in the column right of the selection — ⌘S saves to the file.',

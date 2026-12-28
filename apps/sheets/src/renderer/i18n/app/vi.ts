@@ -289,6 +289,7 @@ export const vi = {
   appSparklineNeedsCols:
     'Chọn ít nhất hai cột dữ liệu — mỗi hàng một biểu đồ mini, đặt ở cột bên phải vùng chọn.',
   appSparklineNoSpace: 'Không còn chỗ cho biểu đồ mini ở bên phải vùng chọn.',
+  appSparklineKept: 'Tệp đã lưu vẫn còn biểu đồ mini: chúng đang được lưu khi bạn hoàn tác.',
   appSparklineOutsideGrid: 'Các ô đích của biểu đồ mini nằm ngoài lưới trang tính.',
   appSparklinesInserted:
     'Đã chèn {count} biểu đồ mini ở cột bên phải vùng chọn — ⌘S để lưu vào tệp.',

@@ -22,7 +22,6 @@ import {
   toSaveSheetOps,
 } from '../src/renderer/edit-journal'
 import {
-  hasLateAdditions,
   rebaseJournal,
   rekeyWritten,
   snapshotSent,
@@ -127,28 +126,33 @@ describe('rebaseJournal', () => {
   })
 })
 
-describe('hasLateAdditions', () => {
+describe('what is made while a save writes', () => {
+  const written = workbook(['sheet-1', 'Sheet 1'])
+
   it.each([
     ['a table', (journal) => recordTableAdd(journal, { sheetId: 'sheet-1' } as never)],
     ['a pivot table', (journal) => recordPivotAdd(journal, { sheetId: 'sheet-1' } as never)],
     ['a connection removal', (journal) => recordConnectionRemoval(journal, '2')],
   ] as Array<[string, (journal: ReturnType<typeof createEditJournal>) => void]>)(
-    'sees %s made after the write was sent',
+    'keeps %s for the next save',
     (_, act) => {
       const journal = createEditJournal()
       const sent = snapshotSent(journal)
-      expect(hasLateAdditions(journal, sent)).toBe(false)
       act(journal)
-      expect(hasLateAdditions(journal, sent)).toBe(true)
-      expect(hasLateAdditions(journal, snapshotSent(journal))).toBe(false)
+      rebaseJournal(journal, sent, written, written, false)
+      expect(journalSize(journal)).toBe(1)
     },
   )
 
-  it('does not count a sent table restyled meanwhile, which would be written twice', () => {
+  it('turns a sent table restyled meanwhile into a change of the written one', () => {
     const journal = createEditJournal()
     recordTableAdd(journal, { sheetId: 'sheet-1', name: 'Table1' } as never)
     const sent = snapshotSent(journal)
     updateTableAdd(journal, 'sheet-1', 'Table1', { style: 'TableStyleLight1' })
-    expect(hasLateAdditions(journal, sent)).toBe(false)
+    rebaseJournal(journal, sent, written, written, false)
+    expect(journal.tableAdds).toEqual([])
+    expect([...journal.tableEdits.values()]).toEqual([
+      { sheetId: 'sheet-1', tableName: 'Table1', style: 'TableStyleLight1' },
+    ])
   })
 })

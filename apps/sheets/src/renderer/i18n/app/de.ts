@@ -311,6 +311,8 @@ export const de = {
   appSparklineNeedsCols:
     'Wählen Sie mindestens zwei Datenspalten aus — eine Sparkline pro Zeile, platziert in der Spalte rechts neben der Auswahl.',
   appSparklineNoSpace: 'Rechts neben der Auswahl ist kein Platz für Sparklines.',
+  appSparklineKept:
+    'Die gespeicherte Datei enthält die Sparklines noch: Sie wurden gerade gespeichert, als Sie sie rückgängig machten.',
   appSparklineOutsideGrid: 'Die Zielzellen der Sparklines liegen außerhalb des Tabellenrasters.',
   appSparklinesInserted:
     '{count} Sparkline(s) in der Spalte rechts neben der Auswahl eingefügt — ⌘S speichert in die Datei.',

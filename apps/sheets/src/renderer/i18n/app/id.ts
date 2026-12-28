@@ -293,6 +293,8 @@ export const id = {
   appSparklineNeedsCols:
     'Pilih setidaknya dua kolom data — satu grafik mini per baris, ditempatkan di kolom sebelah kanan pilihan.',
   appSparklineNoSpace: 'Tidak ada ruang untuk grafik mini di sebelah kanan pilihan.',
+  appSparklineKept:
+    'File yang disimpan masih memiliki grafik mini: grafik sedang disimpan saat Anda membatalkannya.',
   appSparklineOutsideGrid: 'Sel tujuan grafik mini berada di luar kisi lembar kerja.',
   appSparklinesInserted:
     '{count} grafik mini disisipkan di kolom sebelah kanan pilihan — ⌘S menyimpan ke file.',

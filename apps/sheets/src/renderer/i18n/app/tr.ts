@@ -297,6 +297,8 @@ export const tr = {
   appSparklineNeedsCols:
     'En az iki sütun veri seçin — satır başına bir mini grafik, seçimin sağındaki sütuna yerleştirilir.',
   appSparklineNoSpace: 'Seçimin sağında mini grafikler için yer yok.',
+  appSparklineKept:
+    'Kaydedilen dosyada mini grafikler hâlâ duruyor: geri aldığınızda kaydediliyorlardı.',
   appSparklineOutsideGrid: 'Mini grafik ana hücreleri çalışma sayfası kılavuzunun dışında kalıyor.',
   appSparklinesInserted:
     'Seçimin sağındaki sütuna {count} mini grafik eklendi — ⌘S dosyaya kaydeder.',

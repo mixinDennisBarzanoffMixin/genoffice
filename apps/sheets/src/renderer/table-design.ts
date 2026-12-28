@@ -20,6 +20,11 @@ export interface LiveFileTable {
 /// save locates the part by it after an in-session rename.
 const originalNames = new WeakMap<LazyWorkbookState, Map<string, string>>()
 
+/** A save wrote the workbook that stays installed: its tables are the file's under their names now. */
+export function forgetFileTableNames(state: LazyWorkbookState): void {
+  originalNames.delete(state)
+}
+
 export function originalFileTableName(
   state: LazyWorkbookState,
   sheetId: string,

@@ -306,6 +306,7 @@ export const ja = {
   appSparklineNeedsCols:
     '少なくとも 2 列のデータを選択してください。行ごとにスパークラインを 1 つ作成し、選択範囲の右隣の列に配置します。',
   appSparklineNoSpace: '選択範囲の右側にスパークラインを配置するスペースがありません。',
+  appSparklineKept: '保存されたファイルにはスパークラインが残っています。元に戻したときは保存中でした。',
   appSparklineOutsideGrid: 'スパークラインの配置先セルがワークシートのグリッド外です。',
   appSparklinesInserted:
     'スパークラインを {count} 個挿入しました（選択範囲の右隣の列）。⌘S でファイルに保存します。',
