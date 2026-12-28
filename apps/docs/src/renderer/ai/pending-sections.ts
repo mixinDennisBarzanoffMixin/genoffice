@@ -212,7 +212,7 @@ function paragraphsHeld(
             const taken = {
               held: [...rest.held, sec],
               own: rest.own + Number(b.xml.includes(sec.sectPrXml)),
-              age: rest.age + sec.pendingId!,
+              age: rest.age + (sec.pendingId ?? 0),
             }
             return [better(taken, skipped), ...row]
           },
