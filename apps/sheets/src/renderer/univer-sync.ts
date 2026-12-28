@@ -8950,6 +8950,19 @@ export function resolveRenderedSheetId(runtime: UniverRuntime): string | undefin
   return sheetId
 }
 
+/** A float DOM added before the active sheet's canvas is on the page makes Univer's engine throw. */
+function renderMounted(runtime: UniverRuntime): boolean {
+  const workbookId = runtime.univerAPI.getActiveWorkbook()?.getId()
+  const render = workbookId
+    ? runtime.univer.__getInjector().get(IRenderManagerService).getRenderById(workbookId)
+    : null
+  try {
+    return Boolean(render?.mainComponent && render.engine.getCanvasElement().isConnected)
+  } catch {
+    return false
+  }
+}
+
 export function queueVisualInstall(
   runtime: UniverRuntime,
   lazyWorkbookRef: { current: LazyWorkbookState | null },
@@ -8965,19 +8978,7 @@ export function queueVisualInstall(
   visualInstallTimerRef.current = setTimeout(function install() {
     visualInstallTimerRef.current = null
     if (lazyWorkbookRef.current !== state) return
-    const workbook = runtime.univerAPI.getActiveWorkbook()
-    const workbookId = workbook?.getId()
-    const render = workbookId
-      ? runtime.univer.__getInjector().get(IRenderManagerService).getRenderById(workbookId)
-      : null
-    const renderMounted = (() => {
-      try {
-        return Boolean(render?.mainComponent && render.engine.getCanvasElement().isConnected)
-      } catch {
-        return false
-      }
-    })()
-    if (!renderMounted) {
+    if (!renderMounted(runtime)) {
       visualInstallTimerRef.current = setTimeout(install, 100)
       return
     }
@@ -9055,9 +9056,13 @@ export function queueSparklineInstall(
   const state = lazyWorkbookRef.current
   if (!state) return
   if (sparklineTimerRef.current) clearTimeout(sparklineTimerRef.current)
-  sparklineTimerRef.current = setTimeout(() => {
+  sparklineTimerRef.current = setTimeout(function install() {
     sparklineTimerRef.current = null
     if (lazyWorkbookRef.current !== state) return
+    if (!renderMounted(runtime)) {
+      sparklineTimerRef.current = setTimeout(install, 100)
+      return
+    }
     // Fire-time rendered sheet, for the same stale-float reason as
     // queueVisualInstall above.
     const sheetId = resolveRenderedSheetId(runtime)
