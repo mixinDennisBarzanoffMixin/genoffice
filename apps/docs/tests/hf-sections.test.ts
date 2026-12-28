@@ -65,7 +65,7 @@ function threeSections(): HfSectionState {
 function pendingBreak(): HfSectionState {
   const saved = section(40, { default: 'rH' })
   return {
-    sections: [{ ...saved, lastBlockIndex: 12, pendingBreak: true }, saved],
+    sections: [{ ...saved, lastBlockIndex: 12, pendingBreak: true, pendingId: -2 }, saved],
     edits: {},
     links: {},
     parsed: { hfParts: { rH: { ...part('report header'), images: [{ dataUrl: 'logo' }] } } },
@@ -158,16 +158,8 @@ describe('sections sharing one part (pending breaks, copied sectPr)', () => {
     expect(hfSaveOptions(t)).toEqual({ header: hf('edited on the last half') })
     const u = apply(s, withHfEdit(s, 0, 'header', 'default', hf('edited on the first half')))
     expect(resolveHf(u, 1, 'header', 'default').value?.text).toBe('edited on the first half')
-    expect(hfSaveOptions(u)).toEqual({
-      sectionHf: [
-        {
-          lastBlockIndex: 12,
-          kind: 'header',
-          variant: 'default',
-          hf: hf('edited on the first half'),
-        },
-      ],
-    })
+    // the shared part is held by the section that stays, whichever half was edited
+    expect(hfSaveOptions(u)).toEqual({ header: hf('edited on the first half') })
   })
 
   it('edit the shared strip, then Link to Previous on the last section: the edit persists and saves', () => {
@@ -181,7 +173,12 @@ describe('sections sharing one part (pending breaks, copied sectPr)', () => {
     expect(resolveHf(linked, 0, 'header', 'default').value?.text).toBe('shared, edited')
     expect(hfSaveOptions(linked)).toEqual({
       sectionHf: [
-        { lastBlockIndex: 12, kind: 'header', variant: 'default', hf: hf('shared, edited') },
+        {
+          lastBlockIndex: -2,
+          kind: 'header',
+          variant: 'default',
+          hf: { ...hf('shared, edited'), ref: 'rH' },
+        },
       ],
       sectionHfUnlink: [{ lastBlockIndex: 40, kind: 'header', variant: 'default' }],
     })

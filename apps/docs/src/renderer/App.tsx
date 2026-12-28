@@ -206,7 +206,8 @@ import {
 } from './ai/page-setup'
 import {
   breakStandsBetweenFileBlocks,
-  dropRemovedPendingSections,
+  settlePendingSections,
+  type GoneBreak,
   patchPendingSectPr,
   pendingSectionAt,
   rewritePendingSectPrs,
@@ -233,7 +234,6 @@ import type { HfAction, HfEditingInfo } from './components/ribbon-hf-tab'
 import {
   hfCommitTarget,
   hfLinked,
-  hfTextCommit,
   ownHf,
   resolveHf,
   withHfLink,
@@ -245,6 +245,7 @@ import {
   type HfSectionState,
   sectionId,
   withNewPartRefs,
+  withHfEdit,
 } from './hf-sections'
 import { installHfFloatEdit, tagHfFloatEl } from './editor/hf-float-edit'
 import { HF_MARGIN_SKIP, hfBandAt, pageMarginBands } from './editor/hf-margin-hit'
@@ -2602,7 +2603,9 @@ export function App({
     if (!target) return false
     // functional: two commits in one turn (Remove Page Numbers on both strips, an
     // editor exit racing an AI set) must both land
-    setSectionHfEdits((m) => ({ ...m, [target.key]: hfTextCommit(m[target.key], next) }))
+    setSectionHfEdits(
+      (m) => withHfEdit({ ...hfState, edits: m }, si, kind, variant, next, ownerAtOpen)?.edits ?? m,
+    )
     return true
   }
   /** a floating header picture moved or resized on section `si`'s strip
@@ -2772,10 +2775,10 @@ export function App({
         pending,
         all,
       )
-      const target = hfCommitTarget(state, si, kind, variant)
-      if (!target) continue
+      const committed = withHfEdit(state, si, kind, variant, next)
+      if (!committed) continue
       commitHfAt(si, kind, variant, next)
-      state = { ...state, edits: { ...state.edits, [target.key]: next } }
+      state = { ...state, ...committed }
       hfStateRef.current = state
     }
     if (editor) {
@@ -2825,9 +2828,9 @@ export function App({
     setHfLinks((l) => withHfLink({ ...hfState, links: l }, si, kind, variant, on)?.links ?? l)
   }
   const setHfDistance = (si: number, kind: 'header' | 'footer', twips: number) => {
-    // `si` indexes the live list; the saved list (what the save rewrites) is matched by its break paragraph
+    // `si` indexes the live list; the saved list (what the save rewrites) is matched by its id
     const live = hfSections[si]
-    const saved = live ? sections.findIndex((s) => s.lastBlockIndex === live.lastBlockIndex) : -1
+    const saved = live ? sections.findIndex((s) => sectionId(s) === sectionId(live)) : -1
     const cur = (saved >= 0 ? sections[saved].settings : undefined) ?? section
     if (!cur) return
     armPageSetupUndo()
@@ -3927,18 +3930,20 @@ export function App({
     }
   })
 
-  // an unsaved break undone or deleted takes its modelled section with it
+  // an unsaved break undone or deleted takes its modelled section with it, until it is back
+  const goneBreaksRef = useRef<{ of?: object; breaks: GoneBreak[] }>({ breaks: [] })
   useEffect(() => {
-    const live = editor && dropRemovedPendingSections(editor.state.doc, sections)
-    if (!live) return
-    const gone = new Set(live.dropped)
-    const shift = (d: number[]) =>
-      d.filter((i) => !gone.has(i)).map((i) => i - live.dropped.filter((g) => g < i).length)
-    setSections(live.sections)
-    setSectionsDirty(shift)
-    setPgNumDirtySections(shift)
+    if (goneBreaksRef.current.of !== doc?.parsed)
+      goneBreaksRef.current = { of: doc?.parsed, breaks: [] }
+    const next =
+      editor && settlePendingSections(editor.state.doc, sections, goneBreaksRef.current.breaks)
+    if (!next) return
+    goneBreaksRef.current.breaks = next.gone
+    setSections(next.sections)
+    setSectionsDirty(next.reindex)
+    setPgNumDirtySections(next.reindex)
     // docVersion: the doc identity is what changes, and it is not a React value
-  }, [editor, sections, docVersion])
+  }, [editor, sections, docVersion, doc?.parsed])
 
   /** Layout-tab settings per section; one behind an unsaved break has them written into its break paragraph */
   const editSectionSettings = (

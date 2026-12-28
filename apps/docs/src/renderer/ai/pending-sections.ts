@@ -218,3 +218,77 @@ export function dropRemovedPendingSections(
   })
   return dropped.length > 0 ? { sections: out, dropped } : null
 }
+
+/** a section whose break paragraph left the document, kept so that an undo lists it again */
+export interface GoneBreak {
+  index: number
+  section: SectionInfo
+  /** how the section after it started while the break was there */
+  startType: SectionInfo['startType']
+}
+
+/** the list with each gone section whose break paragraph is back */
+function withReturnedSections(pmDoc: PmDocNode, sections: SectionInfo[], gone: GoneBreak[]) {
+  const holding: string[] = []
+  pmDoc.forEach((node) => {
+    if (typeof node.attrs.genXml === 'string') holding.push(node.attrs.genXml)
+  })
+  return [...gone]
+    .sort((a, b) => a.index - b.index)
+    .reduce<{ sections: SectionInfo[]; added: number[] }>(
+      (out, { index, section, startType }) => {
+        const list = out.sections
+        const listed = list.filter((s) => s.pendingBreak && s.sectPrXml === section.sectPrXml)
+        if (list.some((s) => s.pendingId === section.pendingId)) return out
+        if (holding.filter((xml) => xml.includes(section.sectPrXml)).length <= listed.length)
+          return out
+        const at = Math.min(index, list.length - 1)
+        const next = [
+          ...list.slice(0, at),
+          section,
+          { ...list[at]!, firstBlockIndex: section.lastBlockIndex + 1, startType },
+          ...list.slice(at + 1),
+        ]
+        // the paragraph has to stand where this section ends
+        if (dropRemovedPendingSections(pmDoc, next)) return out
+        return { sections: next, added: [...out.added, at] }
+      },
+      { sections, added: [] },
+    )
+}
+
+/**
+ * The section list as the document's break paragraphs have it: an unsaved break undone or
+ * deleted takes its section along, and one that comes back brings it back. `reindex` carries
+ * indexes into the old list over to the new one. Null when the list already fits.
+ */
+export function settlePendingSections(
+  pmDoc: PmDocNode,
+  sections: SectionInfo[],
+  gone: GoneBreak[],
+): { sections: SectionInfo[]; gone: GoneBreak[]; reindex: (d: number[]) => number[] } | null {
+  const live = dropRemovedPendingSections(pmDoc, sections)
+  if (live) {
+    const left = live.dropped.map((index) => ({
+      index,
+      section: sections[index]!,
+      startType: sections[index + 1]?.startType ?? sections[index]!.startType,
+    }))
+    const kept = gone.filter((g) => !left.some((l) => l.section.pendingId === g.section.pendingId))
+    return {
+      sections: live.sections,
+      gone: [...kept, ...left],
+      reindex: (d) =>
+        d
+          .filter((i) => !live.dropped.includes(i))
+          .map((i) => i - live.dropped.filter((at) => at < i).length),
+    }
+  }
+  const back = withReturnedSections(pmDoc, sections, gone)
+  if (back.added.length === 0) return null
+  return {
+    sections: back.sections,
+    gone,
+    reindex: (d) => d.map((i) => back.added.reduce((j, at) => (j >= at ? j + 1 : j), i)),
+  }
+}

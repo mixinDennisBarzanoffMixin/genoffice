@@ -624,8 +624,13 @@ export function withHfLink(
   if (!sec || si === 0) return null
   const key = editKey(sectionId(sec), kind, variant)
   if (on) {
-    const { [key]: _dropped, ...edits } = state.edits
-    return { edits, links: { ...state.links, [key]: true } }
+    const { [key]: dropped, ...edits } = state.edits
+    const links = { ...state.links, [key]: true as const }
+    // the other sections naming the part keep its pending content
+    const named = sharers(state, sec, kind, variant)
+    const heir = named.find((s) => s.pendingId === undefined) ?? named[0]
+    if (!dropped || !heir) return { edits, links }
+    return { edits: { ...edits, [editKey(sectionId(heir), kind, variant)]: dropped }, links }
   }
   const copy = resolveHf(state, si, kind, variant).value ?? { text: '' }
   const { [key]: _unlinked, ...links } = state.links
