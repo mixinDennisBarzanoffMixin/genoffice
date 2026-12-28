@@ -13,6 +13,7 @@ import { planStrayTab } from '../text-layout/stray-tab-stop'
 import { runOwnLatinFace } from '../text-layout/script-rules'
 import { inlineSegments, type InlineRun, type InlineSegments } from '../text-layout/inline-segments'
 import { MultiSelect } from './multi-select'
+import { PointerSelectionExtension } from './pointer-selection'
 import { retypedCellParas } from './retyped-cell-paras'
 import { pictureDisplaySrc, type PictureVector } from './picture-vectors'
 import { CrossCellDrag } from './cross-cell-drag'
@@ -8608,6 +8609,7 @@ const declaredExtensions = [
   TrailingTableExitExtension,
   Gapcursor,
   ImageCopyExtension,
+  PointerSelectionExtension,
   EnterReplacesSelection,
   HeadingEnterNextStyle,
   WordSelectAllDelete,

@@ -71,6 +71,7 @@ import type { HfAction } from '../components/ribbon-hf-tab'
 import type { ViewMode } from '../components/ribbon-tabs'
 import type { TableDialogKind } from '../components/TableDialogs'
 import { getActiveSubEditor } from '../editor/active-editor'
+import { readPendingSelection } from '../editor/pointer-selection'
 import { wordRangeAtCaret } from '../editor/comments'
 import {
   applyGrammarSuggestion,
@@ -2662,18 +2663,15 @@ const repeatEditors = (host: Pick<CommandHost, 'editor'>): (Editor | null)[] => 
 export const canRepeatCommand = (host: Pick<CommandHost, 'editor'>): boolean =>
   repeatable(repeatEditors(host)) !== null
 
-/** the browser reports a click's selection a moment after the click: a command sent in between reads it here */
-function readPendingSelection(editor: Editor | null | undefined): void {
-  if (!editor || editor.isDestroyed || !editor.isInitialized) return
-  ;(editor.view as unknown as { domObserver?: { flush(): void } }).domObserver?.flush()
-}
-
 export function runMenuCommand(
   host: CommandHost,
   command: ActionCommandId,
   payload?: string,
 ): void {
-  repeatEditors(host).forEach(readPendingSelection)
+  repeatEditors(host).forEach((editor) => {
+    if (!editor || editor.isDestroyed || !editor.isInitialized) return
+    readPendingSelection(editor.view)
+  })
   runRecorded(
     () => repeatEditors(host),
     command,
