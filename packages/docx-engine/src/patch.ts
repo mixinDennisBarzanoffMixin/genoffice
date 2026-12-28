@@ -2011,8 +2011,14 @@ export async function saveDocx(
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'
       ).replace('</Relationships>', `${added.join('')}</Relationships>`)
     }
+    // Regenerate commentsExtended.xml in step when replies/resolved flags exist, or the
+    // part already exists
+    const needExt =
+      zip.file(commentsExtPath) !== null ||
+      withParaIds.some((c) => c.parentId !== undefined || c.done !== undefined)
     commentsXml = buildCommentsXml(
       withParaIds,
+      needExt,
       commentsFile ? await commentsFile.async('string') : null,
       imageRuns,
       keptImageRuns,
@@ -2026,11 +2032,6 @@ export async function saveDocx(
         external: false,
       })
     }
-    // Regenerate commentsExtended.xml in step when replies/resolved flags exist, or the
-    // part already exists
-    const needExt =
-      zip.file(commentsExtPath) !== null ||
-      withParaIds.some((c) => c.parentId !== undefined || c.done !== undefined)
     if (needExt) {
       commentsExtXml = buildCommentsExtendedXml(withParaIds)
       if (!zip.file(commentsExtPath)) {
@@ -3562,6 +3563,8 @@ const COMMENTS_NS =
 
 function buildCommentsXml(
   comments: CommentInfo[],
+  /** commentsExtended.xml is written too, so each comment must carry the paraId it links by */
+  linked: boolean,
   originalXml: string | null,
   /** a comment id -> the picture's run XML; its drawing rides the comment's last paragraph */
   imageRuns?: ReadonlyMap<string, string>,
@@ -3581,12 +3584,14 @@ function buildCommentsXml(
       const orig = originals.get(c.id)
       // a picture-bearing comment always regenerates: the byte-preserved and
       // w:t-patch paths carry no drawing, so the picture would drop
-      if (orig && orig.text === c.text && !imageRuns?.has(c.id)) return orig.xml
+      // kept bytes without a paraId (not written by current Word) get the one the link names
+      const keep = (xml: string) => (linked && c.paraId ? withParaId(xml, c.paraId) : xml)
+      if (orig && orig.text === c.text && !imageRuns?.has(c.id)) return keep(orig.xml)
       if (orig && !imageRuns?.has(c.id)) {
         // In-paragraph w:t-level patch: text edits keep the comment's rich formatting,
         // multiple paragraphs, and inline links
         const patched = patchParagraphTexts(orig.xml, c.text)
-        if (patched !== null) return patched
+        if (patched !== null) return keep(patched)
       }
       const attrs =
         `w:id="${escapeXmlAttr(c.id)}" w:author="${escapeXmlAttr(c.author)}"` +
@@ -3621,6 +3626,14 @@ function buildCommentsXml(
       : {}),
   })
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:comments ${ns}>${body}</w:comments>`
+}
+
+/** The comment with `paraId` on its last paragraph, where that one has none. */
+function withParaId(commentXml: string, paraId: string): string {
+  const last = [...commentXml.matchAll(/<w:p(?=[\s/>])[^>]*>/g)].at(-1)
+  if (!last || last[0].includes('w14:paraId=')) return commentXml
+  const at = last.index + '<w:p'.length
+  return `${commentXml.slice(0, at)} w14:paraId="${escapeXmlAttr(paraId)}"${commentXml.slice(at)}`
 }
 
 /** word/commentsExtended.xml: one commentEx per comment (reply parent-child + resolved flag) */
