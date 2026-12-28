@@ -65,6 +65,7 @@ import {
   rebuildSlide,
   readSlideMedia,
   pruneMediaSources,
+  setMediaHost,
   takeSnapshot,
   sessions,
   type Session,
@@ -505,5 +506,26 @@ describe('slide media IPC payload', () => {
     ) as PictureElement
     expect(makeMediaResolver(session.opened, slide.path)(restored.mediaRef!)).toBe(original)
     expect(readSlideMedia('genoffice-slide-media://archive/unknown')).toBeNull()
+  })
+
+  // Last: the host stays for the rest of this file.
+  it('lets a host address the pictures, convert them itself and take the addresses back', () => {
+    const released: string[] = []
+    let made = 0
+    setMediaHost({
+      address: (mime, read) => (read() ? `blob:test/${++made}#${mime}` : undefined),
+      release: (url) => released.push(url),
+    })
+    addImage(1024)
+    const slide = session.opened.deck.slides[0]!
+    const pic = slide.elements.find((el) => el.type === 'picture') as PictureElement
+    const url = makeMediaResolver(session.opened, slide.path)(pic.mediaRef!)!
+    expect(url).toBe('blob:test/1#image/png')
+    expect(makeMediaResolver(session.opened, slide.path)(pic.mediaRef!)).toBe(url)
+    expect(readSlideMedia(url)?.body.byteLength).toBe(1024)
+    session.opened.archive.entries.delete(pic.mediaRef!)
+    pruneMediaSources(session)
+    expect(released).toEqual([url])
+    expect(readSlideMedia(url)).toBeNull()
   })
 })

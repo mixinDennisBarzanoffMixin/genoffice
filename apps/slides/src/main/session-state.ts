@@ -561,8 +561,32 @@ type MediaSource = {
 const mediaSources = new Map<string, MediaSource>()
 const mediaUrls = new WeakMap<OpenedPptx, Map<string, string>>()
 const mediaCleanup = new FinalizationRegistry<Map<string, string>>((urls) => {
-  for (const url of urls.values()) mediaSources.delete(url)
+  for (const url of urls.values()) forgetMedia(url)
 })
+
+/** Where a picture's address comes from. Electron serves its own scheme (`readSlideMedia`). */
+export type MediaHost = {
+  /** `read` converts the picture for display, for a host that has to hold the bytes itself. */
+  address: (mime: string, read: () => SlideMedia | null) => string | undefined
+  release: (url: string) => void
+}
+export type SlideMedia = { body: Uint8Array; mime: string }
+let mediaHost: MediaHost = {
+  address: (mime) =>
+    `genoffice-slide-media://archive/${randomUUID()}?mime=${encodeURIComponent(mime)}`,
+  release: () => {},
+}
+
+/** A host whose pages cannot load a custom scheme (a browser) addresses the pictures itself. */
+export function setMediaHost(host: MediaHost): void {
+  mediaHost = host
+}
+
+function forgetMedia(url: string): void {
+  mediaSources.delete(url)
+  mediaHost.release(url)
+}
+
 const byteVersions = new WeakMap<Uint8Array, number>()
 let nextByteVersion = 0
 function byteVersion(bytes: Uint8Array | null): number {
@@ -590,7 +614,7 @@ export function pruneMediaSources(session: Session): void {
     const bytes = mediaSources.get(url)?.bytes.deref()
     if (!bytes || !retained.has(bytes)) {
       urls.delete(key)
-      mediaSources.delete(url)
+      forgetMedia(url)
     }
   }
 }
@@ -621,28 +645,37 @@ export function makeMediaResolver(opened: OpenedPptx, slidePath?: string) {
       mediaCleanup.register(opened, urls)
     }
     const key = `${byteVersion(bytes)}:${mime}:${context}`
-    let url = urls.get(key)
-    if (!url) {
-      url = `genoffice-slide-media://archive/${randomUUID()}?mime=${encodeURIComponent(mime)}`
-      urls.set(key, url)
-      mediaSources.set(url, {
-        opened: new WeakRef(opened),
-        bytes: new WeakRef(bytes),
-        mediaRef,
-        ...(slidePath ? { slidePath } : {}),
-      })
-    }
+    const known = urls.get(key)
+    if (known) return known
+    const url = mediaHost.address(mime, () => displayMedia(opened, bytes, mediaRef, slidePath))
+    if (!url) return undefined
+    urls.set(key, url)
+    mediaSources.set(url, {
+      opened: new WeakRef(opened),
+      bytes: new WeakRef(bytes),
+      mediaRef,
+      ...(slidePath ? { slidePath } : {}),
+    })
     return url
   }
 }
 
-/** Display-only conversion; the original archive bytes are untouched for PPTX save. */
-export function readSlideMedia(url: string): { body: Uint8Array; mime: string } | null {
+export function readSlideMedia(url: string): SlideMedia | null {
   const source = mediaSources.get(url)
   const opened = source?.opened.deref()
   const bytes = source?.bytes.deref()
   if (!source || !opened || !bytes) return null
-  let mime = displayMime(source.mediaRef, bytes)
+  return displayMedia(opened, bytes, source.mediaRef, source.slidePath)
+}
+
+/** Display-only conversion; the original archive bytes are untouched for PPTX save. */
+function displayMedia(
+  opened: OpenedPptx,
+  bytes: Uint8Array,
+  mediaRef: string,
+  slidePath?: string,
+): SlideMedia | null {
+  let mime = displayMime(mediaRef, bytes)
   let body = bytes
   if (mime === 'image/tiff') {
     const decoded = tiffToPng(bytes)
@@ -651,7 +684,7 @@ export function readSlideMedia(url: string): { body: Uint8Array; mime: string } 
     mime = 'image/png'
   } else if (mime === 'image/svg+xml') {
     const text = Buffer.from(bytes).toString('utf8')
-    body = Buffer.from(retintThemedSvg(text, opened, source.slidePath), 'utf8')
+    body = Buffer.from(retintThemedSvg(text, opened, slidePath), 'utf8')
   } else if (mime === 'image/jpeg') {
     body = neutralizeJpegOrientation(bytes)
   }

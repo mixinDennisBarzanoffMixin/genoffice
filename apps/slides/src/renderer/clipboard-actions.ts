@@ -215,7 +215,8 @@ export async function pasteClipboard(ctx: ActionCtx): Promise<void> {
   if (external.kind === 'slide') return pasteSlideHere(ctx)
   if (external.kind === 'image') return insertExternalImage(ctx, external.base64, external.ext)
   if (external.kind === 'text') return pasteTextBox(ctx, external.text)
-  await pasteCopiedElements(ctx)
+  // 'none': something else replaced the clipboard, so an earlier element copy is not pasted
+  if (external.kind === 'internal') await pasteCopiedElements(ctx)
 }
 
 /** Paste Special: the clipboard taken as the one format picked, through the same paths a plain paste uses */
