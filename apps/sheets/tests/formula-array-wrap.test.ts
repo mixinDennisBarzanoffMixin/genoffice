@@ -75,6 +75,11 @@ const others: [formula: string, value: number | string][] = [
   ['=ROUND(SUMPRODUCT((C1:C3>1)*C1:C3),1)', 5],
   ['=INDEX(C1:C3,MATCH(1,(C1:C3=2)*(C1:C3=2),0))', 2],
   ['=COUNT(INDEX(SORT(C1:C3),0,1))', 3],
+  ['=IF(INDEX(C1:C3,MATCH(2,C1:C3,0))>1,"y","n")', 'y'],
+  ['=ROUND(C1*Factor,2)', 1],
+  ['=ROUND(INDIRECT("C2")*2,0)', 4],
+  ['=IF(OFFSET(C1,1,0)>1,"y","n")', 'y'],
+  ['=LOOKUP(2,1/(C1:C3>1),C1:C3)', 3],
   // formulas over one of the results above
   ['=E1*2', 12],
   // E3 is =COUNT(MAP(…)), which the server's engine gets wrong
@@ -309,10 +314,13 @@ describe('a formula around an array result, saved and opened again', () => {
         '=ROUND(SUM(FILTER(C1:C3,C1:C3>1)),2)',
         '=ROUND(SUMPRODUCT((C1:C3>1)*C1:C3),1)',
         '=INDEX(C1:C3,MATCH(1,(C1:C3=2)*(C1:C3=2),0))',
+        '=IF(INDEX(C1:C3,MATCH(2,C1:C3,0))>1,"y","n")',
+        '=ROUND(C1*Factor,2)',
+        '=LOOKUP(2,1/(C1:C3>1),C1:C3)',
         // none of these reads a cell the engine gets wrong
         '=Factor*2',
         '=SUM(F20:F25)+7',
       ].map(answered),
-    ).toEqual([6, 6, 3, 6, 'over', 5, 5, 5, 2, 2, 7])
+    ).toEqual([6, 6, 3, 6, 'over', 5, 5, 5, 2, 'y', 1, 3, 2, 7])
   })
 })

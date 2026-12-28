@@ -208,33 +208,21 @@ impl Walk<'_> {
         let kinds: Vec<Kind> = args.iter().map(|arg| self.node(arg)).collect();
         let makes = MAKES.contains(&name);
         let takes = makes || TAKES.contains(&name);
+        // the list these look through, which may be an array
+        let searches = matches!(name, "MATCH" | "LOOKUP");
         self.shape.refused |= !takes
             && kinds
                 .iter()
                 .enumerate()
-                .any(|(at, &kind)| kind == Kind::Array && !(name == "MATCH" && at == 1));
+                .any(|(at, &kind)| kind == Kind::Array && !(searches && at == 1));
         // `a` in LET(a, value, …) and the row BYROW hands its lambda stand for several values
         self.shape.bound |= matches!(name, "BYROW" | "BYCOL")
             || (name == "LET" && kinds.iter().rev().skip(1).any(|&kind| kind != Kind::One));
-        match name {
-            _ if makes => Kind::Array,
-            "INDIRECT" | "OFFSET" => {
-                self.shape.anywhere = true;
-                Kind::Range
-            }
-            "LET" => kinds.last().copied().unwrap_or_default(),
-            "IF" | "IFS" | "IFERROR" | "IFNA" | "CHOOSE" | "SWITCH" => {
-                kinds.into_iter().max().unwrap_or_default()
-            }
-            // a row or column of zero, or none, is the whole of it
-            "INDEX" if args.len() == 3 && args[1..].iter().all(picks) => Kind::One,
-            "INDEX" => kinds.first().copied().unwrap_or_default(),
-            _ if REDUCES.contains(&name) => Kind::One,
-            "MATCH" if kinds.first() != Some(&Kind::Array) => Kind::One,
-            // any other call may spill what it is handed
-            _ if kinds.contains(&Kind::Array) => Kind::Array,
-            _ => Kind::One,
+        self.shape.anywhere |= matches!(name, "INDIRECT" | "OFFSET");
+        if makes {
+            return Kind::Array;
         }
+        gives(name, args, &kinds)
     }
 
     fn bind(&mut self, args: &[Node]) {
@@ -275,8 +263,52 @@ impl Walk<'_> {
             (area.start_row as i32 + 1, area.end_row as i32 + 1),
             (area.start_column as i32 + 1, area.end_column as i32 + 1),
         );
-        Kind::Range
+        if area.start_row == area.end_row && area.start_column == area.end_column {
+            Kind::One
+        } else {
+            Kind::Range
+        }
     }
+}
+
+/// What a call that does not make an array comes to.
+fn gives(name: &str, args: &[Node], kinds: &[Kind]) -> Kind {
+    let first = kinds.first().copied().unwrap_or_default();
+    let most = || kinds.iter().copied().max().unwrap_or_default();
+    match name {
+        // without a height and width it is as large as what it starts from
+        "OFFSET" if args.len() < 4 => first,
+        "OFFSET" => Kind::Range,
+        "INDIRECT" if args.first().is_some_and(names) => Kind::One,
+        "INDIRECT" => Kind::Range,
+        "LET" => kinds.last().copied().unwrap_or_default(),
+        "IF" | "IFS" | "IFERROR" | "IFNA" | "CHOOSE" | "SWITCH" => most(),
+        // a row or column of zero, or none, is the whole of it
+        "INDEX" if first == Kind::Range && !args[1..].iter().any(whole) => Kind::One,
+        "INDEX" if args.len() == 3 && args[1..].iter().all(picks) => Kind::One,
+        "INDEX" => first,
+        _ if REDUCES.contains(&name) => Kind::One,
+        "MATCH" | "LOOKUP" if first != Kind::Array => Kind::One,
+        // any other call may spill what it is handed
+        _ if kinds.contains(&Kind::Array) => Kind::Array,
+        _ => Kind::One,
+    }
+}
+
+/// An address written out that is one cell.
+fn names(node: &Node) -> bool {
+    let Node::StringKind(text) = node else {
+        return false;
+    };
+    text.rsplit('!')
+        .next()
+        .and_then(parse_range_reference)
+        .is_some_and(|area| area.start_row == area.end_row && area.start_column == area.end_column)
+}
+
+/// A row or column left out, or zero.
+fn whole(node: &Node) -> bool {
+    matches!(node, Node::EmptyArgKind) || matches!(node, Node::NumberKind(at) if *at == 0.0)
 }
 
 /// A row or column number that names one.
@@ -400,30 +432,4 @@ pub(crate) fn find(model: &Model) -> HashSet<Key> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_wrong_array_takes_what_reads_its_spill_and_nothing_else() {
-        let mut model = Model::new_empty("book", "en", "UTC", "en").unwrap();
-        let cells = [
-            (1, 1, "1"),
-            (2, 1, "2"),
-            (3, 1, "3"),
-            (1, 4, "=UNIQUE(A1:A3)"),
-            (1, 5, "=COUNTIF(A1:A3,D1#)"),
-            (2, 6, "=E2*2"),
-            (3, 6, "=SUM(E2:E3)"),
-            (4, 1, "=COUNT(INDEX(SORT(A1:A3),0,1))"),
-            (8, 2, "=A1*2"),
-        ];
-        for (row, column, input) in cells {
-            model.set_user_input(0, row, column, input.into()).unwrap();
-        }
-        model.evaluate();
-        let wrong = find(&model);
-        let held = |row, column| wrong.contains(&(0, row, column));
-        assert!(held(1, 5) && held(2, 6) && held(3, 6) && held(4, 1));
-        assert!(!held(1, 4) && !held(8, 2));
-    }
-}
+mod tests;
