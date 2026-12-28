@@ -38,7 +38,13 @@ import type { ChainedCommands, RawCommands } from '@tiptap/core'
 import { Gapcursor, UndoRedo } from '@tiptap/extensions'
 import { DOMSerializer } from '@tiptap/pm/model'
 import { underlineDecls } from './run-typography'
-import type { DOMOutputSpec, Mark as PmMark, Node as PmNode } from '@tiptap/pm/model'
+import {
+  Fragment,
+  Slice,
+  type DOMOutputSpec,
+  type Mark as PmMark,
+  type Node as PmNode,
+} from '@tiptap/pm/model'
 import {
   AllSelection,
   NodeSelection,
@@ -4341,8 +4347,23 @@ export const ImageCopyExtension = Extension.create({
         }
       }
       const write = window.desktop?.copyImageToClipboard?.(dataUrl, imageMetaJson(node.attrs))
-      // no bridge: keep the default HTML-only copy instead of an empty clipboard
-      if (!write) return false
+      if (!write) {
+        // no bridge (a browser): the default HTML-only copy does, unless the paste rule would
+        // refuse the picture it carries. Then the same HTML is written here, carrying the PNG.
+        // what travels is what is drawn: a picture with a vector carries the SVG, not its bitmap
+        const drawn = pictureDisplaySrc(node.attrs.imageDataUrl, node.attrs.imageVector)
+        if (PERSISTABLE_IMAGE_URL.test(drawn) || !event.clipboardData) return false
+        const png = node.type.create(
+          { ...node.attrs, imageDataUrl: dataUrl, imageVector: null },
+          node.content,
+        )
+        const copy = view.serializeForClipboard(new Slice(Fragment.from(png), 0, 0))
+        event.clipboardData.setData('text/html', copy.dom.innerHTML)
+        event.clipboardData.setData('text/plain', copy.text)
+        event.preventDefault()
+        if (cut && view.editable) view.dispatch(view.state.tr.deleteSelection().scrollIntoView())
+        return true
+      }
       event.preventDefault()
       // cut deletes only AFTER the clipboard write is confirmed, and only if
       // the same picture is still selected — a failed write must not lose data
