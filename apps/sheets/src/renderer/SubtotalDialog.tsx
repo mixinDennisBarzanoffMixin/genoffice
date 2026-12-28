@@ -20,7 +20,7 @@ export function SubtotalDialog({
 }: {
   readonly fields: readonly PivotField[]
   /// Returns an error message, or null on success.
-  readonly onCreate: (config: SubtotalConfig) => string | null
+  readonly onCreate: (config: SubtotalConfig) => Promise<string | null>
   readonly onClose: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
@@ -28,10 +28,15 @@ export function SubtotalDialog({
   const [valueCol, setValueCol] = useState(fields[1]?.colIndex ?? fields[0]?.colIndex ?? 0)
   const [agg, setAgg] = useState<SubtotalConfig['agg']>('sum')
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  // The rows wait for the sheet to stream in, so closing now would not stop them.
+  const close = () => {
+    if (!busy) onClose()
+  }
 
-  const modal = useModalDialog(onClose)
+  const modal = useModalDialog(close)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="dialog-backdrop" onClick={close}>
       <div
         className="format-cells-dialog"
         role="dialog"
@@ -90,16 +95,20 @@ export function SubtotalDialog({
           </p>
         )}
         <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+          <button className="secondary" disabled={busy} onClick={close}>
             {t('dlgCancel')}
           </button>
           {fields.length > 0 && (
             <button
               className="primary-action"
+              disabled={busy}
               onClick={() => {
-                const failure = onCreate({ groupCol, valueCol, agg })
-                setError(failure)
-                if (failure === null) onClose()
+                setBusy(true)
+                void onCreate({ groupCol, valueCol, agg }).then((failure) => {
+                  setBusy(false)
+                  setError(failure)
+                  if (failure === null) onClose()
+                })
               }}
             >
               {t('dlgOk')}

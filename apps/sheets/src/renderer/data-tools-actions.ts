@@ -37,6 +37,7 @@ import {
   applyFilterCriteria,
   columnLetter,
   loadVisibleRange,
+  ensureSheetFileState,
   sheetOutline,
   univerDefinedNames,
   revealCellBelowFreeze,
@@ -171,9 +172,7 @@ export function goToReference(ctx: DataToolsContext, ref: string): string | null
     // which fails full-height column checks and hands NaN rows to scroll/load.
     const body = resolved.includes('!') ? resolved.slice(resolved.lastIndexOf('!') + 1) : resolved
     const span = /^\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})$/.exec(body)
-    const range = span
-      ? target.getRange(`${span[1]}1:${span[2]}${target.getMaxRows()}`)
-      : raw
+    const range = span ? target.getRange(`${span[1]}1:${span[2]}${target.getMaxRows()}`) : raw
     workbook.setActiveRange(range)
     void revealCellBelowFreeze(target, range.getRow(), range.getColumn())
     // Hand keyboard focus back to the grid (Univer's hidden editor host, the
@@ -384,20 +383,29 @@ export function handleApplyAdvancedFilter(
   return null
 }
 
-export function handleCreateSubtotal(
+export async function handleCreateSubtotal(
   ctx: DataToolsContext,
   config: {
     groupCol: number
     valueCol: number
     agg: 'sum' | 'count' | 'average'
   },
-): string | null {
+): Promise<string | null> {
   const runtime = ctx.univerRef.current
   if (!runtime) return t('appWorkbookNotReady')
   const workbook = runtime.univerAPI.getActiveWorkbook()
   const worksheet = workbook?.getActiveSheet()
   const range = workbook?.getActiveRange()
   if (!workbook || !worksheet || !range) return t('appSelectSourceRangeFirst')
+  const state = ctx.lazyWorkbookRef.current
+  const grid = { runtime, worksheet }
+  // The rows go in only once the sheet's own formats are in, as for any other insert.
+  if (
+    state &&
+    !(await ensureSheetFileState(state, worksheet.getSheetId(), ctx.lazyWorkbookRef, grid))
+  ) {
+    return t('appProtectionNeedsIndexed')
+  }
   const values = range.getValues()
   if (values.length < 2) return t('appSelectRangeWithHeader')
   const startRow = range.getRow()
@@ -434,14 +442,20 @@ export function handleCreateSubtotal(
     })
     valueCell.setFontWeight('bold')
   }
+  const insert = (row: number): void => {
+    const rows = worksheet.getMaxRows()
+    worksheet.insertRowsBefore(row, 1)
+    // A protected sheet or a PivotTable cancels the insert without throwing.
+    if (worksheet.getMaxRows() === rows) throw new Error(t('appSubtotalInsertFailed'))
+  }
   try {
     // Bottom-up so earlier group indices stay valid across the inserts.
     for (const group of [...groups].reverse()) {
-      worksheet.insertRowsBefore(group.endAbs + 1, 1)
+      insert(group.endAbs + 1)
       writeTotalRow(group.endAbs + 1, `${group.label} Total`, group.startAbs, group.endAbs)
     }
     const lastRowAbs = startRow + body.length + groups.length
-    worksheet.insertRowsBefore(lastRowAbs + 1, 1)
+    insert(lastRowAbs + 1)
     // SUBTOTAL skips the nested per-group subtotal rows inside the span.
     writeTotalRow(lastRowAbs + 1, 'Grand Total', startRow + 1, lastRowAbs)
     recordSubtotalOutline(ctx, worksheet.getSheetId(), groups, startRow + 1, lastRowAbs)

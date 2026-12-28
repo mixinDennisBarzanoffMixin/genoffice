@@ -77,7 +77,7 @@ describe('Sheets modal dialogs', () => {
       { colIndex: 1, label: 'Sales' },
     ]
     const host = await mount(
-      createElement(SubtotalDialog, { fields, onCreate: () => null, onClose: () => {} }),
+      createElement(SubtotalDialog, { fields, onCreate: async () => null, onClose: () => {} }),
     )
     const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!
     expect(dialog.getAttribute('aria-modal')).toBe('true')

@@ -1231,7 +1231,10 @@ export function queryDestination(
     const to = defined.getFormulaOrRefString().replace(/^=/, '').split('!')[0]
     return to?.replace(/^'|'$/g, '').replaceAll("''", "'") === sheet.name
   })
-  return own ? own : queryAnchors(runtime).find((anchor) => anchor.sheetId === sheet.id && anchor.name === name)?.defined
+  return own
+    ? own
+    : queryAnchors(runtime).find((anchor) => anchor.sheetId === sheet.id && anchor.name === name)
+        ?.defined
 }
 
 function writeQueryName(
@@ -1244,14 +1247,17 @@ function writeQueryName(
   if (!workbook) return
   const name = `${QUERY_NAME}${sheet.id}|${defined}`
   // Not the builder: it validates the name as a user's.
-  runtime.univer.__getInjector().get(ICommandService).syncExecuteCommand(SetDefinedNameMutation.id, {
-    unitId: workbook.getId(),
-    id: name,
-    name,
-    formulaOrRefString: `'${sheet.name.replaceAll("'", "''")}'!${range}`,
-    localSheetId: sheet.id,
-    hidden: true,
-  })
+  runtime.univer
+    .__getInjector()
+    .get(ICommandService)
+    .syncExecuteCommand(SetDefinedNameMutation.id, {
+      unitId: workbook.getId(),
+      id: name,
+      name,
+      formulaOrRefString: `'${sheet.name.replaceAll("'", "''")}'!${range}`,
+      localSheetId: sheet.id,
+      hidden: true,
+    })
 }
 
 /** The editor's name for a query added this session, over its `A1:C4`. */
@@ -1278,7 +1284,11 @@ export function installQueryName(
 export function installQueryNames(
   runtime: UniverRuntime,
   state: LazyWorkbookState,
-  queries: readonly { readonly destination?: { readonly sheet: string; readonly range: string; readonly defined?: string | undefined } | undefined }[],
+  queries: readonly {
+    readonly destination?:
+      | { readonly sheet: string; readonly range: string; readonly defined?: string | undefined }
+      | undefined
+  }[],
 ): void {
   const workbook = runtime.univerAPI.getActiveWorkbook()
   if (!workbook) return
@@ -1295,10 +1305,17 @@ export function installQueryNames(
         const parsed = parseAddress(cell)
         const row = fileToScreen(ops, 'row', parsed.row)
         const column = fileToScreen(ops, 'column', parsed.column)
-        return row === null || column === null ? null : formatAddress(row, column).replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2')
+        return row === null || column === null
+          ? null
+          : formatAddress(row, column).replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2')
       })
       if (cells.includes(null)) continue
-      writeQueryName(runtime, { id: sheet.id, name: destination.sheet }, destination.defined, cells.join(':'))
+      writeQueryName(
+        runtime,
+        { id: sheet.id, name: destination.sheet },
+        destination.defined,
+        cells.join(':'),
+      )
     }
   } finally {
     journalSuppression.active = false
@@ -2470,14 +2487,7 @@ export async function readSheetRangeMapped(
   foreground = false,
 ): Promise<MappedRangeRead | null> {
   const ops = [...(state.editJournal.structuralOps.get(sheetId) ?? [])]
-  const mapped = await readSheetRangeRecovered(
-    state,
-    sheetId,
-    screenRange,
-    sheet,
-    mode,
-    foreground,
-  )
+  const mapped = await readSheetRangeRecovered(state, sheetId, screenRange, sheet, mode, foreground)
   const now = state.editJournal.structuralOps.get(sheetId) ?? []
   if (now.length === ops.length && now.every((op, at) => op === ops[at])) return mapped
   // A row or column edit landed while the read was out: its positions are the old ones.
@@ -4174,17 +4184,8 @@ async function stream(
     // structural edits, but a fresh install after a shift would be stale —
     // skip it (rare: the sheet was being edited before it first rendered).
     if (!hasStructuralOps) {
-      await applyConditionalRules(worksheet, state, sheetId, result.conditionalRules)
+      await installSheetDecorations(runtime, state, worksheet, sheetId, result)
       if (metadataReady) {
-        applySheetFilter(
-          runtime,
-          worksheet,
-          state,
-          sheetId,
-          result.autoFilter,
-          result.autoFilterColumns,
-        )
-        applyDataValidations(runtime, state, sheetId, result.dataValidations)
         if (
           result.indexingComplete &&
           result.autoFilterColumns.length &&
@@ -4204,9 +4205,6 @@ async function stream(
               if (current()) setMessage(String(error))
             })
         }
-        state.decorationsPendingSheets.delete(sheetId)
-      } else {
-        state.decorationsPendingSheets.add(sheetId)
       }
     } else {
       // Structurally-edited sheets never install decorations (see above), so
@@ -6985,11 +6983,7 @@ async function preloadEntireWorkbookInner(
         trackPreIndexMeasuredRows(sheetKey, qualifying)
       }
       if (ops.length === 0) {
-        if (result.indexingComplete) {
-          await installSheetDecorations(runtime, state, worksheet, sheetId, result)
-        } else {
-          state.decorationsPendingSheets.add(sheetId)
-        }
+        await installSheetDecorations(runtime, state, worksheet, sheetId, result)
       } else {
         state.decorationsPendingSheets.delete(sheetId)
       }
@@ -7973,25 +7967,51 @@ export function dropShadowedPaintOnceRules(
   )
 }
 
-/** The file's conditional formats, filter and validations, in file positions: before any row or column edit. */
-async function installSheetDecorations(
+/** Each sheet's install: the last one asked for, and whether one had the whole metadata. */
+const installs = new WeakMap<
+  LazyWorkbookState,
+  Map<string, { last: Promise<void>; done: boolean }>
+>()
+
+/**
+ * The file's conditional formats, filter and validations, in file positions: before any row or
+ * column edit. Installs of one sheet run one after another, so a caller never returns while
+ * another's rules are still being read, and the sheet stays pending until one is done.
+ */
+function installSheetDecorations(
   runtime: UniverRuntime,
   state: LazyWorkbookState,
   worksheet: UniverWorksheet,
   sheetId: string,
   result: WorkbookRangeResult,
 ): Promise<void> {
-  await applyConditionalRules(worksheet, state, sheetId, result.conditionalRules)
-  applySheetFilter(
-    runtime,
-    worksheet,
-    state,
-    sheetId,
-    result.autoFilter,
-    result.autoFilterColumns,
-  )
-  applyDataValidations(runtime, state, sheetId, result.dataValidations)
-  state.decorationsPendingSheets.delete(sheetId)
+  const sheets = installs.get(state) ?? new Map<string, { last: Promise<void>; done: boolean }>()
+  installs.set(state, sheets)
+  const install = sheets.get(sheetId) ?? { last: Promise.resolve(), done: false }
+  sheets.set(sheetId, install)
+  const run = async () => {
+    // Nothing is left to add, and a sheet marked pending again would refuse its next row edit.
+    if (!install.done) {
+      state.decorationsPendingSheets.add(sheetId)
+      await applyConditionalRules(worksheet, state, sheetId, result.conditionalRules)
+      // Filters and validations are only known once the metadata is.
+      if (!(result.metadataReady ?? result.indexingComplete)) return
+      applySheetFilter(
+        runtime,
+        worksheet,
+        state,
+        sheetId,
+        result.autoFilter,
+        result.autoFilterColumns,
+      )
+      applyDataValidations(runtime, state, sheetId, result.dataValidations)
+      install.done = true
+    }
+    state.decorationsPendingSheets.delete(sheetId)
+  }
+  if (!install.done) state.decorationsPendingSheets.add(sheetId)
+  install.last = install.last.then(run, run)
+  return install.last
 }
 
 async function applyConditionalRules(
