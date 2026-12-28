@@ -721,6 +721,15 @@ export function withNewPartRefs(state: HfSectionState, si: number): SectionInfo 
   }, sec)
 }
 
+/** A break copies the section, so content made for it by unlinking now belongs to both halves. */
+export function withoutUnlinked(links: HfSectionState['links'], sec: SectionInfo) {
+  return Object.fromEntries(
+    Object.entries(links).filter(
+      ([key, on]) => on || parseEditKey(key).sectionEnd !== sectionId(sec),
+    ),
+  )
+}
+
 /**
  * The sectPr a save writes for a section behind an unsaved break. Its paragraph holds a copy
  * made when the break was, so the references it needs and the ones unlinked since are put in here.

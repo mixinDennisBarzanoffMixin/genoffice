@@ -245,6 +245,7 @@ import {
   type HfSectionState,
   sectionId,
   withNewPartRefs,
+  withoutUnlinked,
   withHfEdit,
 } from './hf-sections'
 import { installHfFloatEdit, tagHfFloatEl } from './editor/hf-float-edit'
@@ -4076,6 +4077,7 @@ export function App({
         setSectionsDirty((d) => (d.includes(targetSection) ? d : [...d, targetSection]))
       }
       if (created) {
+        setHfLinks((links) => withoutUnlinked(links, shared!))
         setSections((prev) => {
           const next = [...prev]
           const { headerRefs, footerRefs } = shared!
