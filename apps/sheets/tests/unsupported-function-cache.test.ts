@@ -121,6 +121,7 @@ describe('formulaKeepsCache with the engine registry probe', () => {
     // calls that stay calls: Excel's stored value must not turn into an error
     expect(formulaKeepsCache('LET(g,A1,g(2))')).toBe(true)
     expect(formulaKeepsCache('LET(f,LAMBDA(x,IF(x>0,LAMBDA(y,y+1),LAMBDA(y,-y))),f(1)(2))')).toBe(true)
+    expect(formulaKeepsCache('LET(f,LAMBDA(x,LAMBDA(z,IF(x>0,LAMBDA(y,y+1),LAMBDA(y,-y)))),f(1)(5)(2))')).toBe(true)
     // calls itself twice: writing it out stops at the budget
     expect(formulaKeepsCache('LET(f,LAMBDA(g,n,IF(n<2,n,g(g,n-1)+g(g,n-2))),f(f,5))')).toBe(true)
     expect(formulaKeepsCache('LET(f,LAMBDA(g,g(g)),f(f))')).toBe(true)

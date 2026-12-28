@@ -248,7 +248,8 @@ function rewrite(root: LexerNode): boolean {
     if (target) room -= size(target.body)
     const made = target && depth < DEPTH && room >= 0 ? call(target, list) : undefined
     if (!made) {
-      if (room < 0) complete = false
+      // a written-out `LAMBDA(…)(…)` left as it is has no bound name for leftOver to find
+      if (room < 0 || direct) complete = false
       return [child]
     }
     const walked = made.flatMap((item) => walkChild(item, parent, scope, depth + 1))
