@@ -1732,9 +1732,24 @@ export async function applyAiDocContent(
   await save(ctx, false, true, `${content.title}.docx`)
 }
 
-/** A break inserted or removed since the base: header edits and page setup need the file's own sections. */
+/** Which header and footer parts each section names. */
+function stripRefs(doc: ParsedDocFull): string {
+  return JSON.stringify(
+    readSections(doc).map((sec) =>
+      [...sec.sectPrXml.matchAll(/<w:(header|footer)Reference\b[^>]*>/g)]
+        .map((found) => `${found[1]} ${/w:type="(\w+)"/.exec(found[0])![1]}`)
+        .sort(),
+    ),
+  )
+}
+
+/**
+ * A break inserted or removed since the base, or a header or footer the base's sections do not name:
+ * a new break copies the base's section properties, so these need the file's own.
+ */
 function changesSections(body: EditorDoc, base: ParsedDocFull, saved: ParsedDocFull): boolean {
-  if (readSections(base).length !== readSections(saved).length) return true
+  // one string per section, so a changed count shows too
+  if (stripRefs(base) !== stripRefs(saved)) return true
   // one removed and one inserted leaves the count: the inserted one is still a generated paragraph
   return body.children.some((node) => String(node.attrs.genXml).includes('<w:sectPr'))
 }
@@ -1895,7 +1910,7 @@ async function saveOnce(
     }
     // A save of the open file keeps the document it was opened from as the base of the next one. The
     // editor's anchors point into that base, so they hold in the undo history too and nothing is reloaded.
-    // Only a save that changes the sections reloads: they are modelled from the file alone.
+    // Only a save that changes the sections or names new header parts reloads: the file alone has those.
     if (
       ctx.keepsBase &&
       !saveAs &&
