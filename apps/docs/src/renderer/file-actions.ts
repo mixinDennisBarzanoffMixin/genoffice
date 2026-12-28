@@ -82,7 +82,7 @@ import {
   type HfVariantsState,
   type PendingNumbering,
 } from './doc-state'
-import { hfSaveOptions, withHfFieldResults } from './hf-sections'
+import { hfSaveOptions, pendingSectPrXml, sectionId, withHfFieldResults } from './hf-sections'
 import { grammarHidden } from './grammar-pref'
 import { fetchDocBytes } from './doc-bytes'
 import { parseDocxOffThread } from './parse-off-thread'
@@ -140,6 +140,7 @@ import {
 import { t, getLang } from './i18n/locale'
 import { isBlankDocument, parseHtmlFragment, replaceBlockRange } from './ai/protocol'
 import { carryDocSeen } from './ai/tools'
+import { withPendingSectPrs } from './ai/pending-sections'
 import { loadDesignDefault, type DesignDefault } from './design-default'
 import { marginsFitPage } from './components/MarginDialog'
 import { isDocDirty, resetCrossDocEditState, writtenEdits } from './doc-dirty'
@@ -247,8 +248,8 @@ export interface FileActionContext {
    */
   pageSource?: (settle?: boolean) => PageSource | null
   /** Link to Previous switched on per `${sectionIdx}:${kind}` */
-  hfLinks: Record<string, true>
-  setHfLinks: (value: Record<string, true>) => void
+  hfLinks: Record<string, boolean>
+  setHfLinks: (value: Record<string, boolean>) => void
   titlePg: boolean
   titlePgDirty: boolean
   evenOddHf: boolean
@@ -1233,7 +1234,12 @@ async function buildDoc(
     settleFieldResults(editor, doc.parsed.blocks, pages)
   }
   const live = editor.getJSON() as PmNode
-  const pmJson = pmOverride ? pmOverride(live) : live
+  const hf = { sections: ctx.sections, edits: ctx.sectionHfEdits, links: ctx.hfLinks }
+  const pmJson = pmOverride
+    ? pmOverride(live)
+    : withPendingSectPrs(live, editor.state.doc, ctx.sections, (sec) =>
+        applySectionStartType(pendingSectPrXml(hf, sec), sec.startType),
+      )
   const plan = pmDocToSavePlan(pmJson, ctx.shownBlocks?.() ?? doc.parsed.blocks)
   // chart data edits patch the chart's own zip part, not the body XML
   const partXml: Record<string, string> = {}
@@ -1302,11 +1308,8 @@ async function buildDoc(
     }
     saveBlocks = applySectPrRewrites(saveBlocks, plan.saveBlockIndexByDocx, rewrites)
   }
-  const hfOptions = withHfFieldResults(
-    hfSaveOptions({ sections: ctx.sections, edits: ctx.sectionHfEdits, links: ctx.hfLinks }),
-    ctx.sections[ctx.sections.length - 1]?.lastBlockIndex,
-    pages?.hfPage,
-  )
+  const final = ctx.sections[ctx.sections.length - 1]
+  const hfOptions = withHfFieldResults(hfSaveOptions(hf), final && sectionId(final), pages?.hfPage)
   const bytes = await saveDocx(doc.parsed, saveBlocks, {
     pageCount: ctx.pageCount,
     newPictures: Object.keys(plan.newPictures).length > 0 ? plan.newPictures : undefined,
@@ -1732,25 +1735,13 @@ export async function applyAiDocContent(
   await save(ctx, false, true, `${content.title}.docx`)
 }
 
-/** Which header and footer parts each section names. */
-function stripRefs(doc: ParsedDocFull): string {
-  return JSON.stringify(
-    readSections(doc).map((sec) => [
-      Object.keys(sec.headerRefs).sort(),
-      Object.keys(sec.footerRefs).sort(),
-    ]),
-  )
-}
-
 /**
- * A break inserted or removed since the base, or a header or footer the base's sections do not name:
- * a new break copies the base's section properties, so these need the file's own.
+ * A section break the section list does not hold, as Insert > File brings them: only a reload reads
+ * them. One the list holds is written from it, so the base stays and with it the undo history.
  */
-function changesSections(body: EditorDoc, base: ParsedDocFull, saved: ParsedDocFull): boolean {
-  // one string per section, so a changed count shows too
-  if (stripRefs(base) !== stripRefs(saved)) return true
-  // one removed and one inserted leaves the count: the inserted one is still a generated paragraph
-  return body.children.some((node) => String(node.attrs.genXml).includes('<w:sectPr'))
+function hasUnlistedBreaks(body: EditorDoc, sections: SectionInfo[]): boolean {
+  const breaks = body.children.filter((node) => String(node.attrs.genXml).includes('<w:sectPr'))
+  return breaks.length > sections.filter((sec) => sec.pendingBreak).length
 }
 
 async function saveOnce(
@@ -1909,14 +1900,14 @@ async function saveOnce(
     }
     // A save of the open file keeps the document it was opened from as the base of the next one. The
     // editor's anchors point into that base, so they hold in the undo history too and nothing is reloaded.
-    // Only a save that changes the sections or names new header parts reloads: the file alone has those.
+    // Only breaks the section list does not hold reload: the file alone has those.
     if (
       ctx.keepsBase &&
       !saveAs &&
       !explicitTarget &&
       !transform &&
       doc.filePath &&
-      !changesSections(docSnapshot, doc.parsed, reparsed)
+      !hasUnlistedBreaks(docSnapshot, fresh!.from.sections)
     ) {
       ctx.dirtyRef.current = false
       ctx.setStatus(

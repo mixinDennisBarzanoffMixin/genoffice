@@ -1146,7 +1146,8 @@ export function liveSections(
   sections.forEach((s, i) => {
     const first = carryFirst ?? s.firstBlockIndex
     carryFirst = null
-    if (i < sections.length - 1 && !present.has(s.lastBlockIndex)) {
+    // an unsaved break's section ends at its break's paragraph, not at a block of the file
+    if (i < sections.length - 1 && !s.pendingBreak && !present.has(s.lastBlockIndex)) {
       changed = true
       carryFirst = first
       return

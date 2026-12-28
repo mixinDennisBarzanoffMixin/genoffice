@@ -115,8 +115,6 @@ export const hu = {
   aiErrOverloaded: 'Az AI-szolgáltatás most túlterhelt — próbáld újra egy pillanat múlva',
   aiErrNetwork:
     'Hálózati probléma: nem sikerült elérni az AI-szolgáltatást. Ellenőrizd a kapcsolatot, és próbáld újra',
-  aiCreditsExhausted:
-    'Elfogytak a Genspark-kreditjeid. Töltsd fel az egyenlegedet a genspark.ai/pricing oldalon, majd próbáld újra',
   aiErrRequestFailed: 'Nem sikerült elküldeni a kérést: {msg}',
   aiErrGenerateFailed: 'A generálás sikertelen',
   aiErrRegenFailed: 'A dia újragenerálása sikertelen',

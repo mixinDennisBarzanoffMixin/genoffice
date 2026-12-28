@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { Selection, TextSelection } from '@tiptap/pm/state'
+import { readPendingSelection } from './pointer-selection'
 
 /** 0 is the mode alone; each further F8 takes the next unit around where the mode began */
 const UNITS = ['none', 'word', 'sentence', 'paragraph', 'document'] as const
@@ -169,7 +170,7 @@ export function extendModeKey(
       horizontal && event.metaKey ? 'lineboundary' : horizontal && event.altKey ? 'word' : arrow[1]
     const { view } = editor
     view.dom.ownerDocument.getSelection()?.modify('extend', arrow[0], granularity)
-    ;(view as unknown as { domObserver?: { flush(): void } }).domObserver?.flush()
+    readPendingSelection(view)
     return true
   }
   if (event.key.length === 1 && !event.metaKey && !event.ctrlKey) {

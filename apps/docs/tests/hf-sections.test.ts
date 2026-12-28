@@ -12,6 +12,8 @@ import {
   resolveHf,
   withHfEdit,
   withHfLink,
+  withNewPartRefs,
+  withoutUnlinked,
   withHfPictureEdit,
   type HfSectionState,
 } from '../src/renderer/hf-sections'
@@ -65,7 +67,7 @@ function threeSections(): HfSectionState {
 function pendingBreak(): HfSectionState {
   const saved = section(40, { default: 'rH' })
   return {
-    sections: [{ ...saved, lastBlockIndex: 12, pendingBreak: true }, saved],
+    sections: [{ ...saved, lastBlockIndex: 12, pendingBreak: true, pendingId: -2 }, saved],
     edits: {},
     links: {},
     parsed: { hfParts: { rH: { ...part('report header'), images: [{ dataUrl: 'logo' }] } } },
@@ -158,16 +160,8 @@ describe('sections sharing one part (pending breaks, copied sectPr)', () => {
     expect(hfSaveOptions(t)).toEqual({ header: hf('edited on the last half') })
     const u = apply(s, withHfEdit(s, 0, 'header', 'default', hf('edited on the first half')))
     expect(resolveHf(u, 1, 'header', 'default').value?.text).toBe('edited on the first half')
-    expect(hfSaveOptions(u)).toEqual({
-      sectionHf: [
-        {
-          lastBlockIndex: 12,
-          kind: 'header',
-          variant: 'default',
-          hf: hf('edited on the first half'),
-        },
-      ],
-    })
+    // the shared part is held by the section that stays, whichever half was edited
+    expect(hfSaveOptions(u)).toEqual({ header: hf('edited on the first half') })
   })
 
   it('edit the shared strip, then Link to Previous on the last section: the edit persists and saves', () => {
@@ -181,10 +175,60 @@ describe('sections sharing one part (pending breaks, copied sectPr)', () => {
     expect(resolveHf(linked, 0, 'header', 'default').value?.text).toBe('shared, edited')
     expect(hfSaveOptions(linked)).toEqual({
       sectionHf: [
-        { lastBlockIndex: 12, kind: 'header', variant: 'default', hf: hf('shared, edited') },
+        {
+          lastBlockIndex: -2,
+          kind: 'header',
+          variant: 'default',
+          hf: { ...hf('shared, edited'), ref: 'rH' },
+        },
       ],
       sectionHfUnlink: [{ lastBlockIndex: 40, kind: 'header', variant: 'default' }],
     })
+  })
+
+  it('unlink and link again leaves what the other sections of the part show', () => {
+    const shared = section(40, { default: 'rH' })
+    const s: HfSectionState = {
+      ...pendingBreak(),
+      sections: [
+        section(5, { default: 'rP' }),
+        { ...shared, lastBlockIndex: 12, pendingBreak: true, pendingId: -2 },
+        shared,
+      ],
+      parsed: { hfParts: { rP: part('preface'), rH: part('report header') } },
+    }
+    const toggled = (state: HfSectionState) => {
+      const off = apply(state, withHfLink(state, 1, 'header', 'default', false))
+      return apply(off, withHfLink(off, 1, 'header', 'default', true))
+    }
+    expect(resolveHf(toggled(s), 2, 'header', 'default').value?.text).toBe('report header')
+    const typed = apply(s, withHfEdit(s, 2, 'header', 'default', hf('typed')))
+    expect(resolveHf(toggled(typed), 2, 'header', 'default').value?.text).toBe('typed')
+  })
+
+  it('a break inserted in an unlinked section shows its header on both halves', () => {
+    const s: HfSectionState = {
+      ...pendingBreak(),
+      sections: [section(5, { default: 'rP' }), section(40)],
+      parsed: { hfParts: { rP: part('preface') } },
+    }
+    const off = apply(s, withHfLink(s, 1, 'header', 'default', false))
+    const typed = apply(off, withHfEdit(off, 1, 'header', 'default', hf('second')))
+    const sec = withNewPartRefs(typed, 1)
+    const broken: HfSectionState = {
+      ...typed,
+      links: withoutUnlinked(typed.links, sec),
+      sections: [
+        typed.sections[0]!,
+        { ...sec, lastBlockIndex: 12, pendingBreak: true, pendingId: -3 },
+        sec,
+      ],
+    }
+    expect(resolveHf(broken, 1, 'header', 'default').value?.text).toBe('second')
+    expect(resolveHf(broken, 2, 'header', 'default').value?.text).toBe('second')
+    const linked = apply(broken, withHfLink(broken, 2, 'header', 'default', true))
+    expect(resolveHf(linked, 1, 'header', 'default').value?.text).toBe('second')
+    expect(resolveHf(linked, 2, 'header', 'default').value?.text).toBe('second')
   })
 
   it('pending break, then Link to Previous on the last section drops only its own reference', () => {

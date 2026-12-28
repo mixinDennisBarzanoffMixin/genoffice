@@ -1133,6 +1133,8 @@ export interface SectionInfo {
   footerRefs: Partial<Record<'default' | 'first' | 'even', string>>
   /** editor-side: created by a not yet saved section break; its sectPr lives in the break paragraph's generated XML, not in a parsed block */
   pendingBreak?: true
+  /** what tells a section behind an unsaved break apart: it can end on the same block as the next */
+  pendingId?: number
 }
 
 /** one rich paragraph of a header / footer part */
@@ -1372,6 +1374,12 @@ export interface ListStyleInfo {
 /** Content for the default page header / footer. */
 export interface HeaderFooter {
   text: string
+  /**
+   * The relationship a sectPr outside this save's own edits names the part by: the one of a
+   * section behind an unsaved break, or a placeholder (NEW_HF_REF_PREFIX) for a part the file
+   * does not have yet, which every reference to it in the body is pointed at.
+   */
+  ref?: string
   /** append an automatic page number (PAGE field), footer only */
   pageNumber?: boolean
   /**

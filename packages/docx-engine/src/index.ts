@@ -115,6 +115,7 @@ export {
 } from './doc-properties'
 export {
   pairRangeBookmarks,
+  removeHfReference,
   retargetImageBlip,
   saveDocx,
   findChartWorkbookPath,
@@ -237,6 +238,7 @@ export {
   inlinePictureDrawingXml,
   resizeInlinePictureXml,
   NEW_PICTURE_SVG_SUFFIX,
+  NEW_HF_REF_PREFIX,
   NEW_PICTURE_TOKEN_PREFIX,
   type InlinePictureXmlOptions,
   type TableGenOptions,
@@ -329,6 +331,7 @@ export {
   applyPageNumType,
   applySectionStartType,
   applyTitlePg,
+  injectIntoSectPr,
   sectionFromSectPr,
   readPageColor,
   readSections,

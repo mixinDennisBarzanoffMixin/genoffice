@@ -20,7 +20,7 @@ import type {
 } from '@genoffice/docx-engine'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { HfView } from '../doc-state'
-import { editKey, ownHf, type HfKind, type HfSectionState } from '../hf-sections'
+import { editKey, ownHf, sectionId, type HfKind, type HfSectionState } from '../hf-sections'
 import type { StringKey } from '../i18n/locale'
 import type { RevisionRange } from './revisions'
 
@@ -235,7 +235,7 @@ function hfSlotKey(state: HfSectionState, si: number, kind: HfKind, variant: HfV
   const sec = state.sections[si]
   const rId = sec ? (kind === 'header' ? sec.headerRefs : sec.footerRefs)[variant] : undefined
   if (rId) return `ref:${rId}`
-  return sec ? `edit:${editKey(sec.lastBlockIndex, kind, variant)}` : 'doc'
+  return sec ? `edit:${editKey(sectionId(sec), kind, variant)}` : 'doc'
 }
 
 /** every own header / footer part once (sections sharing a part list it under the first) */

@@ -99,6 +99,7 @@ export interface MadeBreak {
   index: number
   sectPrXml: string
   lastBlockIndex: number
+  pendingId?: number
 }
 
 /** the values one side of a change holds, only where the two sides differ */
@@ -212,8 +213,8 @@ export function pageSetupChange(
   const undo: PageSetupPatch = {}
   const redo: PageSetupPatch = {}
   if (made >= 0) {
-    const { sectPrXml, lastBlockIndex } = after.sections[made]!
-    redo.madeBreak = { index: made, sectPrXml, lastBlockIndex }
+    const { sectPrXml, lastBlockIndex, pendingId } = after.sections[made]!
+    redo.madeBreak = { index: made, sectPrXml, lastBlockIndex, pendingId }
   }
   if (before.section && after.section) {
     const diff = settingsDiff(before.section, after.section)
@@ -294,6 +295,7 @@ function withMadeBreak(sections: SectionInfo[], made: MadeBreak): SectionInfo[] 
     {
       ...owner,
       pendingBreak: true,
+      pendingId: made.pendingId,
       sectPrXml: made.sectPrXml,
       lastBlockIndex: made.lastBlockIndex,
     },
