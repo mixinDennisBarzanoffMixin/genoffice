@@ -975,6 +975,12 @@ export function App({
   const previewLock = useRef<string | null>(null)
   const lastPreviewToast = useRef(0)
   const installingFileSkeleton = useRef(false)
+  const reopenWaitRef = useRef<{
+    promise: Promise<void>
+    resolve: () => void
+    state: LazyWorkbookState
+  } | null>(null)
+  const reopenQueueRef = useRef<Promise<void>>(Promise.resolve())
   /// Zoom of the active sheet in percent, echoed by the status-bar slider.
   const [zoomPercent, setZoomPercent] = useState(100)
   const [statusBarFuncs, setStatusBarFuncs] = useState<readonly StatusBarFunc[]>(() =>
@@ -1383,6 +1389,9 @@ export function App({
     setWorkbookFile(state.file)
     void window.desktopApi.closeWorkbook(previous).catch(() => undefined)
     if (!runtime) return
+    if (reshaped && file.sheets.some((sheet) => sheet.sparklines.length > 0)) {
+      queueSparklineInstall(runtime, lazyWorkbookRef, sparklineDisposablesRef, sparklineTimerRef)
+    }
     // Reads the closing session never answers are asked of the new one.
     const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
     if (sheet) void loadVisibleRange(runtime, lazyWorkbookRef, sheet, setMessage)
@@ -5266,6 +5275,15 @@ export function App({
 
   function handleRibbonCommand(command: string): void {
     if (readonly && !viewing(command)) return
+    const wait = reopenWaitRef.current
+    if (wait) {
+      reopenQueueRef.current = reopenQueueRef.current.then(() =>
+        wait.promise.then(() => {
+          if (lazyWorkbookRef.current === wait.state) handleRibbonCommand(command)
+        }),
+      )
+      return
+    }
     if (command.startsWith('query-refresh:')) {
       const id = command.slice('query-refresh:'.length)
       const connection = queryConnections.find((c) => c.id === id)
@@ -5578,6 +5596,7 @@ export function App({
   async function openLazyWorkbook(opened: WorkbookFile, opts: WorkbookOpen): Promise<boolean> {
     if (!(await commitActiveEditor())) return false
     await untilCellFontsLoaded(registerCellFontAliases(workbookFontFamilies(opened)))
+    if (opts.beforeSwap && !opts.beforeSwap()) return false
     if (opts.reason === 'saved') chatContinuesRef.current = true
     const selected: WorkbookFile = {
       ...opened,
@@ -5754,6 +5773,20 @@ export function App({
       }
     }
     lazyWorkbookRef.current = state
+    reopenWaitRef.current?.resolve()
+    let release = () => {}
+    const pending =
+      opts.reason === 'saved'
+        ? new Promise<void>((resolve) => {
+            release = resolve
+          })
+        : null
+    reopenWaitRef.current = pending ? { promise: pending, resolve: release, state } : null
+    const done = () => {
+      if (!pending) return
+      if (reopenWaitRef.current?.promise === pending) reopenWaitRef.current = null
+      release()
+    }
     if (!progressive) void loadRowOutlines(state, lazyWorkbookRef)
     // The cells the reader withheld, read once per open: every read tool asks
     // about cells, so a lazy read would either cost an archive read per call or
@@ -5940,6 +5973,7 @@ export function App({
         if (!workbook) {
           opts.onInitialRangeLoaded?.()
           show()
+          done()
           return
         }
         // Register existing file tables under their displayName so Univer
@@ -5996,7 +6030,7 @@ export function App({
         // clears the redo stack) only when its command settles — consume
         // strictly after every install, or the artifacts would land on top
         // of the carried history and wipe the carried redos.
-        void Promise.allSettled(tableInstalls).then(() => {
+        const tables = Promise.allSettled(tableInstalls).then(() => {
           if (lazyWorkbookRef.current !== state) return
           consumePendingUndoCarry(runtime, workbook.getId())
         })
@@ -6004,6 +6038,7 @@ export function App({
         if (!worksheet) {
           opts.onInitialRangeLoaded?.()
           show()
+          void tables.finally(done)
           return
         }
         // apply the opening sheet's formula view (sheetView/@showFormulas)
@@ -6067,10 +6102,14 @@ export function App({
             loadProgressiveSheetIndexes(runtime, state, (restoredSheet ?? worksheet).getSheetId())
           }
         }
-        void initialRange.then(afterViewport, (error: unknown) => {
-          setMessage(error instanceof Error ? error.message : t('appLoadRangeFailed'))
-          afterViewport()
-        })
+        void initialRange
+          .then(afterViewport, (error: unknown) => {
+            setMessage(error instanceof Error ? error.message : t('appLoadRangeFailed'))
+            afterViewport()
+          })
+          .finally(() => {
+            void tables.finally(done)
+          })
         if (readonly) {
           void initialRange
             .then(() => {
@@ -6109,6 +6148,7 @@ export function App({
     } else {
       opts.onInitialRangeLoaded?.()
       show()
+      done()
     }
     return true
   }

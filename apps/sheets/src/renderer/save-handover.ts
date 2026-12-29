@@ -269,13 +269,25 @@ export async function reopenCarryingLateEdits(
   state: LazyWorkbookState,
   cellsAtSave: JournalCellSnapshot,
   file: WorkbookFile,
-): Promise<boolean> {
+  canSwap?: () => boolean,
+): Promise<boolean | 'late'> {
   await untilTyped()
   await untilCellDone(ctx.univerRef.current, () => ctx.lazyWorkbookRef.current === state)
   if (ctx.lazyWorkbookRef.current !== state) return true
+  if (canSwap && !canSwap()) return 'late'
   ctx.stashViewRestore(currentView(ctx))
   const names = sheetNames(ctx)
-  if ((await ctx.openLazyWorkbook(file, { reason: 'saved' })) === false) return false
+  let late = false
+  const beforeSwap = canSwap
+    ? () => {
+        if (canSwap()) return true
+        late = true
+        return false
+      }
+    : undefined
+  if ((await ctx.openLazyWorkbook(file, { reason: 'saved', ...(beforeSwap ? { beforeSwap } : {}) })) === false) {
+    return late ? 'late' : false
+  }
   const next = ctx.lazyWorkbookRef.current
   if (!next || next === state) return true
   if (carryLate(state.editJournal, cellsAtSave, next, names) > 0) {

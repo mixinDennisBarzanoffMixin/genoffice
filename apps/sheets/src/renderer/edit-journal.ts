@@ -2590,9 +2590,19 @@ export interface JournalCellSnapshot {
 }
 
 export function snapshotJournalCells(journal: EditJournal): JournalCellSnapshot {
+  const unsent = (sheetId: string) =>
+    journal.sheets.added.has(sheetId) && journal.sheets.removed.has(sheetId)
   return {
-    cells: new Map([...journal.cells].map(([sheetId, entries]) => [sheetId, new Map(entries)])),
-    structuralOps: new Map([...journal.structuralOps].map(([sheetId, ops]) => [sheetId, [...ops]])),
+    cells: new Map(
+      [...journal.cells]
+        .filter(([sheetId]) => !unsent(sheetId))
+        .map(([sheetId, entries]) => [sheetId, new Map(entries)]),
+    ),
+    structuralOps: new Map(
+      [...journal.structuralOps]
+        .filter(([sheetId]) => !unsent(sheetId))
+        .map(([sheetId, ops]) => [sheetId, [...ops]]),
+    ),
     sheetOps: JSON.stringify(toSaveSheetOps(journal)),
   }
 }
