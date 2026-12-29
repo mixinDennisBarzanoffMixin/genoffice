@@ -108,6 +108,7 @@ const fontPreviewFamily = (f: string): string | undefined =>
 
 export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
   const {
+    browserHost,
     aiOpen,
     brushMode,
     arrange,
@@ -888,7 +889,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                       ))}
                     </>
                   )}
-                  {catalogFonts.some((c) => matchesFontFilter(c.family)) && (
+                  {!browserHost && catalogFonts.some((c) => matchesFontFilter(c.family)) && (
                     <>
                       <div className="rb-menu-group-label">{t('ribbonFontsDownloadable')}</div>
                       {catalogFonts
@@ -936,18 +937,20 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                         )}
                     </>
                   )}
-                  <button
-                    className="rb-font-install-local"
-                    onMouseDown={(e) => {
-                      e.preventDefault()
-                      void installLocalFonts().then((families) => {
-                        if (families.length === 1) onFontFamily(families[0]!)
-                        if (families.length) setFontOpen(false)
-                      })
-                    }}
-                  >
-                    {t('ribbonFontInstallLocal')}
-                  </button>
+                  {!browserHost && (
+                    <button
+                      className="rb-font-install-local"
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        void installLocalFonts().then((families) => {
+                          if (families.length === 1) onFontFamily(families[0]!)
+                          if (families.length) setFontOpen(false)
+                        })
+                      }}
+                    >
+                      {t('ribbonFontInstallLocal')}
+                    </button>
+                  )}
                 </div>
               )}
             </div>

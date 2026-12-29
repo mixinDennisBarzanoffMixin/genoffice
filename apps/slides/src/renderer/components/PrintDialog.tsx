@@ -47,6 +47,7 @@ export function PrintDialog({
   handoutPerPage,
   content,
   covered,
+  browserHost = false,
   onHeaderFooter,
   onClose,
   setStatus,
@@ -66,6 +67,7 @@ export function PrintDialog({
   onHeaderFooter: () => void
   /** Slides Per Page picked on the Handout Master this session; null when none was */
   handoutPerPage: HandoutPick | null
+  browserHost?: boolean
   onClose: () => void
   setStatus: (s: string) => void
 }) {
@@ -201,6 +203,7 @@ export function PrintDialog({
   }, [onClose, covered])
 
   useEffect(() => {
+    if (browserHost) return
     let alive = true
     window.slidesApi
       .listPrinters()
@@ -211,7 +214,7 @@ export function PrintDialog({
     return () => {
       alive = false
     }
-  }, [])
+  }, [browserHost])
 
   // an upright sheet unless the handout master is turned; slides start across the page
   const orientation =
@@ -329,7 +332,7 @@ export function PrintDialog({
     try {
       const first = slides[selected[0]]
       const job =
-        printDevice === PRINT_SYSTEM_DIALOG
+        browserHost || printDevice === PRINT_SYSTEM_DIALOG
           ? undefined
           : {
               deviceName: printDevice,
@@ -574,7 +577,7 @@ export function PrintDialog({
                 {t('appPrintHeaderFooter')}
               </button>
             </fieldset>
-            <fieldset>
+            {!browserHost && <fieldset>
               <legend>{t('appPrintPrinter')}</legend>
               <select
                 className="print-select"
@@ -676,7 +679,7 @@ export function PrintDialog({
                   ))}
                 </>
               )}
-            </fieldset>
+            </fieldset>}
             <div className="print-page-count">
               {selected.length > 0 ? t('appPrintPageCount', { n: pageCount }) : ''}
             </div>

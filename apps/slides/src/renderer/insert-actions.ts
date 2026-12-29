@@ -653,7 +653,7 @@ export async function insertDroppedMedia(
 ): Promise<void> {
   if (!ctx.slide) return
   const slideIndex = ctx.current
-  const path = window.desktop.getPathForFile(file)
+  const path = typeof window.desktop?.getPathForFile === 'function' ? window.desktop.getPathForFile(file) : ''
   const source = path
     ? { path }
     : { base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())) }

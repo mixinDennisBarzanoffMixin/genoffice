@@ -88,6 +88,7 @@ export function InsertShapeGallery({ onPick }: { onPick: (kind: InsertKind) => v
 
 export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
   const {
+    browserHost,
     closePanels,
     editing,
     hasDoc,
@@ -276,17 +277,19 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           </span>
           <span>{t('ribbonPicture')}</span>
         </button>
-        <button
-          className="rb-big"
-          disabled={!hasDoc}
-          onClick={() => onCommand('insert-screenshot')}
-          data-tip={t('ribbonScreenshotTip')}
-        >
-          <span className="rb-big-icon">
-            <IconScreenshot size={BIG} />
-          </span>
-          <span>{t('ribbonScreenshot')}</span>
-        </button>
+        {!browserHost && (
+          <button
+            className="rb-big"
+            disabled={!hasDoc}
+            onClick={() => onCommand('insert-screenshot')}
+            data-tip={t('ribbonScreenshotTip')}
+          >
+            <span className="rb-big-icon">
+              <IconScreenshot size={BIG} />
+            </span>
+            <span>{t('ribbonScreenshot')}</span>
+          </button>
+        )}
       </Group>
       <div className="ribbon-sep" />
       <Group
@@ -568,17 +571,19 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           </span>
           <span>{t('ribbonSlideNumber')}</span>
         </button>
-        <button
-          className="rb-big"
-          disabled={!hasDoc}
-          onClick={() => onCommand('insert-object')}
-          data-tip={t('ribbonObjectTip')}
-        >
-          <span className="rb-big-icon">
-            <IconObject size={BIG} />
-          </span>
-          <span>{t('ribbonObject')}</span>
-        </button>
+        {!browserHost && (
+          <button
+            className="rb-big"
+            disabled={!hasDoc}
+            onClick={() => onCommand('insert-object')}
+            data-tip={t('ribbonObjectTip')}
+          >
+            <span className="rb-big-icon">
+              <IconObject size={BIG} />
+            </span>
+            <span>{t('ribbonObject')}</span>
+          </button>
+        )}
       </Group>
       <div className="ribbon-sep" />
       <Group

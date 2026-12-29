@@ -377,6 +377,8 @@ export function Group({
 
 export interface Props {
   hasDoc: boolean
+  /** hosted inside a web browser rather than Electron desktop: hide desktop-only items */
+  browserHost?: boolean
   /** the file carries File > Always Open Read-Only */
   readOnlyRecommended?: boolean
   /** the deck is open read-only: the controls take no input, the tabs and the File menu still do */
@@ -840,6 +842,7 @@ export interface Props {
 export interface RibbonTabCtx extends Pick<
   Props,
   | 'aiOpen'
+  | 'browserHost'
   | 'brushMode'
   | 'arrange'
   | 'canPaste'
