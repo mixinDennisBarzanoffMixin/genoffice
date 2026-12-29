@@ -1372,10 +1372,13 @@ function bodyReading(editor: Editor, parsed: ParsedDocFull): ThemeReading {
 export function App({
   readonly = false,
   keepsBase = false,
+  browserHost = false,
 }: {
   readonly?: boolean
   /** a host that holds the opened document whole: its saves keep undo history, see FileActionContext */
   keepsBase?: boolean
+  /** web browser host: hide desktop-only File/Window/local-file entries that have no browser equivalent */
+  browserHost?: boolean
 } = {}) {
   // subscribe to language switches for re-render; strings all go through module-level t, so memoized callbacks never capture stale closures
   const { lang } = useI18n()
@@ -12178,6 +12181,7 @@ export function App({
         readOnlyRecommended={Boolean(writeProtection?.recommended)}
         mergePreview={mergePreview}
         windowsDetached={windowsDetached}
+        browserHost={browserHost}
         quickActions={quickActions}
         mergeSource={mergeRecipients}
         mergeRecordIndex={mergeRecordIndex}
@@ -12945,7 +12949,13 @@ export function App({
           onClose={() => setShowCustomizeKeyboard(false)}
         />
       )}
-      {showLinkModal && <LinkInsertModal editor={editor} onClose={() => setShowLinkModal(false)} />}
+      {showLinkModal && (
+        <LinkInsertModal
+          editor={editor}
+          browserHost={browserHost}
+          onClose={() => setShowLinkModal(false)}
+        />
+      )}
       {showBookmarkModal && (
         <BookmarkModal editor={editor} onClose={() => setShowBookmarkModal(false)} />
       )}

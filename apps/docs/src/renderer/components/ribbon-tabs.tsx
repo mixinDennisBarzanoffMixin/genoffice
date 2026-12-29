@@ -1419,6 +1419,7 @@ interface ViewTabProps {
   readMode: boolean
   showGrid: boolean
   splitView: boolean
+  browserHost?: boolean
 }
 
 export function ViewTab({
@@ -1431,6 +1432,7 @@ export function ViewTab({
   readMode,
   showGrid,
   splitView,
+  browserHost = false,
 }: ViewTabProps) {
   const { t } = useI18n()
   const runCommand = useRunCommand()
@@ -1666,22 +1668,26 @@ export function ViewTab({
 
       <div className="ribbon-group">
         <div className="ribbon-group-items">
-          <button
-            className="rb-big"
-            data-tip={t('ribbonNewTabTip')}
-            onClick={() => runCommand('new-window')}
-          >
-            <span className="rb-big-icon">
-              <IconNewWindow size={BIG} />
-            </span>
-            <span>{t('ribbonNewTab')}</span>
-          </button>
-          <RbCommand cmd="view-arrange-all" look="big">
-            <IconArrangeAll size={BIG} />
-          </RbCommand>
-          <RbCommand cmd="view-merge-windows" look="big">
-            <IconMergeWindows size={BIG} />
-          </RbCommand>
+          {!browserHost && (
+            <>
+              <button
+                className="rb-big"
+                data-tip={t('ribbonNewTabTip')}
+                onClick={() => runCommand('new-window')}
+              >
+                <span className="rb-big-icon">
+                  <IconNewWindow size={BIG} />
+                </span>
+                <span>{t('ribbonNewTab')}</span>
+              </button>
+              <RbCommand cmd="view-arrange-all" look="big">
+                <IconArrangeAll size={BIG} />
+              </RbCommand>
+              <RbCommand cmd="view-merge-windows" look="big">
+                <IconMergeWindows size={BIG} />
+              </RbCommand>
+            </>
+          )}
           <button
             className={`rb-big ${splitView ? 'active' : ''}`}
             disabled={!hasDoc}
@@ -1693,35 +1699,37 @@ export function ViewTab({
             </span>
             <span>{t('ribbonSplit')}</span>
           </button>
-          <div className="rb-split-wrap" ref={winMenuRef}>
-            <button
-              className="rb-big"
-              data-tip={t('ribbonSwitchTabsTip')}
-              onClick={() => void toggleWinMenu()}
-            >
-              <span className="rb-big-icon">
-                <IconSwitchWindows size={BIG} />
-                <IconCaret />
-              </span>
-              <span>{t('ribbonSwitchTabs')}</span>
-            </button>
-            {winMenuOpen && (
-              <div className="layout-menu align-right">
-                {windows.map((w) => (
-                  <button
-                    key={w.id}
-                    onClick={() => {
-                      void window.desktop.focusDocsTab(w.id)
-                      setWinMenuOpen(false)
-                    }}
-                  >
-                    {w.focused ? '✓ ' : ''}
-                    {w.title || 'GenOffice Docs'}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          {!browserHost && (
+            <div className="rb-split-wrap" ref={winMenuRef}>
+              <button
+                className="rb-big"
+                data-tip={t('ribbonSwitchTabsTip')}
+                onClick={() => void toggleWinMenu()}
+              >
+                <span className="rb-big-icon">
+                  <IconSwitchWindows size={BIG} />
+                  <IconCaret />
+                </span>
+                <span>{t('ribbonSwitchTabs')}</span>
+              </button>
+              {winMenuOpen && (
+                <div className="layout-menu align-right">
+                  {windows.map((w) => (
+                    <button
+                      key={w.id}
+                      onClick={() => {
+                        void window.desktop.focusDocsTab(w.id)
+                        setWinMenuOpen(false)
+                      }}
+                    >
+                      {w.focused ? '✓ ' : ''}
+                      {w.title || 'GenOffice Docs'}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupWindow')}</div>
       </div>
