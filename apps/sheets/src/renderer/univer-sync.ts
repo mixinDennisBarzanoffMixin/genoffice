@@ -3704,7 +3704,17 @@ async function remeasureWrapRowsAcrossSheet(
               : { v: null, f: null, si: null, p: null, s: null, t: null, custom: null },
           ),
         )
-        worksheet.getRange(clearStartRow, clearStartColumn, clearRows, clearColumns).setValues(wipe)
+        writeUnpinned(
+          worksheet,
+          {
+            startRow: clearStartRow,
+            endRow: range.endRow,
+            startColumn: clearStartColumn,
+            endColumn: range.endColumn,
+          },
+          wipe,
+          pinnedKeys,
+        )
       }
       if (range.startRow < frozenRows) {
         // Kept resident like any installed window: session edits win.
@@ -5780,6 +5790,43 @@ function restoreTallerAutoHeights(worksheet: UniverWorksheet, before: Map<number
   }
 }
 
+/// Univer's FormulaController interceptor treats `{}` in a dense matrix as a
+/// value write without `f` and emits `{ f: null, si: null }`, stripping pinned
+/// closure formulas. A sparse object matrix omits pinned coordinates entirely.
+function writeUnpinned(
+  worksheet: UniverWorksheet,
+  range: IRange,
+  matrix: ICellData[][],
+  pinned?: ReadonlySet<string>,
+): void {
+  const rows = range.endRow - range.startRow + 1
+  const cols = range.endColumn - range.startColumn + 1
+  const target = worksheet.getRange(range.startRow, range.startColumn, rows, cols)
+  if (!pinned?.size) {
+    target.setValues(matrix)
+    return
+  }
+  const sparse: Record<number, Record<number, ICellData>> = {}
+  let count = 0
+  for (let r = 0; r < rows; r += 1) {
+    const row = range.startRow + r
+    const line = matrix[r]
+    if (!line) continue
+    let out: Record<number, ICellData> | undefined
+    for (let c = 0; c < cols; c += 1) {
+      const col = range.startColumn + c
+      if (pinned.has(`${row}:${col}`)) continue
+      const cell = line[c]
+      if (!cell) continue
+      if (!out) out = {}
+      out[col] = cell
+      count += 1
+    }
+    if (out) sparse[row] = out
+  }
+  if (count > 0) target.setValues(sparse)
+}
+
 function evictWorksheetCells(
   worksheet: UniverWorksheet,
   previousRange: IRange,
@@ -5810,7 +5857,17 @@ function evictWorksheetCells(
           : { v: null, f: null, si: null, p: null, s: null, t: null, custom: null },
       ),
     )
-    worksheet.getRange(clearStartRow, clearStartColumn, clearRows, clearColumns).setValues(wipe)
+    writeUnpinned(
+      worksheet,
+      {
+        startRow: clearStartRow,
+        endRow: previousRange.endRow,
+        startColumn: clearStartColumn,
+        endColumn: previousRange.endColumn,
+      },
+      wipe,
+      pinnedKeys,
+    )
   }
 }
 
@@ -6037,7 +6094,7 @@ export function patchWorksheetRangeInner(
   // loadAutoHeightSuppression so the SetRangeValues interceptor stays quiet.
   // The one measure Excel really performs on open — auto rows with wrapped
   // text — runs afterwards via measureWrapAutoFitRows.
-  worksheet.getRange(range.startRow, range.startColumn, rows, columns).setValues(matrix)
+  writeUnpinned(worksheet, range, matrix, pinnedKeys)
 }
 
 /// True only for a real fill: unfilled xfs carry the bg empty-rgb sentinel
