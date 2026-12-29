@@ -14,10 +14,12 @@ import { closeFieldCodes, insertFieldChars } from '../src/renderer/editor/field-
 import { hfPageNumberOnly } from '../src/renderer/editor/hf-dom'
 import {
   atHfCellEdge,
+  HF_LIVE_COMMIT_MS,
   hfDocJson,
   hfValueFromDoc,
   insertHfField,
   insertHfInstrField,
+  mountGapHfEditor,
   mountHfEditor,
   type HfEditorHandle,
 } from '../src/renderer/editor/hf-editor'
@@ -474,5 +476,52 @@ describe('edited header saves with its formatting', () => {
     expect(ftr).toContain('<w:instrText xml:space="preserve"> PAGE </w:instrText>')
     expect(ftr).not.toContain('#')
     expect((await parseDocx(saved)).footerHasPageNumber).toBe(true)
+  })
+})
+
+describe('mountGapHfEditor', () => {
+  it('keeps the rendered header after a debounced live commit re-hosts the strip before exit', async () => {
+    const selector = '.page-gap-hf.page-hf-header[data-hf-page-idx="2"]'
+    const strip = (text: string) => {
+      const node = document.createElement('div')
+      node.className = 'page-gap-hf page-hf-header'
+      node.dataset.hfPageIdx = '2'
+      const span = document.createElement('span')
+      span.textContent = text
+      node.append(span)
+      return node
+    }
+    let current = strip('South')
+    let rendered = 'South'
+    document.body.append(current)
+    try {
+      const handle = mountGapHfEditor(current, {
+        selector,
+        value: { text: 'South' },
+        pageNo: '3',
+        pageTotal: '3',
+        spellcheck: false,
+        onCommit: (next) => {
+          // pagination replaces the gap widget only when the strip text changes
+          if (next.text === rendered) return
+          rendered = next.text
+          const rebuilt = strip(next.text)
+          current.replaceWith(rebuilt)
+          current = rebuilt
+        },
+        onExit: () => {},
+      })
+      handles.push(handle)
+      handle.editor.commands.focus('end')
+      handle.editor.commands.insertContent(' two')
+      await new Promise((resolve) => setTimeout(resolve, HF_LIVE_COMMIT_MS + 60))
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      expect(current.classList.contains('page-hf-editing')).toBe(true)
+      handle.exit()
+      expect(current.classList.contains('page-hf-editing')).toBe(false)
+      expect(current.textContent).toBe('South two')
+    } finally {
+      current.remove()
+    }
   })
 })

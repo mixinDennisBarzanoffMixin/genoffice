@@ -157,7 +157,7 @@ function pendingForRef(
 ): HeaderFooter | undefined {
   for (const sec of state.saved ?? state.sections) {
     if (refOf(sec, kind, variant) !== rId) continue
-    if (state.links[linkKey(sectionId(sec), kind, variant)]) continue
+    if (state.links[linkKey(sectionId(sec), kind, variant)] !== undefined) continue
     const edited = state.edits[editKey(sectionId(sec), kind, variant)]
     if (edited) return edited
   }
@@ -225,8 +225,9 @@ export function ownHf(
   const sec = state.sections[si]
   const single = state.sections.length <= 1
   if (!sec && !single) return undefined
-  if (sec && state.links[linkKey(sectionId(sec), kind, variant)]) return undefined
-  const rId = refOf(sec, kind, variant)
+  const link = sec ? state.links[linkKey(sectionId(sec), kind, variant)] : undefined
+  if (link) return undefined
+  const rId = link === false ? undefined : refOf(sec, kind, variant)
   const parts = state.parsed?.hfParts
   const images = rId
     ? parts?.[rId]?.images
@@ -305,13 +306,14 @@ export function hfCommitTarget(
 
 /** the other sections naming the part `sec` names, which the save writes once for all of them */
 function sharers(state: HfSectionState, sec: SectionInfo, kind: HfKind, variant: HfView) {
+  if (state.links[linkKey(sectionId(sec), kind, variant)] !== undefined) return []
   const rId = refOf(sec, kind, variant)
   if (!rId) return []
   return (state.saved ?? state.sections).filter(
     (s) =>
       sectionId(s) !== sectionId(sec) &&
       refOf(s, kind, variant) === rId &&
-      !state.links[linkKey(sectionId(s), kind, variant)],
+      state.links[linkKey(sectionId(s), kind, variant)] === undefined,
   )
 }
 
@@ -398,7 +400,8 @@ export function hfPictureLinkRows(state: HfSectionState): HfPictureLinkRow[] {
       for (const variant of HF_VIEWS) {
         const rId = refOf(sec, kind, variant)
         const linked = rId && !seen.has(rId) ? parts[rId]?.linkedPictures : undefined
-        if (!rId || !linked || state.links[linkKey(sectionId(sec), kind, variant)]) continue
+        if (!rId || !linked || state.links[linkKey(sectionId(sec), kind, variant)] !== undefined)
+          continue
         seen.add(rId)
         const pending =
           state.edits[editKey(sectionId(sec), kind, variant)] ??
@@ -540,7 +543,8 @@ export function hfFieldLinkRows(state: HfSectionState): HfFieldLinkRow[] {
       for (const variant of HF_VIEWS) {
         const rId = refOf(sec, kind, variant)
         const fields = rId && !seen.has(rId) ? parts[rId]?.linkFields : undefined
-        if (!rId || !fields || state.links[linkKey(sectionId(sec), kind, variant)]) continue
+        if (!rId || !fields || state.links[linkKey(sectionId(sec), kind, variant)] !== undefined)
+          continue
         seen.add(rId)
         const pending =
           state.edits[editKey(sectionId(sec), kind, variant)] ??
@@ -647,7 +651,7 @@ export function withHfLink(
     const { [key]: dropped, ...edits } = state.edits
     const links = { ...state.links, [key]: true as const }
     // the other sections naming the part keep its pending content
-    const named = state.links[key] === false ? [] : sharers(state, sec, kind, variant)
+    const named = sharers(state, sec, kind, variant)
     const heir = named.find((s) => s.pendingId === undefined) ?? named[0]
     const to = heir && editKey(sectionId(heir), kind, variant)
     if (!dropped || !to || edits[to]) return { edits, links }
@@ -716,12 +720,22 @@ const newPartRef = (id: number, kind: HfKind, variant: HfView): string =>
   `${NEW_HF_REF_PREFIX}${id}-${kind}-${variant}`
 
 /** the name the section's part of a slot goes by: its reference, or a new part's placeholder */
-function partRef(state: HfSectionState, sec: SectionInfo, kind: HfKind, variant: HfView) {
+export function partRef(state: HfSectionState, sec: SectionInfo, kind: HfKind, variant: HfView) {
+  const key = linkKey(sectionId(sec), kind, variant)
+  if (state.links[key] === false) {
+    const base = newPartRef(sectionId(sec), kind, variant)
+    const used = new Set(
+      (state.saved ?? state.sections).map((s) => refOf(s, kind, variant)).filter(Boolean),
+    )
+    if (!used.has(base)) return base
+    for (let n = 2; ; n++) {
+      const ref = `${base}-${n}`
+      if (!used.has(ref)) return ref
+    }
+  }
   const rId = refOf(sec, kind, variant)
   if (rId) return rId
-  return state.edits[editKey(sectionId(sec), kind, variant)]
-    ? newPartRef(sectionId(sec), kind, variant)
-    : undefined
+  return state.edits[key] ? newPartRef(sectionId(sec), kind, variant) : undefined
 }
 
 /**
@@ -732,7 +746,7 @@ export function withNewPartRefs(state: HfSectionState, si: number): SectionInfo 
   const sec = state.sections[si]!
   return HF_REF_VIEWS.reduce((out, { kind, variant }) => {
     const ref = partRef(state, sec, kind, variant)
-    if (!ref || refOf(sec, kind, variant)) return out
+    if (!ref || ref === refOf(sec, kind, variant)) return out
     const field = kind === 'header' ? 'headerRefs' : 'footerRefs'
     return { ...out, [field]: { ...out[field], [variant]: ref } }
   }, sec)
@@ -756,8 +770,8 @@ export function pendingSectPrXml(state: HfSectionState, sec: SectionInfo): strin
     const bare = removeHfReference(xml, kind, variant)
     if (state.links[linkKey(sectionId(sec), kind, variant)]) return bare
     const ref = partRef(state, sec, kind, variant)
-    if (!ref || bare !== xml) return xml
-    return injectIntoSectPr(xml, `<w:${kind}Reference w:type="${variant}" r:id="${ref}"/>`)
+    if (!ref || (bare !== xml && !ref.startsWith(NEW_HF_REF_PREFIX))) return xml
+    return injectIntoSectPr(bare, `<w:${kind}Reference w:type="${variant}" r:id="${ref}"/>`)
   }, sec.sectPrXml)
 }
 
@@ -777,14 +791,13 @@ export function hfSaveOptions(state: HfSectionState): HfSaveOptions {
     if (state.links[key]) continue
     const sec = state.sections.find((s) => sectionId(s) === sectionEnd)
     // the section left with the break that made it: an undo can bring both back
-    if (!sec && sectionEnd < -1) continue
-    // named where no block of the file leads to the part: behind an unsaved break, or a new part
-    // that such a section shares
+    if (!sec && (sectionEnd < -1 || state.links[key] === false)) continue
+    // named where no block of the file leads to the part: behind an unsaved break, a section
+    // unlinked to get a part of its own, or a new part shared across a break
+    const fresh =
+      state.links[key] === false || refOf(sec, kind, variant)?.startsWith(NEW_HF_REF_PREFIX)
     const ref =
-      sec &&
-      (sec.pendingId !== undefined || refOf(sec, kind, variant)?.startsWith(NEW_HF_REF_PREFIX))
-        ? partRef(state, sec, kind, variant)
-        : undefined
+      sec && (sec.pendingId !== undefined || fresh) ? partRef(state, sec, kind, variant) : undefined
     const part = ref ? { ...hf, ref } : hf
     if (sectionEnd === lastEnd) {
       const slot =
