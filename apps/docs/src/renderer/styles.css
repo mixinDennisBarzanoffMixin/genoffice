@@ -13816,11 +13816,20 @@ body.docs-crop-active
      * :root fallback) are more specific than this @media print selector and
      * would keep the scheme dark in print; the pin must beat them (#2837) */
     color-scheme: light !important;
+    --docs-paper: #ffffff !important;
+    --docs-paper-ink: #000 !important;
   }
   html,
   body,
   #root {
     height: auto !important;
+    min-width: 0 !important;
+    overflow: visible !important;
+    background: var(--docs-paper) !important;
+  }
+  body > div {
+    height: auto !important;
+    min-width: 0 !important;
     overflow: visible !important;
     background: var(--docs-paper) !important;
   }
@@ -13829,6 +13838,8 @@ body.docs-crop-active
   .status-bar,
   .ai-dock,
   .nav-pane,
+  .comments-pane,
+  .modal-backdrop,
   .paste-chip,
   .ai-ask-pop,
   .ruler,

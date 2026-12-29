@@ -56,7 +56,15 @@ export function fileNameOfUrl(href: string): string | null {
 }
 
 /** Insert Hyperlink dialog, shared by the ribbon and the native application menu */
-export function LinkInsertModal({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+export function LinkInsertModal({
+  editor,
+  browserHost = false,
+  onClose,
+}: {
+  editor: Editor
+  browserHost?: boolean
+  onClose: () => void
+}) {
   const { t } = useI18n()
   const modalKeys = useModalKeys(onClose)
   // Word parity: with the caret on an existing hyperlink the dialog EDITS it
@@ -273,17 +281,19 @@ export function LinkInsertModal({ editor, onClose }: { editor: Editor; onClose: 
                 onKeyDown={onEnter}
               />
             </label>
-            <button
-              type="button"
-              name="linkSelectFile"
-              onClick={() => {
-                void window.desktop.pickLinkFile().then((file) => {
-                  if (file) setLinkUrl(file.url)
-                })
-              }}
-            >
-              {t('ribbonLinkSelect')}
-            </button>
+            {!browserHost && (
+              <button
+                type="button"
+                name="linkSelectFile"
+                onClick={() => {
+                  void window.desktop.pickLinkFile().then((file) => {
+                    if (file) setLinkUrl(file.url)
+                  })
+                }}
+              >
+                {t('ribbonLinkSelect')}
+              </button>
+            )}
           </div>
         )}
         {tab === 'doc' && (

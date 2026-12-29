@@ -109,6 +109,7 @@ interface EditorContextMenuProps {
   } | null
   /** comment thread under the pointer (Word: Reply / Delete / Resolve stay listed, greyed off a comment) */
   comment?: CommentTarget | null
+  browserHost?: boolean
 }
 
 const MENU_WIDTH = 240
@@ -178,6 +179,7 @@ export function EditorContextMenu({
   onRespell,
   revisions,
   comment,
+  browserHost = false,
 }: EditorContextMenuProps) {
   const { t, lang } = useI18n()
   const ref = useRef<HTMLDivElement>(null)
@@ -995,35 +997,37 @@ export function EditorContextMenu({
       {!onPicture && !inTable && (
         <>
           <div className="ctx-sep" />
-          <div className="ctx-item-wrap" onMouseLeave={() => setSubmenu(null)}>
-            {item(t('appSynonyms'), {
-              disabled: !synonymText,
-              submenuKey: 'synonyms',
-              ai: true,
-            })}
-            {submenu === 'synonyms' && synonymText && (
-              <CtxSubmenu grown={synonyms}>
-                {/* always-disabled: a status line, not an action */}
-                {synonyms === null && item(t('ribbonLoading'), { disabled: true })}
-                {synonyms?.length === 0 &&
-                  item(`(${t('appSpellNoSuggestions')})`, { disabled: true })}
-                {synonyms?.map((word) => (
-                  <button
-                    key={word}
-                    className="ctx-item"
-                    disabled={!canEdit}
-                    onClick={run(() => onCommand('synonym-replace', word))}
-                  >
-                    <span className="ctx-label">{word}</span>
+          {!browserHost && (
+            <div className="ctx-item-wrap" onMouseLeave={() => setSubmenu(null)}>
+              {item(t('appSynonyms'), {
+                disabled: !synonymText,
+                submenuKey: 'synonyms',
+                ai: true,
+              })}
+              {submenu === 'synonyms' && synonymText && (
+                <CtxSubmenu grown={synonyms}>
+                  {/* always-disabled: a status line, not an action */}
+                  {synonyms === null && item(t('ribbonLoading'), { disabled: true })}
+                  {synonyms?.length === 0 &&
+                    item(`(${t('appSpellNoSuggestions')})`, { disabled: true })}
+                  {synonyms?.map((word) => (
+                    <button
+                      key={word}
+                      className="ctx-item"
+                      disabled={!canEdit}
+                      onClick={run(() => onCommand('synonym-replace', word))}
+                    >
+                      <span className="ctx-label">{word}</span>
+                    </button>
+                  ))}
+                  <div className="ctx-sep" />
+                  <button className="ctx-item" onClick={run(() => onCommand('tools-thesaurus'))}>
+                    <span className="ctx-label">{t('ribbonThesaurus')}…</span>
                   </button>
-                ))}
-                <div className="ctx-sep" />
-                <button className="ctx-item" onClick={run(() => onCommand('tools-thesaurus'))}>
-                  <span className="ctx-label">{t('ribbonThesaurus')}…</span>
-                </button>
-              </CtxSubmenu>
-            )}
-          </div>
+                </CtxSubmenu>
+              )}
+            </div>
+          )}
           {item(`${t('appTranslate')}…`, {
             disabled: !lookupText,
             ai: true,

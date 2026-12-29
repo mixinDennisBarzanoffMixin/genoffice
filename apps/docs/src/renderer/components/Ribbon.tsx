@@ -243,6 +243,8 @@ interface RibbonProps {
   mergePreview?: boolean
   /** a Docs window stands outside the tab strip: Merge All Windows has one to bring back */
   windowsDetached?: boolean
+  /** web browser host: omit desktop-only File/Window entries */
+  browserHost?: boolean
   /** Quick-access area on the tab row's left (save/undo-redo/autosave), matching the WPS/Office QAT */
   quickActions?: React.ReactNode
   /** Right side of the tab row (file name, etc.) */
@@ -660,6 +662,7 @@ function keepDocumentFocus(e: ReactMouseEvent<HTMLDivElement>) {
 function RibbonInner({
   actionsRef,
   onRibbonCollapsed,
+  browserHost = false,
   quickActions,
   trailingActions,
   editor,
@@ -1891,14 +1894,19 @@ function RibbonInner({
     </button>
   )
 
-  const convertItems = (
-    [
-      ['export-pdf', 'ribbonConvertPdf'],
-      ['export-html', 'ribbonConvertHtml'],
-      ['export-markdown', 'ribbonConvertMarkdown'],
-      ['export-images', 'ribbonConvertImages'],
-    ] as const
-  ).map(([command, key]) => (
+  const convertEntries = browserHost
+    ? ([
+        ['export-html', 'ribbonConvertHtml'],
+        ['export-markdown', 'ribbonConvertMarkdown'],
+      ] as const)
+    : ([
+        ['export-pdf', 'ribbonConvertPdf'],
+        ['export-html', 'ribbonConvertHtml'],
+        ['export-markdown', 'ribbonConvertMarkdown'],
+        ['export-images', 'ribbonConvertImages'],
+      ] as const)
+
+  const convertItems = convertEntries.map(([command, key]) => (
     <button key={command} disabled={!hasDoc} onClick={() => pick(command)}>
       {t(key)}
     </button>
@@ -1911,10 +1919,10 @@ function RibbonInner({
       onMouseDown={keepDocumentFocus}
     >
       <div
-        className={`ribbon-tabs ${IN_TAB ? '' : IS_MAC ? 'ribbon-tabs-mac' : 'ribbon-tabs-win'}`}
+        className={`ribbon-tabs ${IN_TAB || browserHost ? '' : IS_MAC ? 'ribbon-tabs-mac' : 'ribbon-tabs-win'}`}
         onDoubleClick={collapse.onTabsDoubleClick}
       >
-        {!IS_MAC && (
+        {(!IS_MAC || browserHost) && (
           <div className="file-tab-wrap">
             <button
               className={`ribbon-tab ribbon-tab-file ${dropdown === 'file' ? 'open' : ''}`}
@@ -1924,14 +1932,16 @@ function RibbonInner({
             </button>
             {dropdown === 'file' && (
               <div data-rb-panel="" className="file-menu">
-                <button
-                  onClick={() => {
-                    setDropdown(null)
-                    onOpen()
-                  }}
-                >
-                  {t('ribbonOpen')} <span className="file-menu-key">Ctrl+O</span>
-                </button>
+                {!browserHost && (
+                  <button
+                    onClick={() => {
+                      setDropdown(null)
+                      onOpen()
+                    }}
+                  >
+                    {t('ribbonOpen')} <span className="file-menu-key">Ctrl+O</span>
+                  </button>
+                )}
                 <button
                   disabled={!hasDoc}
                   onClick={() => {
@@ -4201,6 +4211,7 @@ function RibbonInner({
             commentsAllowed={commentsAllowed}
             trackChangesForced={trackChangesForced}
             protectActive={protectActive}
+            browserHost={browserHost}
           />
         ) : (
           <ViewTab
@@ -4213,6 +4224,7 @@ function RibbonInner({
             readMode={readMode}
             showGrid={showGrid}
             splitView={splitView}
+            browserHost={browserHost}
           />
         )}
       </div>
