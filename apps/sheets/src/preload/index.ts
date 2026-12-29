@@ -3720,13 +3720,20 @@ function isDefinedNamesState(input: unknown): boolean {
 function parseSaveResult(input: unknown): WorkbookSaveResult {
   if (!isRecord(input)) throw new Error('Invalid workbook save response.')
   if (input.canceled === true) {
+    if (input.downloaded !== undefined && input.downloaded !== true) {
+      throw new Error('Invalid workbook save response.')
+    }
     if (input.csvSaveAsPath !== undefined) {
       if (typeof input.csvSaveAsPath !== 'string' || input.csvSaveAsPath.length === 0) {
         throw new Error('Invalid workbook save response.')
       }
-      return { canceled: true, csvSaveAsPath: input.csvSaveAsPath }
+      return {
+        canceled: true,
+        csvSaveAsPath: input.csvSaveAsPath,
+        ...(input.downloaded ? { downloaded: true as const } : {}),
+      }
     }
-    return { canceled: true }
+    return { canceled: true, ...(input.downloaded ? { downloaded: true as const } : {}) }
   }
   if (
     input.canceled !== false ||
