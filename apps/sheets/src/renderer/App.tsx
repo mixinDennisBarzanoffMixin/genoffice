@@ -1153,6 +1153,7 @@ export function App({
       explicitTarget?: { path: string; overwrite: boolean },
     ) => Promise<SaveOutcome>
   >(() => Promise.resolve({ ok: false }))
+  const handleRibbonCommandRef = useRef<(command: string) => void>(() => {})
   /// Latest MCP bridge handlers (assigned each render; see the install below).
   const mcpSheetHandlersRef = useRef<McpSheetHandlers | null>(null)
   const closeSaveRef = useRef<() => Promise<void>>(() => Promise.resolve())
@@ -1383,13 +1384,14 @@ export function App({
     if (!state) return
     const previous = state.file.sessionId
     const loading = state.flags.preloadRunning
+    const sparklines = state.file.sheets.some((sheet) => sheet.sparklines.length > 0)
     // The same document goes on, and so does its AI conversation.
     chatContinuesRef.current = true
     adoptSession(state, file, reshaped)
     setWorkbookFile(state.file)
     void window.desktopApi.closeWorkbook(previous).catch(() => undefined)
     if (!runtime) return
-    if (reshaped && file.sheets.some((sheet) => sheet.sparklines.length > 0)) {
+    if (reshaped && (sparklines || file.sheets.some((sheet) => sheet.sparklines.length > 0))) {
       queueSparklineInstall(runtime, lazyWorkbookRef, sparklineDisposablesRef, sparklineTimerRef)
     }
     // Reads the closing session never answers are asked of the new one.
@@ -5277,11 +5279,13 @@ export function App({
     if (readonly && !viewing(command)) return
     const wait = reopenWaitRef.current
     if (wait) {
-      reopenQueueRef.current = reopenQueueRef.current.then(() =>
-        wait.promise.then(() => {
-          if (lazyWorkbookRef.current === wait.state) handleRibbonCommand(command)
-        }),
-      )
+      reopenQueueRef.current = reopenQueueRef.current
+        .then(() =>
+          wait.promise.then(() => {
+            if (lazyWorkbookRef.current === wait.state) handleRibbonCommandRef.current(command)
+          }),
+        )
+        .catch(() => undefined)
       return
     }
     if (command.startsWith('query-refresh:')) {
@@ -6397,6 +6401,7 @@ export function App({
     }
   }
   handleSaveRef.current = handleSave
+  handleRibbonCommandRef.current = handleRibbonCommand
 
   // MCP visible-grid session (planning/mcp-server.md phase 2): the shell pushes
   // read/apply/save commands; they run through the same executors the built-in
