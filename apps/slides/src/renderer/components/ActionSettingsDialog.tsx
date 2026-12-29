@@ -238,6 +238,7 @@ export function ActionSettingsDialog({
   slideCount,
   currentSlide,
   customShows,
+  browserHost = false,
   onApply,
   onClose,
 }: {
@@ -245,6 +246,7 @@ export function ActionSettingsDialog({
   slideCount: number
   currentSlide: number
   customShows: readonly CustomShow[]
+  browserHost?: boolean
   onApply: (op: { click?: ActionOp | null; hover?: ActionOp | null }) => void
   onClose: () => void
 }) {
@@ -329,7 +331,9 @@ export function ActionSettingsDialog({
             value={side.choice}
             ariaLabel={t('ribbonActionHyperlinkTo')}
             disabled={side.mode !== 'link'}
-            options={LINK_CHOICES.map(([value, key]) => ({
+            options={LINK_CHOICES.filter(
+              ([value]) => !browserHost || (value !== 'file' && value !== 'presentation'),
+            ).map(([value, key]) => ({
               value,
               label: t(key),
               disabled: value === 'customshow' && shows.length === 0,

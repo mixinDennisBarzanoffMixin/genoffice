@@ -703,7 +703,13 @@ export type EditBackgroundOp = {
 } & (
   | { kind: 'solid'; color: string }
   | { kind: 'gradient'; from: string; to: string; angleDeg?: number; radial?: boolean }
-  | { kind: 'image'; mode: 'stretch' | 'tile'; pick?: boolean; sourceSlideIndex?: number }
+  | {
+      kind: 'image'
+      mode: 'stretch' | 'tile'
+      pick?: boolean
+      sourceSlideIndex?: number
+      source?: { base64: string; ext: string }
+    }
   | { kind: 'reset' }
   | { kind: 'hideGraphics'; hidden: boolean }
 )
@@ -1119,6 +1125,7 @@ export interface ReuseInsertOp {
 export interface ImportOutlineOp {
   afterIndex: number
   fitWidthPx: number
+  source?: { name: string; bytes: Uint8Array }
 }
 
 export type ImportOutlineResult = PasteSlideResult | { error: 'unreadable' | 'empty' }
@@ -1917,6 +1924,8 @@ export interface EditTableStyleOp {
 export interface EditChartOp {
   slideIndex: number
   sourceId: string
+  /** Skip native confirmation dialog when already confirmed by the host. */
+  confirmed?: boolean
   /** Change chart type (rebuilds the chart part); undefined = unchanged; 'barH' = horizontal bar */
   kind?:
     | 'bar'
