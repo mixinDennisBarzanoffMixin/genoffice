@@ -1656,14 +1656,16 @@ export async function saveDocx(
     hfType: 'default' | 'first' | 'even' = 'default',
   ) => {
     if (hf === undefined) return
+    const fresh = hf.ref?.startsWith(NEW_HF_REF_PREFIX)
     const refs = hfReferenceTags(trailingSectPr, kind)
     // non-schema w:type="odd" and untyped references count as default (mirrors parse)
-    const existing =
-      refs.find((r) => hfReferenceType(r) === hfType) ??
-      (hfType === 'default'
-        ? (refs.find((r) => hfReferenceType(r) === 'odd') ??
-          refs.find((r) => hfReferenceType(r) === undefined))
-        : undefined)
+    const existing = fresh
+      ? undefined
+      : (refs.find((r) => hfReferenceType(r) === hfType) ??
+        (hfType === 'default'
+          ? (refs.find((r) => hfReferenceType(r) === 'odd') ??
+            refs.find((r) => hfReferenceType(r) === undefined))
+          : undefined))
     const rId = existing ? hfReferenceRId(existing) : hf.ref
     const target = rId ? relTargets.get(rId) : undefined
     if (target) {
@@ -1708,6 +1710,15 @@ export async function saveDocx(
   // ---- Per-section header/footer (non-last sections): with a reference, rewrite the
   // part; without one, create a part + inject the reference ----
   const sectionRefTags = new Map<number, string[]>()
+  const replaceHfRefs = (xml: string, tags: string[]): string => {
+    let out = xml
+    for (const tag of tags) {
+      const kind = tag.startsWith('<w:footer') ? 'footer' : 'header'
+      const type = hfReferenceType(tag)
+      out = removeHfReference(out, kind, type === 'first' || type === 'even' ? type : 'default')
+    }
+    return injectIntoSectPr(out, tags.join(''))
+  }
   const unlinkSectionHf = (xml: string, docxIndex: number): string => {
     let out = xml
     for (const u of options.sectionHfUnlink ?? []) {
@@ -1717,18 +1728,20 @@ export async function saveDocx(
     return out
   }
   for (const edit of options.sectionHf ?? []) {
+    const fresh = edit.hf.ref?.startsWith(NEW_HF_REF_PREFIX)
     const block = parsed.blocks.find((b) => b.docxIndex === edit.lastBlockIndex)
     const sectPr =
       block?.originalXml?.match(/<w:sectPr[^>]*\/>|<w:sectPr[\s\S]*?<\/w:sectPr>/)?.[0] ?? ''
     const refs = hfReferenceTags(sectPr, edit.kind)
     const variant = edit.variant ?? 'default'
     // non-schema w:type="odd" and untyped references count as default (mirrors parse)
-    const existing =
-      refs.find((r) => hfReferenceType(r) === variant) ??
-      (variant === 'default'
-        ? (refs.find((r) => hfReferenceType(r) === 'odd') ??
-          refs.find((r) => hfReferenceType(r) === undefined))
-        : undefined)
+    const existing = fresh
+      ? undefined
+      : (refs.find((r) => hfReferenceType(r) === variant) ??
+        (variant === 'default'
+          ? (refs.find((r) => hfReferenceType(r) === 'odd') ??
+            refs.find((r) => hfReferenceType(r) === undefined))
+          : undefined))
     const rId = existing ? hfReferenceRId(existing) : edit.hf.ref
     const target = rId ? relTargets.get(rId) : undefined
     if (target) {
@@ -2386,9 +2399,7 @@ export async function saveDocx(
     // Inject newly created per-section header/footer references into the section's sectPr
     // (the reference must be the first sectPr child)
     const refTags = fbDocxIndex !== undefined ? sectionRefTags.get(fbDocxIndex) : undefined
-    if (refTags && refTags.length > 0) {
-      xml = injectIntoSectPr(xml, refTags.join(''))
-    }
+    if (refTags && refTags.length > 0) xml = replaceHfRefs(xml, refTags)
     if (fbDocxIndex !== undefined) xml = unlinkSectionHf(xml, fbDocxIndex)
     // The ink list is authoritative: old aidocs-ink runs go away, the desired
     // set is re-injected at its (possibly new) anchor paragraphs.
@@ -2465,7 +2476,7 @@ export async function saveDocx(
       )
     if (options.titlePg !== undefined) xml = applyTitlePg(xml, options.titlePg)
     // headerReference/footerReference must be the first sectPr children
-    if (hfRefTags.length > 0) xml = injectIntoSectPr(xml, hfRefTags.join(''))
+    if (hfRefTags.length > 0) xml = replaceHfRefs(xml, hfRefTags)
     return unlinkSectionHf(xml, docxIndex)
   }
   // Trailing hidden elements (w:sectPr) always keep their original bytes and position,

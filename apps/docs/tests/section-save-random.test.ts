@@ -36,7 +36,6 @@ import {
   type HfKind,
   hfLinked,
   type HfSectionState,
-  linkKey,
   resolveHf,
   sectionId,
   withHfEdit,
@@ -257,25 +256,19 @@ function app(doc: Doc) {
     return ctx.sections.findIndex((s: SectionInfo) => sectionId(s) === id)
   }
 
-  const sharesPart = (section: SectionInfo, kind: HfKind, view: HfView) => {
-    const refs = (s: SectionInfo) => (kind === 'header' ? s.headerRefs : s.footerRefs)[view]
-    return (
-      refs(section) !== undefined &&
-      ctx.sections.some(
-        (s: SectionInfo) =>
-          sectionId(s) !== sectionId(section) &&
-          refs(s) === refs(section) &&
-          !ctx.hfLinks[linkKey(sectionId(s), kind, view)],
-      )
-    )
-  }
-
   /** a break the list does not show yet: the App saves at once, which reads it from the file */
   let unlisted = false
   const due = () => {
     const was = unlisted
     unlisted = false
     return was
+  }
+  /** margins of the sections above the last "This point forward" break, checked again after save */
+  let above: { count: number; pages: ReturnType<typeof page>[] } | null = null
+  const kept = () => {
+    const check = above
+    above = null
+    return check
   }
 
   /** App's insertSectionBreak: the break at the caret, and what it does to the section state */
@@ -334,6 +327,10 @@ function app(doc: Doc) {
       if (!caret(pick)) return null
       const type = STARTS[pick(STARTS.length)]!
       const at = caretSection()
+      const live = listed().findIndex((s) => sectionId(s) === sectionId(ctx.sections[at]!))
+      const pages = screen()
+        .slice(0, live + 1)
+        .map((s) => s.page)
       const marginLeft = 2000 + 100 * pick(9)
       const change = (s: SectionSettings) => ({ ...s, marginLeft })
       command(() => {
@@ -348,6 +345,13 @@ function app(doc: Doc) {
         ctx.sectionDirty = true
         return forward.made ? at : undefined
       })
+      expect(
+        screen()
+          .slice(0, live + 1)
+          .map((s) => s.page),
+        'sections above keep their margins',
+      ).toEqual(pages)
+      above = { count: live + 1, pages }
       return `margin ${marginLeft} from a ${type} break in section ${at} forward`
     },
     deleteBreak: (pick) => {
@@ -405,9 +409,6 @@ function app(doc: Doc) {
       const linked = hfLinked(state, si, kind, view)
       if (linked === null) return null
       const on = !linked
-      // left out: unlinking a section from a part another section names still writes into that
-      // part, so both change (https://github.com/Veritly/opencode-veritly/issues/1503)
-      if (!on && sharesPart(state.sections[si]!, kind, view)) return null
       const next = withHfLink(state, si, kind, view, on)
       if (!next) return null
       ctx.sectionHfEdits = next.edits
@@ -460,7 +461,7 @@ function app(doc: Doc) {
     })
   }
 
-  return { COMMANDS, settle, screen, due }
+  return { COMMANDS, settle, screen, due, kept }
 }
 
 /** what the saved file shows of every section, read as opening it would */
@@ -512,16 +513,23 @@ async function session(seed: number, steps: string[]) {
   const start = names[seed % names.length]!
   steps.push(`open ${start}`)
   const doc = await open(true, await STARTING[start]())
-  const { COMMANDS, settle, screen, due } = app(doc)
+  const { COMMANDS, settle, screen, due, kept } = app(doc)
   const commands = Object.keys(COMMANDS)
 
   const check = async () => {
+    const margins = kept()
     // the App saves a document it reads as changed
     if (isDocDirty(doc.ctx)) expect(await save(doc.ctx, false, true), 'saved').toBe(true)
     settle()
     steps.push('save')
     await references(doc.path)
-    expect(await file(doc.path), 'the file shows what the editor shows').toEqual(screen())
+    const saved = await file(doc.path)
+    expect(saved, 'the file shows what the editor shows').toEqual(screen())
+    if (margins)
+      expect(
+        saved.slice(0, margins.count).map((s) => s.page),
+        'saved sections above keep their margins',
+      ).toEqual(margins.pages)
     const first = await stored(doc.path)
     doc.ctx.dirtyRef.current = true
     expect(await save(doc.ctx, false, true), 'saved again').toBe(true)
@@ -530,6 +538,7 @@ async function session(seed: number, steps: string[]) {
 
   for (let n = 0; n < 24; n++) {
     const name = commands[pick(commands.length)]!
+    if (name !== 'pointForward') kept()
     const done = COMMANDS[name]!(pick, n)
     if (done === null) continue
     steps.push(done)

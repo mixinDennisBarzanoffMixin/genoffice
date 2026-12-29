@@ -206,6 +206,26 @@ describe('sections sharing one part (pending breaks, copied sectPr)', () => {
     expect(resolveHf(toggled(typed), 2, 'header', 'default').value?.text).toBe('typed')
   })
 
+  it('unlinking a section that shares a part gives it its own part and leaves the sharer alone', () => {
+    const s = pendingBreak()
+    const linked = apply(s, withHfLink(s, 1, 'header', 'default', true))
+    const unlinked = apply(linked, withHfLink(linked, 1, 'header', 'default', false))
+    const typed = apply(unlinked, withHfEdit(unlinked, 1, 'header', 'default', hf('only second')))
+    expect(resolveHf(typed, 0, 'header', 'default').value?.text).toBe('report header')
+    expect(resolveHf(typed, 1, 'header', 'default').value?.text).toBe('only second')
+    expect(hfSaveOptions(typed)).toEqual({
+      header: { ...hf('only second'), ref: 'aidocs-new-hf-40-header-default' },
+    })
+    // editing the other section keeps both edits apart
+    const both = apply(typed, withHfEdit(typed, 0, 'header', 'default', hf('only first')))
+    expect(resolveHf(both, 0, 'header', 'default').value?.text).toBe('only first')
+    expect(resolveHf(both, 1, 'header', 'default').value?.text).toBe('only second')
+    // re-linking section 1 drops only its own edit; section 0 keeps its text
+    const relinked = apply(both, withHfLink(both, 1, 'header', 'default', true))
+    expect(resolveHf(relinked, 0, 'header', 'default').value?.text).toBe('only first')
+    expect(resolveHf(relinked, 1, 'header', 'default').value?.text).toBe('only first')
+  })
+
   it('a break inserted in an unlinked section shows its header on both halves', () => {
     const s: HfSectionState = {
       ...pendingBreak(),
