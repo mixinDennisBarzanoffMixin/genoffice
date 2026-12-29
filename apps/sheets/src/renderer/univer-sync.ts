@@ -8963,7 +8963,7 @@ function applyDxfFormat(
 export function keptSpill(
   cell: WorkbookRangeResult['cells'][number],
   ops: readonly StructuralOp[] = [],
-) {
+): { [SPILL_KEY]?: readonly [number, number, string | number | null | undefined] } {
   // any array formula can have spilled in Excel: TRANSPOSE and =A1:A3*2 as well as SEQUENCE
   if (!cell.arrayRef?.includes(':') || !formulaCellKeepsCache(cell)) return {}
   const bounds = parseRange(cell.arrayRef)
