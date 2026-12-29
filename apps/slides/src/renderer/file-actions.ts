@@ -182,7 +182,7 @@ export async function saveAsWithName(getCtx: () => ActionCtx, name: string | nul
     if (r.ok) {
       if (r.slides) adoptSavedSlides(ctx, r.slides)
       ctx.setPath(r.path ?? ctx.path)
-      ctx.setDirty(false)
+      if (!r.keepDirty) ctx.setDirty(false)
       const saved = t('appStatusSavedAs')
       ctx.setStatus(saved)
       showToast(saved)
