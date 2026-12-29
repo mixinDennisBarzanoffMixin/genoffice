@@ -471,7 +471,7 @@ export function assertManifestPreserved(
 const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 const RENAME_RETRIES = 4
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
  * Same-directory temp + rename keeps the save atomic. Windows refuses the
@@ -485,11 +485,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * Excel) still fails: surface an actionable message instead of the raw errno,
  * keyed by a stable substring for the renderer's save-error localization table.
  */
-export async function promoteFileAtomically(
-  temporaryPath: string,
-  path: string,
-  delay: (ms: number) => Promise<void> = sleep,
-): Promise<void> {
+export async function promoteFileAtomically(temporaryPath: string, path: string): Promise<void> {
   await syncFileBestEffort(temporaryPath)
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -499,7 +495,7 @@ export async function promoteFileAtomically(
       const code = (error as NodeJS.ErrnoException).code ?? ''
       if (!RETRYABLE_RENAME_CODES.has(code)) throw error
       if (attempt >= RENAME_RETRIES) break
-      await delay(50 * 2 ** attempt)
+      await sleep(50 * 2 ** attempt)
     }
   }
   await copyOverLockedTarget(temporaryPath, path)

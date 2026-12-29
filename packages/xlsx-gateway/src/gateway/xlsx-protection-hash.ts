@@ -71,44 +71,12 @@ const DIGEST_BY_ALGORITHM: Record<string, string> = {
   'SHA-1': 'SHA-1',
 }
 
-const NODE_DIGEST_BY_ALGORITHM: Record<string, string> = {
-  'SHA-512': 'sha512',
-  'SHA-384': 'sha384',
-  'SHA-256': 'sha256',
-  'SHA-1': 'sha1',
-}
-
-function nodeHash(
-  algorithm: string,
-  password: string,
-  salt: Uint8Array,
-  spinCount: number,
-): Uint8Array | null {
-  const name = NODE_DIGEST_BY_ALGORITHM[algorithm]
-  if (!name || typeof process === 'undefined' || typeof process.getBuiltinModule !== 'function') {
-    return null
-  }
-  const crypto = process.getBuiltinModule('node:crypto')
-  if (!crypto) return null
-  let hash: Uint8Array = crypto.createHash(name).update(salt).update(utf16le(password)).digest()
-  const iteration = new Uint8Array(4)
-  const view = new DataView(iteration.buffer)
-  for (let index = 0; index < spinCount; index += 1) {
-    view.setUint32(0, index, true)
-    hash = crypto.createHash(name).update(hash).update(iteration).digest()
-  }
-  return hash
-}
-
 async function iteratedHash(
   algorithm: string,
   password: string,
   salt: Uint8Array,
   spinCount: number,
 ): Promise<Uint8Array> {
-  // Synchronous Node hashing avoids 100k async WebCrypto microtask hops per call; browser keeps WebCrypto.
-  const native = nodeHash(algorithm, password, salt, spinCount)
-  if (native) return native
   const subtle = globalThis.crypto.subtle
   const digest = async (bytes: Uint8Array) =>
     new Uint8Array(await subtle.digest(algorithm, bytes as unknown as ArrayBuffer))
@@ -122,16 +90,20 @@ async function iteratedHash(
   return hash
 }
 
+/// Math.trunc(NaN) is NaN, which made the loop run zero times and wrote
+/// spinCount="NaN" into the workbook. Fall back to the documented default.
+export function normalizeSpinCount(spinCount: number): number {
+  return Number.isFinite(spinCount)
+    ? Math.min(Math.max(0, Math.trunc(spinCount)), MAX_SPIN_COUNT)
+    : DEFAULT_SPIN_COUNT
+}
+
 export async function hashSheetPassword(
   password: string,
   spinCount = DEFAULT_SPIN_COUNT,
   salt: Uint8Array = globalThis.crypto.getRandomValues(new Uint8Array(16)),
 ): Promise<SheetPasswordHash> {
-  // Math.trunc(NaN) is NaN, which made the loop run zero times and wrote
-  // spinCount="NaN" into the workbook. Fall back to the documented default.
-  const count = Number.isFinite(spinCount)
-    ? Math.min(Math.max(0, Math.trunc(spinCount)), MAX_SPIN_COUNT)
-    : DEFAULT_SPIN_COUNT
+  const count = normalizeSpinCount(spinCount)
   const hash = await iteratedHash('SHA-512', password, salt, count)
   return {
     algorithmName: 'SHA-512',
