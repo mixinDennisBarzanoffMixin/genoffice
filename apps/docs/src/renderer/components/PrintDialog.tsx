@@ -50,10 +50,12 @@ export function PrintDialog({
   onClose,
   setStatus,
   editor,
+  browserHost = false,
 }: {
   onClose: () => void
   setStatus: (s: string) => void
   editor: Editor | null
+  browserHost?: boolean
 }) {
   const { t } = useI18n()
   const [pageCount, setPageCount] = useState(0)
@@ -98,6 +100,7 @@ export function PrintDialog({
   }, [editor])
 
   useEffect(() => {
+    if (browserHost) return
     let alive = true
     window.desktop
       .listPrinters()
@@ -108,7 +111,7 @@ export function PrintDialog({
     return () => {
       alive = false
     }
-  }, [])
+  }, [browserHost])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -176,10 +179,15 @@ export function PrintDialog({
     const els = pvPages()
     if (!selected || selected.length === 0 || printing) return
     const sel = new Set(selected)
+    const last = Math.max(...selected)
     setPrinting(true)
     // pv-print-skip only takes effect in the print stylesheet: the on-screen
     // (hidden) preview keeps its layout while unselected sheets don't print.
-    els.forEach((el, i) => el.classList.toggle('pv-print-skip', !sel.has(i)))
+    // pv-print-tail suppresses the trailing forced page break when Range drops later pages.
+    els.forEach((el, i) => {
+      el.classList.toggle('pv-print-skip', !sel.has(i))
+      el.classList.toggle('pv-print-tail', i === last)
+    })
     const scale = setPrintZoom('printer')
     try {
       const r = await window.desktop.print(
@@ -195,7 +203,10 @@ export function PrintDialog({
       // not ok without an error = canceled in the system dialog: keep the dialog open
     } finally {
       clearPrintZoom()
-      els.forEach((el) => el.classList.remove('pv-print-skip'))
+      els.forEach((el) => {
+        el.classList.remove('pv-print-skip')
+        el.classList.remove('pv-print-tail')
+      })
       setPrinting(false)
     }
   }
@@ -238,66 +249,68 @@ export function PrintDialog({
             )}
           </div>
           <div className="print-options">
-            <fieldset>
-              <legend>{t('appPrintPrinter')}</legend>
-              <select
-                className="print-select"
-                value={deviceName}
-                onChange={(e) => setDeviceName(e.target.value)}
-              >
-                <option value={DEFAULT_PRINTER}>{t('appPrintDefaultPrinter')}</option>
-                {printers.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.displayName}
-                  </option>
-                ))}
-                <option value={SYSTEM_DIALOG}>{t('appPrintSystemDialog')}</option>
-              </select>
-              <label className="print-field">
-                <span>{t('appPrintCopies')}</span>
-                <input
-                  type="number"
-                  className="print-copies"
-                  min={1}
-                  max={999}
-                  value={copies}
-                  disabled={systemDialog}
-                  onChange={(e) =>
-                    setCopies(Math.min(999, Math.max(1, Math.round(Number(e.target.value)) || 1)))
-                  }
-                />
-              </label>
-              <label className="print-radio">
-                <input
-                  type="checkbox"
-                  checked={collate}
-                  disabled={systemDialog || copies < 2}
-                  onChange={(e) => setCollate(e.target.checked)}
-                />
-                {t('appPrintCollate')}
-              </label>
-              <label className="print-field">
-                <span>{t('appPrintDuplex')}</span>
+            {!browserHost && (
+              <fieldset>
+                <legend>{t('appPrintPrinter')}</legend>
                 <select
                   className="print-select"
-                  value={duplex}
-                  disabled={systemDialog}
-                  onChange={(e) => setDuplex(e.target.value as PrintDuplex)}
+                  value={deviceName}
+                  onChange={(e) => setDeviceName(e.target.value)}
                 >
-                  {DUPLEX_MODES.map((m) => (
-                    <option key={m} value={m}>
-                      {t(
-                        m === 'simplex'
-                          ? 'appPrintDuplexOff'
-                          : m === 'longEdge'
-                            ? 'appPrintDuplexLong'
-                            : 'appPrintDuplexShort',
-                      )}
+                  <option value={DEFAULT_PRINTER}>{t('appPrintDefaultPrinter')}</option>
+                  {printers.map((p) => (
+                    <option key={p.name} value={p.name}>
+                      {p.displayName}
                     </option>
                   ))}
+                  <option value={SYSTEM_DIALOG}>{t('appPrintSystemDialog')}</option>
                 </select>
-              </label>
-            </fieldset>
+                <label className="print-field">
+                  <span>{t('appPrintCopies')}</span>
+                  <input
+                    type="number"
+                    className="print-copies"
+                    min={1}
+                    max={999}
+                    value={copies}
+                    disabled={systemDialog}
+                    onChange={(e) =>
+                      setCopies(Math.min(999, Math.max(1, Math.round(Number(e.target.value)) || 1)))
+                    }
+                  />
+                </label>
+                <label className="print-radio">
+                  <input
+                    type="checkbox"
+                    checked={collate}
+                    disabled={systemDialog || copies < 2}
+                    onChange={(e) => setCollate(e.target.checked)}
+                  />
+                  {t('appPrintCollate')}
+                </label>
+                <label className="print-field">
+                  <span>{t('appPrintDuplex')}</span>
+                  <select
+                    className="print-select"
+                    value={duplex}
+                    disabled={systemDialog}
+                    onChange={(e) => setDuplex(e.target.value as PrintDuplex)}
+                  >
+                    {DUPLEX_MODES.map((m) => (
+                      <option key={m} value={m}>
+                        {t(
+                          m === 'simplex'
+                            ? 'appPrintDuplexOff'
+                            : m === 'longEdge'
+                              ? 'appPrintDuplexLong'
+                              : 'appPrintDuplexShort',
+                        )}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </fieldset>
+            )}
             <fieldset>
               <legend>{t('appPrintRange')}</legend>
               <label className="print-radio">

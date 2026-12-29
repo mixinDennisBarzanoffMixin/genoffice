@@ -13345,6 +13345,7 @@ export function App({
         <InsertFileRangeDialog
           fileName={insertFileRange.fileName}
           bookmarks={insertFileRange.bookmarks}
+          browserHost={browserHost}
           onAnswer={(options) => {
             insertFileRange.answer(options)
             setInsertFileRange(null)
@@ -13354,6 +13355,7 @@ export function App({
       {insertPictureOptions && (
         <InsertPictureOptionsDialog
           fileName={insertPictureOptions.fileName}
+          browserHost={browserHost}
           onAnswer={(options) => {
             insertPictureOptions.answer(options)
             setInsertPictureOptions(null)
@@ -13815,6 +13817,7 @@ export function App({
         <EditorContextMenu
           editor={editor}
           menu={ctxMenu}
+          browserHost={browserHost}
           onClose={() => setCtxMenu(null)}
           onCommand={runCommand}
           onRedact={startRedaction}
@@ -14227,11 +14230,17 @@ export function App({
           }}
           suppressEscape={showPrintDialog || exportLocksPreview}
           behindPrintDialog={showPrintDialog}
+          browserHost={browserHost}
         />
       )}
 
       {doc && showPrintDialog && (
-        <PrintDialog editor={editor} onClose={closePrintDialog} setStatus={setStatus} />
+        <PrintDialog
+          editor={editor}
+          browserHost={browserHost}
+          onClose={closePrintDialog}
+          setStatus={setStatus}
+        />
       )}
 
       {showSpelling && doc && editor && (

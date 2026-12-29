@@ -388,6 +388,7 @@ export function PaginationPreview({
   onClose,
   suppressEscape,
   behindPrintDialog,
+  browserHost = false,
 }: {
   /** Canvas geometry (final section): clone width, single-section fallbacks */
   section: SectionSettings
@@ -454,6 +455,7 @@ export function PaginationPreview({
   suppressEscape?: boolean
   /** the print dialog is open: the preview is only its hidden print source */
   behindPrintDialog?: boolean
+  browserHost?: boolean
 }) {
   const { t } = useI18n()
   const [slices, setSlices] = useState<PageCut[]>([])
@@ -1058,9 +1060,11 @@ export function PaginationPreview({
         <span className="pv-title">{t('appPaginationPreview')}</span>
         <span className="pv-count">{t('appTotalPagesN', { n: slices.length })}</span>
         <span className="pv-hint">{t('appPvHint')}</span>
-        <button className="pv-close" data-tip={t('appPvExportTip')} onClick={onExportPdf}>
-          {t('appExportPdf')}
-        </button>
+        {!browserHost && (
+          <button className="pv-close" data-tip={t('appPvExportTip')} onClick={onExportPdf}>
+            {t('appExportPdf')}
+          </button>
+        )}
         <button className="pv-close" onClick={onClose}>
           {t('appClose')}
         </button>

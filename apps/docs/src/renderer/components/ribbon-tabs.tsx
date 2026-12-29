@@ -833,6 +833,7 @@ interface ReviewTabProps extends TabProps {
   trackChangesForced: boolean
   /** any protection is configured (highlights the Protect Document button) */
   protectActive: boolean
+  browserHost?: boolean
 }
 
 export function ReviewTab({
@@ -857,6 +858,7 @@ export function ReviewTab({
   commentsAllowed,
   trackChangesForced,
   protectActive,
+  browserHost = false,
 }: ReviewTabProps) {
   const { t } = useI18n()
   const unknownAuthor = t('editorUnknownAuthor')
@@ -937,15 +939,17 @@ export function ReviewTab({
             <span>{t('ribbonEditorBtn')}</span>
           </button>
           <div className="rb-col" data-wide="1" data-collapse="2">
-            <button
-              className={`rb-small ${spellcheck ? 'active' : ''}`}
-              disabled={!hasDoc}
-              data-tip={t('ribbonSpellcheckTip')}
-              onClick={() => runCommand('toggle-spellcheck')}
-            >
-              <IconSpellcheck size={14} />
-              <span className="rb-small-label">{t('ribbonSpellcheckBtn')}</span>
-            </button>
+            {!browserHost && (
+              <button
+                className={`rb-small ${spellcheck ? 'active' : ''}`}
+                disabled={!hasDoc}
+                data-tip={t('ribbonSpellcheckTip')}
+                onClick={() => runCommand('toggle-spellcheck')}
+              >
+                <IconSpellcheck size={14} />
+                <span className="rb-small-label">{t('ribbonSpellcheckBtn')}</span>
+              </button>
+            )}
             <RbCommand cmd="tools-thesaurus" look="small">
               <IconBook size={14} />
             </RbCommand>

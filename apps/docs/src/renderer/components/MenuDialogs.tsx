@@ -936,10 +936,12 @@ export function ReduceFileSizeDialog({
 export function InsertFileRangeDialog({
   fileName,
   bookmarks,
+  browserHost = false,
   onAnswer,
 }: {
   fileName: string
   bookmarks: string[]
+  browserHost?: boolean
   /** the range (a bookmark's name, null for the whole document) and the link; undefined to give up */
   onAnswer: (options: { range: string | null; link: boolean } | undefined) => void
 }) {
@@ -965,15 +967,17 @@ export function InsertFileRangeDialog({
           ))}
         </select>
       </label>
-      <label className="tco-check insert-file-link">
-        <input
-          type="checkbox"
-          name="link"
-          checked={link}
-          onChange={(e) => setLink(e.target.checked)}
-        />
-        {t('ribbonInsertFileLink')}
-      </label>
+      {!browserHost && (
+        <label className="tco-check insert-file-link">
+          <input
+            type="checkbox"
+            name="link"
+            checked={link}
+            onChange={(e) => setLink(e.target.checked)}
+          />
+          {t('ribbonInsertFileLink')}
+        </label>
+      )}
     </FormDialog>
   )
 }
@@ -981,9 +985,11 @@ export function InsertFileRangeDialog({
 /** Insert > Pictures > Picture from File, once the file is picked: the Options of Word's picture panel */
 export function InsertPictureOptionsDialog({
   fileName,
+  browserHost = false,
   onAnswer,
 }: {
   fileName: string
+  browserHost?: boolean
   /** undefined to give up */
   onAnswer: (options: { link: boolean } | undefined) => void
 }) {
@@ -997,15 +1003,17 @@ export function InsertPictureOptionsDialog({
       onClose={() => onAnswer(undefined)}
     >
       <p className="insert-file-name">{fileName}</p>
-      <label className="tco-check insert-file-link">
-        <input
-          type="checkbox"
-          name="link"
-          checked={link}
-          onChange={(e) => setLink(e.target.checked)}
-        />
-        {t('ribbonInsertFileLink')}
-      </label>
+      {!browserHost && (
+        <label className="tco-check insert-file-link">
+          <input
+            type="checkbox"
+            name="link"
+            checked={link}
+            onChange={(e) => setLink(e.target.checked)}
+          />
+          {t('ribbonInsertFileLink')}
+        </label>
+      )}
     </FormDialog>
   )
 }

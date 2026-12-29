@@ -1919,7 +1919,7 @@ function RibbonInner({
       onMouseDown={keepDocumentFocus}
     >
       <div
-        className={`ribbon-tabs ${IN_TAB ? '' : IS_MAC ? 'ribbon-tabs-mac' : 'ribbon-tabs-win'}`}
+        className={`ribbon-tabs ${IN_TAB || browserHost ? '' : IS_MAC ? 'ribbon-tabs-mac' : 'ribbon-tabs-win'}`}
         onDoubleClick={collapse.onTabsDoubleClick}
       >
         {(!IS_MAC || browserHost) && (
@@ -4211,6 +4211,7 @@ function RibbonInner({
             commentsAllowed={commentsAllowed}
             trackChangesForced={trackChangesForced}
             protectActive={protectActive}
+            browserHost={browserHost}
           />
         ) : (
           <ViewTab
