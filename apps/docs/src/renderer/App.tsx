@@ -1996,7 +1996,8 @@ export function App({
     revisionDisplayState.mode = revisionDisplay
     revisionDisplayState.balloons = balloonMode
     revisionDisplayState.balloonsActive = balloonsActive
-    if (editor) editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false))
+    if (editor && !editor.isDestroyed)
+      editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revisionDisplay, balloonMode, balloonsActive])
   // section breaks on tracked-deleted paragraph marks don't break in Word's
@@ -2031,12 +2032,14 @@ export function App({
   } | null>(null)
   function setAiPreset(value: NonNullable<typeof aiPreset>) {
     const host = hostAi()
-    if (host)
+    if (host) {
+      if (!editor) return
       return host(value.text, {
         kind: 'word',
         page: pageInfo.current,
         selection: { from: editor.state.selection.from, to: editor.state.selection.to },
       })
+    }
     preset(value)
   }
   // selection-scoped AI edit queue (anchors live as editor decorations)
@@ -2266,6 +2269,8 @@ export function App({
   const editorRef = useRef<Editor | null>(null)
   const zoteroControllerRef = useRef<ZoteroDocumentController | null>(null)
   const editor = useEditor({
+    // Create the editor after mount so Tiptap's 1ms scheduleDestroy timer cannot tear it down before passive effects run in Firefox/WebKit.
+    immediatelyRender: false,
     extensions: editorExtensions,
     content: { type: 'doc', content: [{ type: 'docParagraph' }] },
     editorProps: {
@@ -2950,7 +2955,7 @@ export function App({
   // its markers only appear beside typing, so text that came with a file had none
   useEffect(() => {
     localStorage.setItem(SPELLCHECK_KEY, spellcheck ? '1' : '0')
-    setSpellMarksActive(editor, spellcheckActive)
+    if (editor) setSpellMarksActive(editor, spellcheckActive)
     // a header or footer open for editing draws its own lines by the same switch
     const story = hfEditorRef.current?.editor
     if (story) setSpellMarksActive(story, spellcheckActive)
@@ -2958,7 +2963,7 @@ export function App({
     setBoxSpellMarks(boxes, spellcheckActive)
     closedSpellRef.current?.setActive(spellcheckActive)
     if (respellNonce !== respellNonceSeen.current) {
-      refreshSpellMarks(editor, ...(story ? [story] : []), ...boxes)
+      refreshSpellMarks(...(editor ? [editor] : []), ...(story ? [story] : []), ...boxes)
       closedSpellRef.current?.refresh()
     }
     respellNonceSeen.current = respellNonce
@@ -3909,12 +3914,14 @@ export function App({
    */
   const nameWithAi = useCallback(async () => {
     const host = hostAi()
-    if (host)
+    if (host) {
+      if (!editor) return
       return host('Suggest a name for this document.', {
         kind: 'word',
         page: pageInfo.current,
         selection: { from: editor.state.selection.from, to: editor.state.selection.to },
       })
+    }
     const proposed = await suggestedSaveAsName(fileCtxRef.current)
     if (!proposed) return
     await saveImpl(fileCtxRef.current, true, false, proposed)
@@ -6314,6 +6321,7 @@ export function App({
         return out
       }
       const firstPagePush = mTopPx - twipsToPx((sections[0]?.settings ?? section)?.marginTop ?? 0)
+      if (!editor) return
       if (!prevLayout) pageBoxes = new Map()
       const obstaclesChanged = syncWrapObstacles(
         pm,
@@ -8354,12 +8362,14 @@ export function App({
   // behind the one-time whole-document-rewrite acknowledgement
   const runAiProofread = useCallback(() => {
     const host = hostAi()
-    if (host)
+    if (host) {
+      if (!editor) return
       return host(t('ribbonEditorPrompt'), {
         kind: 'word',
         page: pageInfo.current,
         selection: { from: editor.state.selection.from, to: editor.state.selection.to },
       })
+    }
     if (
       localStorage.getItem(AI_REWRITE_ACK_KEY) !== '1' &&
       !window.confirm(t('ribbonAiRewriteConfirm'))
@@ -8856,12 +8866,14 @@ export function App({
     zoomFit,
     toggleAi: () => {
       const host = hostAi()
-      if (host)
+      if (host) {
+        if (!editor) return
         return host('', {
           kind: 'word',
           page: pageInfo.current,
           selection: { from: editor.state.selection.from, to: editor.state.selection.to },
         })
+      }
       setShowAi((v) => !v)
     },
     toggleDark: () => updateDarkPage(!darkPageRef.current),
@@ -10229,7 +10241,7 @@ export function App({
     previewFontSettings(parsed, upserts, defaultFonts, themeEdit ?? undefined)
       .then((r) => {
         // a document switch or a save re-parse while resolving: their open path already set fresh styles
-        if (cancelled || fileCtxRef.current.doc?.parsed !== parsed) return
+        if (cancelled || !editor || fileCtxRef.current.doc?.parsed !== parsed) return
         const theme = themeEdit
           ? { docDefaults: r.docDefaults, themeFonts: r.themeFonts, themeColors: r.themeColors }
           : undefined
@@ -10367,6 +10379,7 @@ export function App({
     [],
   )
   const queueAdd = (instruction: string): void => {
+    if (!editor) return
     const { from, to, empty } = editor.state.selection
     if (empty || editQueueRef.current.length >= EDIT_QUEUE_MAX) return
     const qid = `q${++queueSeqRef.current}`
@@ -10381,19 +10394,20 @@ export function App({
   const queueUpdate = (qid: string, instruction: string): void =>
     setEditQueue((queue) => queue.map((i) => (i.qid === qid ? { ...i, instruction } : i)))
   const queueRemove = (qid: string): void => {
-    removeQueueAnchors(editor, [qid])
+    if (editor) removeQueueAnchors(editor, [qid])
     setEditQueue((queue) => queue.filter((i) => i.qid !== qid))
   }
   const queueClear = (): void => {
-    clearQueueAnchors(editor)
+    if (editor) clearQueueAnchors(editor)
     setEditQueue([])
   }
   /** a submission hands its items to the run and drops them from the queue */
   const queueConsume = (qids: string[]): void => {
-    removeQueueAnchors(editor, qids)
+    if (editor) removeQueueAnchors(editor, qids)
     setEditQueue((queue) => queue.filter((i) => !qids.includes(i.qid)))
   }
   const queueFocus = (qid: string): void => {
+    if (!editor) return
     const selection = selectionForAnchor(editor, qid)
     if (!selection) return
     editor.view.dispatch(editor.state.tr.setSelection(selection).scrollIntoView())
@@ -10401,12 +10415,14 @@ export function App({
   }
   const askSendNow = (text: string): void => {
     const host = hostAi()
-    if (host)
+    if (host) {
+      if (!editor) return
       return host(text, {
         kind: 'word',
         page: pageInfo.current,
         selection: { from: editor.state.selection.from, to: editor.state.selection.to },
       })
+    }
     setShowAi(true)
     setAiPreset({ text, nonce: Date.now(), autoRun: true })
   }
