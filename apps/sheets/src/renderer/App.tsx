@@ -301,6 +301,7 @@ import {
   OPEN_FILTER_PANEL_OPERATION,
   SET_RANGE_VALUES_MUTATION,
   SET_RANGE_VALUES_COMMAND,
+  SET_ROW_AUTO_HEIGHT_MUTATION,
   SHEET_LIFECYCLE_MUTATIONS,
   SORT_COMMAND_PATTERN,
   STRUCTURAL_EDIT_COMMAND_PATTERN,
@@ -3098,14 +3099,61 @@ export function App({
         )
       },
     )
+    const sparklines = (state: LazyWorkbookState): boolean =>
+      state.editJournal.sparklineAdds.length > 0 ||
+      state.file.sheets.some((sheet) => sheet.sparklines.length > 0) ||
+      Boolean(state.deferredSparklines?.size)
     const calcEndDisposable = runtime.univerAPI.getFormula().calculationEnd((executed) => {
       if (executed === FormulaExecutedStateType.SUCCESS) {
         flushPendingChartDataSync(visualSyncContext())
+        const live = lazyWorkbookRef.current
+        if (live && sparklines(live)) {
+          queueSparklineInstall(
+            runtime,
+            lazyWorkbookRef,
+            sparklineDisposablesRef,
+            sparklineTimerRef,
+          )
+        }
       }
     })
     const journalDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.CommandExecuted,
       (event) => {
+        const live = lazyWorkbookRef.current
+        const target = event.params as { unitId?: string; subUnitId?: string } | undefined
+        if (
+          live &&
+          !installingFileSkeleton.current &&
+          target?.unitId === `file-${live.file.sha256}`
+        ) {
+          // One redraw path for every cell or row-height write (streamed windows,
+          // frozen strips, filtered viewports, recalc overlays, closure pins, and user edits).
+          if (event.id === SET_RANGE_VALUES_MUTATION && sparklines(live)) {
+            queueSparklineInstall(
+              runtime,
+              lazyWorkbookRef,
+              sparklineDisposablesRef,
+              sparklineTimerRef,
+            )
+          }
+          if (
+            (event.id in AXIS_ATTR_MUTATIONS || event.id === SET_ROW_AUTO_HEIGHT_MUTATION) &&
+            target.subUnitId &&
+            (live.file.visuals.some((visual) => visual.sheetId === target.subUnitId) ||
+              live.editJournal.visualAdds.some((visual) => visual.sheetId === target.subUnitId))
+          ) {
+            queueVisualInstall(
+              runtime,
+              lazyWorkbookRef,
+              visualDisposablesRef,
+              visualInstallTimerRef,
+              chartEditRef,
+              chartVectorRef,
+              shapeEditRef,
+            )
+          }
+        }
         if (readonly || journalSuppression.active) return
         // The formula engine re-applies cached results with these execution
         // options; they are derived state, never user edits. They can still
@@ -3705,18 +3753,6 @@ export function App({
             startColumn: Math.min(...valueEntries.map((entry) => entry.column)),
             endColumn: Math.max(...valueEntries.map((entry) => entry.column)),
           })
-          // Sparkline values read live from the grid — re-render them too.
-          if (
-            state.editJournal.sparklineAdds.length > 0 ||
-            state.file.sheets.some((sheet) => sheet.sparklines.length > 0)
-          ) {
-            queueSparklineInstall(
-              runtime,
-              lazyWorkbookRef,
-              sparklineDisposablesRef,
-              sparklineTimerRef,
-            )
-          }
         }
         if (
           !state.formulaMode &&
@@ -5620,18 +5656,6 @@ export function App({
       appliedDvSheets: new Set(),
       decorationsPendingSheets: new Set(),
       mergedSheets: new Set(),
-      // Sparklines copy the values when they are drawn.
-      onCellsLoaded: () => {
-        const runtime = univerRef.current
-        if (runtime) {
-          queueSparklineInstall(
-            runtime,
-            lazyWorkbookRef,
-            sparklineDisposablesRef,
-            sparklineTimerRef,
-          )
-        }
-      },
       ...(progressive
         ? {
             deferredSparklines: new Map(),

@@ -123,6 +123,8 @@ export const MERGE_MUTATIONS: Record<string, 'merge-cells' | 'unmerge-cells'> = 
 // derived layout — it fires during rendering and must NOT journal; the
 // user-intent mutation is `set-worksheet-row-is-auto-height`, dispatched by
 // the `sheet.command.set-row-is-auto-height` command.)
+export const SET_ROW_AUTO_HEIGHT_MUTATION = 'sheet.mutation.set-worksheet-row-auto-height'
+
 export const AXIS_ATTR_MUTATIONS: Record<
   string,
   { kind: 'size' | 'hidden' | 'auto-size'; axis: 'row' | 'column'; hidden?: boolean }

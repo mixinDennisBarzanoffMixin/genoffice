@@ -101,8 +101,6 @@ export interface LazyWorkbookState {
   readonly mergedSheets: Set<string>
   readonly metadataScanFailedSheets?: Set<string>
   onMetadataScanFailed?(sheetId: string): void
-  /// File cells reached the grid: redraw what copied their values.
-  onCellsLoaded?(): void
   /// Refresh the view once a progressively opened sheet has its full file state.
   onProgressiveSheetReady?(sheetId: string): void
   onProgressiveCountsChanged?(recalcFitsBudget: boolean): void
