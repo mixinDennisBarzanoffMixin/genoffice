@@ -51,6 +51,8 @@ fn refuses_array_returns_scalar_ranges_lookup_keys_and_zero_index_cells() {
         (8, 6, "=COUNT(INDEX(C1:D3,B1,2)*1)"),
         (9, 6, "=SUM(INDEX(C1:D3,B2,2))"),
         (10, 6, "=SUMPRODUCT(--(A1:A3>0))"),
+        // wrong-arity fixed-signature call must not panic static analysis
+        (11, 6, "=LARGE(A1:A3,1,2)"),
     ];
     for (row, column, input) in cells {
         model.set_user_input(0, row, column, input.into()).unwrap();
@@ -59,7 +61,7 @@ fn refuses_array_returns_scalar_ranges_lookup_keys_and_zero_index_cells() {
     let wrong = find(&model);
     let held = |row| wrong.contains(&(0, row, 6));
     assert!((1..=6).all(held));
-    assert!((7..=10).all(|row| !held(row)));
+    assert!((7..=11).all(|row| !held(row)));
 }
 
 #[test]

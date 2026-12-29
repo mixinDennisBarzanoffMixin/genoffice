@@ -1,6 +1,8 @@
 //! What one formula reads, what it comes to, and whether a call in it gets an array
 //! that it cannot take.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use ironcalc::base::Model;
 use ironcalc::base::cell::CellValue;
 use ironcalc::base::expressions::parser::Node;
@@ -349,13 +351,13 @@ fn makes(node: &Node, name: &str) -> bool {
     }
     if matches!(
         name,
-        "INDEX" | "OFFSET" | "INDIRECT" | "CHOOSE" | "CELL" | "INFO" | "REDUCE" | "LET"
+        "INDEX" | "OFFSET" | "INDIRECT" | "CHOOSE" | "CELL" | "INFO" | "REDUCE" | "LET" | "SUMIF"
     ) {
         return false;
     }
     let mut probe = node.clone();
-    add_implicit_intersection(&mut probe, true);
-    matches!(probe, Node::ImplicitIntersection { .. })
+    catch_unwind(AssertUnwindSafe(|| add_implicit_intersection(&mut probe, true))).is_ok()
+        && matches!(probe, Node::ImplicitIntersection { .. })
 }
 
 /// Which argument slots IronCalc expects to be a single value rather than a range.
@@ -363,6 +365,7 @@ fn scalars(node: &Node) -> Vec<bool> {
     let Node::FunctionKind { kind, args } = node else {
         return Vec::new();
     };
+    let count = args.len();
     let dummy = Node::RangeKind {
         sheet_name: None,
         sheet_index: 0,
@@ -377,11 +380,13 @@ fn scalars(node: &Node) -> Vec<bool> {
     };
     let mut probe = Node::FunctionKind {
         kind: kind.clone(),
-        args: vec![dummy; args.len()],
+        args: vec![dummy; count],
     };
-    add_implicit_intersection(&mut probe, false);
+    if catch_unwind(AssertUnwindSafe(|| add_implicit_intersection(&mut probe, false))).is_err() {
+        return vec![false; count];
+    }
     let Node::FunctionKind { args, .. } = probe else {
-        return vec![false; args.len()];
+        return vec![false; count];
     };
     args.iter()
         .map(|arg| matches!(arg, Node::ImplicitIntersection { .. }))
