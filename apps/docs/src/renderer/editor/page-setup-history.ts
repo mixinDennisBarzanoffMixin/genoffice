@@ -100,6 +100,8 @@ export interface MadeBreak {
   sectPrXml: string
   lastBlockIndex: number
   pendingId?: number
+  /** true when the break sits after its owner's closing paragraph */
+  closing?: true
 }
 
 /** the values one side of a change holds, only where the two sides differ */
@@ -212,9 +214,17 @@ export function pageSetupChange(
   if (made >= 0 ? added !== 1 || !after.sections[made]?.pendingBreak : added !== 0) return null
   const undo: PageSetupPatch = {}
   const redo: PageSetupPatch = {}
+  const closingBreak =
+    made >= 0 && after.sections[made]!.firstBlockIndex > after.sections[made]!.lastBlockIndex
   if (made >= 0) {
     const { sectPrXml, lastBlockIndex, pendingId } = after.sections[made]!
-    redo.madeBreak = { index: made, sectPrXml, lastBlockIndex, pendingId }
+    redo.madeBreak = {
+      index: made,
+      sectPrXml,
+      lastBlockIndex,
+      pendingId,
+      ...(closingBreak ? { closing: true as const } : {}),
+    }
   }
   if (before.section && after.section) {
     const diff = settingsDiff(before.section, after.section)
@@ -225,7 +235,7 @@ export function pageSetupChange(
   }
   after.sections.forEach((now, i) => {
     // the break's section and the one after it are the two parts of one section of `before`
-    const was = made >= 0 && i > made ? i - 1 : i
+    const was = made >= 0 && (i > made || (closingBreak && i === made)) ? i - 1 : i
     const prev = before.sections[was]!
     const u: SectionPatch = {}
     const r: SectionPatch = {}
@@ -286,6 +296,21 @@ export function pageSetupChange(
 
 /** the list with the section of a break that is back in the document: the part of its owner up to the break */
 function withMadeBreak(sections: SectionInfo[], made: MadeBreak): SectionInfo[] {
+  if (made.closing) {
+    const owner = sections[made.index - 1]
+    if (!owner) return sections
+    const next = [...sections]
+    next.splice(made.index, 0, {
+      ...owner,
+      pendingBreak: true,
+      pendingId: made.pendingId,
+      keepsNextStart: true,
+      sectPrXml: made.sectPrXml,
+      firstBlockIndex: made.lastBlockIndex + 1,
+      lastBlockIndex: made.lastBlockIndex,
+    })
+    return next
+  }
   const owner = sections[made.index]
   if (!owner) return sections
   const next = [...sections]

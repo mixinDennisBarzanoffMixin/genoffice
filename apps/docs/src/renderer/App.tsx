@@ -213,6 +213,7 @@ import {
   type AiPageSetupAccess,
 } from './ai/page-setup'
 import {
+  adoptCarriedBreaks,
   breakStandsBetweenFileBlocks,
   settlePendingSections,
   type GoneBreak,
@@ -4029,8 +4030,7 @@ export function App({
         nextColumn: t('appBreakNextPage'),
       }
       if (doc.filePath) {
-        // a closing break is listed only once the save has re-read the file
-        if (saveNow || inserted.closing) pendingSectionSaveRef.current = true
+        if (saveNow) pendingSectionSaveRef.current = true
         setStatus(t('appSectionBreakInserted', { type: labels[type] }))
       } else {
         setStatus(t('appSectionBreakPending'))
@@ -9216,10 +9216,20 @@ export function App({
           setStatus(t('ribbonLinksNotLinked'))
         else if (result.status === 'inserted' && result.leftOut > 0)
           setStatus(t('ribbonInsertFileLeftOut', { count: String(result.leftOut) }))
-        // as after a section break: the layout follows the sections of the file
+        // model carried section breaks so keepsBase saves keep the undo history
         if (result.status === 'inserted' && result.sections && doc?.filePath) {
+          const adopted = adoptCarriedBreaks(
+            editor.state.doc,
+            fileCtxRef.current.sections,
+            fileCtxRef.current.gutterAtTopEdit ?? doc.parsed.gutterAtTop ?? false,
+          )
+          if (adopted) {
+            setSections(adopted.sections)
+            setSectionsDirty(adopted.reindex)
+            setPgNumDirtySections(adopted.reindex)
+          }
           pendingSectionSaveRef.current = true
-          carriedSectionRetriesRef.current = 3
+          if (!keepsBase) carriedSectionRetriesRef.current = 3
           forceRender()
         }
       })
@@ -10962,6 +10972,16 @@ export function App({
         )
         if (!owner || !copyXml || !created) return null
         // insertSectionBreak committed the new section to state; the mirror follows
+        if (created.firstBlockIndex > created.lastBlockIndex) {
+          ctx.sections[ownerIdx] = {
+            ...owner,
+            headerRefs: created.headerRefs,
+            footerRefs: created.footerRefs,
+          }
+          ctx.sections.splice(ownerIdx + 1, 0, created)
+          ctx.effective.splice(ownerIdx + 1, 0, created.sectPrXml)
+          return null
+        }
         // the remainder starts with the chosen type; a pending owner's sectPr was
         // patched in place by insertSectionBreak, the others get it written on save
         const remainderXml = applySectionStartType(copyXml, type)
@@ -11233,7 +11253,7 @@ export function App({
           insertSectionBreak(breakType, undefined, undefined, !unsaved, { joined, closed }),
       )
       if (forward.made && pageSetupUndoRef.current)
-        pageSetupUndoRef.current.madeBreak = activeSection
+        pageSetupUndoRef.current.madeBreak = activeSection + (forward.closing ? 1 : 0)
       setSections(forward.sections)
       if (forward.dirtied.length > 0)
         setSectionsDirty((d) => [...new Set([...d, ...forward.dirtied])])
@@ -11303,8 +11323,10 @@ export function App({
     },
     onInsertSectionBreak: (type: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage') => {
       armPageSetupUndo()
-      if (insertSectionBreak(type) && pageSetupUndoRef.current)
-        pageSetupUndoRef.current.madeBreak = activeSection
+      const created = insertSectionBreak(type)
+      if (created && pageSetupUndoRef.current)
+        pageSetupUndoRef.current.madeBreak =
+          activeSection + (created.firstBlockIndex > created.lastBlockIndex ? 1 : 0)
     },
     onPageColor: (next: string | null) => {
       armPageSetupUndo()

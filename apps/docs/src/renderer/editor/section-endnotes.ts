@@ -47,8 +47,21 @@ export function topBlockSections(
       sectionOf.push(cur)
       return
     }
-    sectionOf.push(cur)
     const genXml = node.attrs?.genXml
+    if (
+      typeof genXml === 'string' &&
+      genXml.includes('<w:sectPr') &&
+      !sections[cur]?.pendingBreak
+    ) {
+      // a non-pending section whose closing paragraph was deleted merges forward into a following pending break
+      for (let k = cur + 1; k <= last; k++) {
+        if (sections[k]?.pendingBreak) {
+          if (genXml.includes(sections[k]!.sectPrXml)) cur = k
+          break
+        }
+      }
+    }
+    sectionOf.push(cur)
     const sec = sections[cur]
     if (
       sec?.pendingBreak &&
