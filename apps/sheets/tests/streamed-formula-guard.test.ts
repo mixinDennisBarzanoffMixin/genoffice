@@ -11,6 +11,7 @@ import {
   type StreamedRefSheet,
 } from '../src/renderer/plan-operations'
 import { CLOSURE_MAX_CELLS, type LazyWorkbookState } from '../src/renderer/univer-state'
+import { storedSpillKeys } from '../src/renderer/univer-sync'
 
 /// Streaming-mode formula handling: written formulas stay LIVE — the apply
 /// path loads & pins their referenced file cells into the engine — within a
@@ -286,5 +287,51 @@ describe('proposeOperations: streaming-mode budget rejection (lazy workbook)', (
     })
     expect(outcome.ok).toBe(false)
     if (!outcome.ok) expect(outcome.error).toContain('session budget')
+  })
+})
+
+describe('storedSpillKeys', () => {
+  const anchor = {
+    row: 9999,
+    column: 0,
+    formula: 'SEQUENCE(3)',
+    arrayRef: 'A10000:A10002',
+    value: 1,
+  }
+
+  it('collects every spilled cell past a stored-spill anchor', () => {
+    const keys = storedSpillKeys([anchor], [], () => false, 100)
+    expect(keys).not.toBeNull()
+    expect([...(keys ? keys : [])]).toEqual([cellKey(10000, 0), cellKey(10001, 0)])
+  })
+
+  it('collects a 2D stored spill and skips already-known cells', () => {
+    const grid = { row: 0, column: 0, formula: 'SEQUENCE(2,2)', arrayRef: 'A1:B2', value: 1 }
+    const keys = storedSpillKeys([grid], [], (row, col) => row === 0 && col === 1, 100)
+    expect([...(keys ? keys : [])]).toEqual([cellKey(1, 0), cellKey(1, 1)])
+  })
+
+  it('shifts cleanly when rows were inserted above the spill, and drops when inserted inside', () => {
+    const shifted = { ...anchor, row: 10000 }
+    const above = storedSpillKeys(
+      [shifted],
+      [{ kind: 'insert-rows', index: 5, count: 1 }],
+      () => false,
+      100,
+    )
+    expect([...(above ? above : [])]).toEqual([cellKey(10001, 0), cellKey(10002, 0)])
+
+    const crossed = storedSpillKeys(
+      [anchor],
+      [{ kind: 'insert-rows', index: 10000, count: 1 }],
+      () => false,
+      100,
+    )
+    expect(crossed?.size).toBe(0)
+  })
+
+  it('fails closed (returns null) when a stored spill exceeds the remaining budget', () => {
+    const huge = { row: 0, column: 0, formula: 'SEQUENCE(500)', arrayRef: 'A1:A500', value: 1 }
+    expect(storedSpillKeys([huge], [], () => false, 10)).toBeNull()
   })
 })
