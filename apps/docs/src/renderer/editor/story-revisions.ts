@@ -20,7 +20,7 @@ import type {
 } from '@genoffice/docx-engine'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { HfView } from '../doc-state'
-import { editKey, ownHf, sectionId, type HfKind, type HfSectionState } from '../hf-sections'
+import { editKey, ownHf, partRef, sectionId, type HfKind, type HfSectionState } from '../hf-sections'
 import type { StringKey } from '../i18n/locale'
 import type { RevisionRange } from './revisions'
 
@@ -233,8 +233,8 @@ export interface HfSlot {
 /** the part a slot shows: the referenced part, else the section's own (unlinked / new) part */
 function hfSlotKey(state: HfSectionState, si: number, kind: HfKind, variant: HfView): string {
   const sec = state.sections[si]
-  const rId = sec ? (kind === 'header' ? sec.headerRefs : sec.footerRefs)[variant] : undefined
-  if (rId) return `ref:${rId}`
+  const ref = sec ? partRef(state, sec, kind, variant) : undefined
+  if (ref) return `ref:${ref}`
   return sec ? `edit:${editKey(sectionId(sec), kind, variant)}` : 'doc'
 }
 

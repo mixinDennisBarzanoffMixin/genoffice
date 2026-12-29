@@ -651,7 +651,7 @@ export function withHfLink(
     const { [key]: dropped, ...edits } = state.edits
     const links = { ...state.links, [key]: true as const }
     // the other sections naming the part keep its pending content
-    const named = state.links[key] === false ? [] : sharers(state, sec, kind, variant)
+    const named = sharers(state, sec, kind, variant)
     const heir = named.find((s) => s.pendingId === undefined) ?? named[0]
     const to = heir && editKey(sectionId(heir), kind, variant)
     if (!dropped || !to || edits[to]) return { edits, links }
@@ -720,7 +720,7 @@ const newPartRef = (id: number, kind: HfKind, variant: HfView): string =>
   `${NEW_HF_REF_PREFIX}${id}-${kind}-${variant}`
 
 /** the name the section's part of a slot goes by: its reference, or a new part's placeholder */
-function partRef(state: HfSectionState, sec: SectionInfo, kind: HfKind, variant: HfView) {
+export function partRef(state: HfSectionState, sec: SectionInfo, kind: HfKind, variant: HfView) {
   const key = linkKey(sectionId(sec), kind, variant)
   if (state.links[key] === false) return newPartRef(sectionId(sec), kind, variant)
   const rId = refOf(sec, kind, variant)
