@@ -3925,7 +3925,7 @@ export function App({
     const proposed = await suggestedSaveAsName(fileCtxRef.current)
     if (!proposed) return
     await saveImpl(fileCtxRef.current, true, false, proposed)
-  }, [])
+  }, [editor, pageInfo.current])
 
   // inserting a section break needs one save for the new section to take effect; the
   // flag is consumed in the render after state commit, guaranteeing the save closure
