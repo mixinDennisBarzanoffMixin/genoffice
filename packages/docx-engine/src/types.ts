@@ -1135,6 +1135,8 @@ export interface SectionInfo {
   pendingBreak?: true
   /** what tells a section behind an unsaved break apart: it can end on the same block as the next */
   pendingId?: number
+  /** editor-side: unsaved break did not rewrite the next section's startType (closing break or Insert > File) */
+  keepsNextStart?: true
 }
 
 /** one rich paragraph of a header / footer part */

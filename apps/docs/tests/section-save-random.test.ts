@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
 import { closeHistory } from '@tiptap/pm/history'
 import {
+  docxRootNamespaces,
   parseDocx,
   readSectionSettings,
   readSections,
@@ -17,6 +18,7 @@ import {
 } from '@genoffice/docx-engine'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import {
+  adoptCarriedBreaks,
   type GoneBreak,
   sectionIndexAtBlock,
   settlePendingSections,
@@ -256,13 +258,6 @@ function app(doc: Doc) {
     return ctx.sections.findIndex((s: SectionInfo) => sectionId(s) === id)
   }
 
-  /** a break the list does not show yet: the App saves at once, which reads it from the file */
-  let unlisted = false
-  const due = () => {
-    const was = unlisted
-    unlisted = false
-    return was
-  }
   /** margins of the sections above the last "This point forward" break, checked again after save */
   let above: { count: number; pages: ReturnType<typeof page>[] } | null = null
   const kept = () => {
@@ -306,7 +301,6 @@ function app(doc: Doc) {
     if (inserted.trailingStartType !== undefined) ctx.trailingStartType = inserted.trailingStartType
     if (inserted.dirtied !== undefined) dirty(inserted.dirtied)
     if (inserted.reindex) ctx.sectionsDirty = inserted.reindex(ctx.sectionsDirty)
-    unlisted ||= inserted.closing
     return inserted.created
   }
   const caretSection = () =>
@@ -318,8 +312,8 @@ function app(doc: Doc) {
       const type = STARTS[pick(STARTS.length)]!
       const target = caretSection()
       command(() => {
-        breakAtCaret(type, target)
-        return target
+        const created = breakAtCaret(type, target)
+        return created?.keepsNextStart ? target + 1 : target
       })
       return `insert a ${type} break in section ${target}`
     },
@@ -343,7 +337,7 @@ function app(doc: Doc) {
         forward.dirtied.forEach(dirty)
         ctx.section = change(ctx.section!)
         ctx.sectionDirty = true
-        return forward.made ? at : undefined
+        return forward.made ? at + (forward.closing ? 1 : 0) : undefined
       })
       expect(
         screen()
@@ -461,7 +455,7 @@ function app(doc: Doc) {
     })
   }
 
-  return { COMMANDS, settle, screen, due, kept }
+  return { COMMANDS, settle, screen, kept }
 }
 
 /** what the saved file shows of every section, read as opening it would */
@@ -513,7 +507,7 @@ async function session(seed: number, steps: string[]) {
   const start = names[seed % names.length]!
   steps.push(`open ${start}`)
   const doc = await open(true, await STARTING[start]())
-  const { COMMANDS, settle, screen, due, kept } = app(doc)
+  const { COMMANDS, settle, screen, kept } = app(doc)
   const commands = Object.keys(COMMANDS)
 
   const check = async () => {
@@ -544,7 +538,7 @@ async function session(seed: number, steps: string[]) {
     steps.push(done)
     settle()
     const chance = pick(3) === 0
-    if (due() || chance || process.env.SECTION_EVERY) await check()
+    if (chance || process.env.SECTION_EVERY) await check()
   }
   await check()
   doc.editor.destroy()
@@ -565,4 +559,204 @@ describe('a file saved after section and header commands shows what the editor s
     },
     30_000,
   )
+
+  it('keeps undo across closing breaks (including two in a row) and preserves the next section startType', async () => {
+    const s0 = `<w:sectPr>${PAGE}</w:sectPr>`
+    const s1 = `<w:sectPr><w:type w:val="evenPage"/>${PAGE}</w:sectPr>`
+    const bytes = await buildDocx({
+      bodyXml: p('Section zero lead') + p('Section zero end', s0) + p('Section one'),
+      sectPrXml: s1,
+    })
+    const doc = await open(true, bytes)
+    const { ctx, editor } = doc
+    const base = ctx.doc!.parsed
+    const { settle } = app(doc)
+
+    // Edit before the break
+    editor.view.dispatch(closeHistory(editor.state.tr))
+    editor.commands.insertContentAt(18, ' edited')
+    expect(await save(ctx, false, true)).toBe(true)
+    expect(ctx.doc!.parsed, 'base kept after edit').toBe(base)
+
+    // Insert two closing breaks in a row at the very end of section 0
+    for (const type of ['continuous', 'oddPage'] as const) {
+      editor.view.dispatch(closeHistory(editor.state.tr))
+      let endPos = -1
+      editor.state.doc.forEach((node, offset) => {
+        if (node.attrs.docxIndex === 1) endPos = offset + node.nodeSize - 1
+      })
+      editor.commands.setTextSelection(endPos)
+      const inserted = insertBreakParagraph(editor, {
+        type,
+        sections: ctx.sections,
+        target: 0,
+        sectPr: effectiveSectPrXml(
+          {
+            sections: ctx.sections,
+            sectionsDirty: ctx.sectionsDirty,
+            pgNumDirtySections: ctx.pgNumDirtySections,
+            section: ctx.section,
+            sectionDirty: ctx.sectionDirty,
+            titlePg: false,
+            titlePgDirty: false,
+            trailingStartType: ctx.trailingStartType,
+            pgNumEdit: null,
+          },
+          0,
+        )!,
+        shared: withNewPartRefs(
+          { sections: ctx.sections, edits: ctx.sectionHfEdits, links: ctx.hfLinks },
+          0,
+        ),
+        modelled: true,
+      })
+      ctx.sections = inserted.sections(ctx.sections)
+      if (inserted.reindex) ctx.sectionsDirty = inserted.reindex(ctx.sectionsDirty)
+      settle()
+      expect(await save(ctx, false, true)).toBe(true)
+      expect(ctx.doc!.parsed, 'base kept after closing break').toBe(base)
+    }
+    expect((await file(doc.path)).map((s) => s.start)).toEqual([
+      'nextPage',
+      'oddPage',
+      'continuous',
+      'evenPage',
+    ])
+
+    // Undo both closing breaks and the earlier edit, step by step
+    expect(editor.commands.undo()).toBe(true)
+    settle()
+    expect(await save(ctx, false, true)).toBe(true)
+    expect((await file(doc.path)).map((s) => s.start)).toEqual([
+      'nextPage',
+      'continuous',
+      'evenPage',
+    ])
+
+    expect(editor.commands.undo()).toBe(true)
+    settle()
+    expect(await save(ctx, false, true)).toBe(true)
+    expect((await file(doc.path)).map((s) => s.start)).toEqual(['nextPage', 'evenPage'])
+
+    expect(editor.commands.undo()).toBe(true)
+    settle()
+    expect(await save(ctx, false, true)).toBe(true)
+    expect(editor.state.doc.textContent).not.toContain('edited')
+    expect(
+      (await parseDocx(await readFile(doc.path))).blocks
+        .flatMap((b) => b.runs?.map((r) => r.text) ?? [])
+        .join(' '),
+    ).not.toContain('edited')
+
+    // Redo all three steps
+    expect(editor.commands.redo()).toBe(true)
+    expect(editor.commands.redo()).toBe(true)
+    expect(editor.commands.redo()).toBe(true)
+    settle()
+    expect(await save(ctx, false, true)).toBe(true)
+    expect((await file(doc.path)).map((s) => s.start)).toEqual([
+      'nextPage',
+      'oddPage',
+      'continuous',
+      'evenPage',
+    ])
+    doc.editor.destroy()
+  })
+
+  it('keeps undo across Insert > File bringing multiple section breaks', async () => {
+    class FakeDT {
+      private data = new Map<string, string>()
+      setData(t: string, v: string) {
+        this.data.set(t, v)
+      }
+      getData(t: string) {
+        return this.data.get(t) ?? ''
+      }
+      get types() {
+        return [...this.data.keys()]
+      }
+    }
+    class FakeCE extends Event {
+      clipboardData: FakeDT | null
+      constructor(t: string, init?: { clipboardData?: FakeDT }) {
+        super(t)
+        this.clipboardData = init?.clipboardData ?? null
+      }
+    }
+    const g = globalThis as Record<string, unknown>
+    g.DataTransfer ??= FakeDT
+    g.ClipboardEvent ??= FakeCE
+    const { insertFileBody } = await import('../src/renderer/editor/insert-file')
+
+    const s0 = `<w:sectPr>${PAGE}</w:sectPr>`
+    const s1 = `<w:sectPr><w:type w:val="oddPage"/>${PAGE}</w:sectPr>`
+    const hostBytes = await buildDocx({
+      bodyXml: p('Host lead') + p('Host end', s0) + p('Host second'),
+      sectPrXml: s1,
+    })
+    const landscape =
+      '<w:p><w:pPr><w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>' +
+      '<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="708" w:footer="708" w:gutter="0"/>' +
+      '</w:sectPr></w:pPr></w:p>'
+    const otherBytes = await buildDocx({
+      bodyXml: p('Carried one') + landscape + p('Carried two') + landscape + p('Carried three'),
+    })
+    const other = {
+      parsed: await parseDocx(otherBytes),
+      namespaces: await docxRootNamespaces(otherBytes),
+    }
+
+    const doc = await open(true, hostBytes)
+    const { ctx, editor } = doc
+    const base = ctx.doc!.parsed
+    const { settle } = app(doc)
+
+    // Edit before Insert > File
+    editor.view.dispatch(closeHistory(editor.state.tr))
+    editor.commands.insertContentAt(10, ' typed')
+    expect(await save(ctx, false, true)).toBe(true)
+    expect(ctx.doc!.parsed, 'base kept after edit').toBe(base)
+
+    // Insert file with two landscape section breaks
+    editor.view.dispatch(closeHistory(editor.state.tr))
+    editor.commands.setTextSelection(16)
+    const count = { count: 0 }
+    expect(insertFileBody(editor, { ...other, sections: count })).toBe(0)
+    expect(count.count).toBe(2)
+    const adopted = adoptCarriedBreaks(editor.state.doc, ctx.sections, false)
+    expect(adopted).not.toBeNull()
+    ctx.sections = adopted!.sections
+    ctx.sectionsDirty = adopted!.reindex(ctx.sectionsDirty)
+    settle()
+
+    expect(await save(ctx, false, true)).toBe(true)
+    expect(ctx.doc!.parsed, 'base kept after Insert > File with breaks').toBe(base)
+    const afterInsert = await file(doc.path)
+    expect(afterInsert).toHaveLength(4)
+    expect(afterInsert[0]!.page[0]).toBe(16838)
+    expect(afterInsert[1]!.page[0]).toBe(16838)
+
+    // Undo Insert > File, then undo earlier edit
+    expect(editor.commands.undo()).toBe(true)
+    settle()
+    expect(await save(ctx, false, true)).toBe(true)
+    expect((await file(doc.path)).map((s) => s.start)).toEqual(['nextPage', 'oddPage'])
+    expect(editor.state.doc.textContent).not.toContain('Carried')
+
+    expect(editor.commands.undo()).toBe(true)
+    settle()
+    expect(await save(ctx, false, true)).toBe(true)
+    expect(editor.state.doc.textContent).not.toContain('typed')
+
+    // Redo both
+    expect(editor.commands.redo()).toBe(true)
+    expect(editor.commands.redo()).toBe(true)
+    settle()
+    expect(await save(ctx, false, true)).toBe(true)
+    const afterRedo = await file(doc.path)
+    expect(afterRedo).toHaveLength(4)
+    expect(afterRedo[0]!.page[0]).toBe(16838)
+    expect(afterRedo[1]!.page[0]).toBe(16838)
+    doc.editor.destroy()
+  })
 })

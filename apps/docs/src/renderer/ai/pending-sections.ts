@@ -1,7 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as PmDocNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
-import type { SectionInfo } from '@genoffice/docx-engine'
+import { sectionFromSectPr, type SectionInfo } from '@genoffice/docx-engine'
 import { topBlockSections } from '../editor/section-endnotes'
 import { markDocSeen } from './tools'
 
@@ -128,6 +128,106 @@ export function withPendingSectPrs<T extends { content?: T[]; attrs?: Record<str
 }
 
 /**
+ * A break inserted after a non-pending section's closing paragraph: the original
+ * paragraph keeps its own sectPr above this one, so this break closes a new section
+ * after `owner` with no original docxIndex blocks of its own.
+ */
+export function pendingClosingSection(
+  owner: SectionInfo,
+  sectPrXml: string,
+  startType: SectionInfo['startType'],
+): SectionInfo {
+  return {
+    ...owner,
+    pendingBreak: true,
+    pendingId: --pendingIds,
+    keepsNextStart: true,
+    sectPrXml,
+    startType,
+    firstBlockIndex: owner.lastBlockIndex + 1,
+    lastBlockIndex: owner.lastBlockIndex,
+  }
+}
+
+/**
+ * Model section-break paragraphs already in `pmDoc` that `sections` does not list yet
+ * (such as breaks carried in by Insert > File). Returns the updated section list and a
+ * reindex function for dirty-section index lists, or null when every break is already listed.
+ */
+export function adoptCarriedBreaks(
+  pmDoc: PmDocNode,
+  sections: SectionInfo[],
+  gutterAtTop?: boolean,
+): { sections: SectionInfo[]; reindex: (list: number[]) => number[] } | null {
+  if (sections.length === 0) return null
+  const out = [...sections]
+  const added: number[] = []
+  const nextDocxAt: number[] = new Array(pmDoc.childCount).fill(Infinity)
+  let upcoming = Infinity
+  for (let i = pmDoc.childCount - 1; i >= 0; i--) {
+    nextDocxAt[i] = upcoming
+    const di = pmDoc.child(i).attrs?.docxIndex as number | null | undefined
+    if (di !== null && di !== undefined) upcoming = di
+  }
+  let cur = 0
+  let floor = 0
+  let lastDocx = -1
+  let afterClosed = false
+  pmDoc.forEach((node, _offset, idx) => {
+    const di = node.attrs?.docxIndex as number | null | undefined
+    if (di !== null && di !== undefined) {
+      lastDocx = di
+      const s = out.findIndex((sec) => di <= sec.lastBlockIndex)
+      cur = Math.max(s >= 0 ? s : Math.max(out.length - 1, 0), floor)
+      afterClosed =
+        cur < out.length - 1 && out[cur]?.lastBlockIndex === di && !out[cur]?.pendingBreak
+      if (afterClosed) cur += 1
+      return
+    }
+    const genXml = node.attrs?.genXml
+    if (typeof genXml !== 'string' || !genXml.includes('<w:sectPr')) return
+    const existing = out[cur]
+    const nextDocx = nextDocxAt[idx] ?? Infinity
+    const fits = (end: number) =>
+      nextDocx > lastDocx ? lastDocx <= end && nextDocx > end : lastDocx === end
+    if (
+      existing?.pendingBreak &&
+      genXml.includes(existing.sectPrXml) &&
+      fits(existing.lastBlockIndex)
+    ) {
+      cur = Math.min(cur + 1, Math.max(out.length - 1, 0))
+      floor = cur
+      afterClosed = false
+      return
+    }
+    const match = /<w:sectPr\b[^>]*\/>|<w:sectPr\b[^>]*>[\s\S]*?<\/w:sectPr>/.exec(genXml)
+    const owner = out[cur]
+    if (!match || (!afterClosed && !owner)) return
+    const end = afterClosed
+      ? lastDocx
+      : lastDocx >= owner!.firstBlockIndex
+        ? lastDocx
+        : owner!.firstBlockIndex - 1
+    const first = afterClosed ? lastDocx + 1 : owner!.firstBlockIndex
+    out.splice(cur, 0, {
+      ...sectionFromSectPr(match[0], first, end, gutterAtTop),
+      pendingBreak: true,
+      pendingId: --pendingIds,
+      keepsNextStart: true,
+    })
+    if (!afterClosed) out[cur + 1] = { ...owner!, firstBlockIndex: end + 1 }
+    added.push(cur)
+    cur += 1
+    floor = cur
+  })
+  if (added.length === 0) return null
+  return {
+    sections: out,
+    reindex: (list) => list.map((i) => added.reduce((j, at) => (j >= at ? j + 1 : j), i)),
+  }
+}
+
+/**
  * The section a break inserted after top-level block `afterBlock` closes: it
  * owns the owner's blocks up to the break (by docxIndex), the owner keeps the
  * rest. Modelled until a save re-reads the file.
@@ -146,8 +246,9 @@ export function pendingSectionAt(
       break
     }
   }
+  const { keepsNextStart: _keep, ...base } = owner
   return {
-    ...owner,
+    ...base,
     pendingBreak: true,
     pendingId: --pendingIds,
     sectPrXml,
@@ -250,11 +351,15 @@ export function dropRemovedPendingSections(
   const held = paragraphsHeld(breaks, sections)
   const out: SectionInfo[] = []
   const dropped: number[] = []
-  let carry: Pick<SectionInfo, 'firstBlockIndex' | 'startType'> | null = null
+  let carry: Partial<Pick<SectionInfo, 'firstBlockIndex' | 'startType'>> | null = null
   sections.forEach((s, i) => {
     if (s.pendingBreak && !held.has(s)) {
       dropped.push(i)
-      carry ??= { firstBlockIndex: s.firstBlockIndex, startType: s.startType }
+      const next: Partial<Pick<SectionInfo, 'firstBlockIndex' | 'startType'>> = {}
+      if (s.firstBlockIndex <= s.lastBlockIndex && carry?.firstBlockIndex === undefined)
+        next.firstBlockIndex = s.firstBlockIndex
+      if (!s.keepsNextStart && carry?.startType === undefined) next.startType = s.startType
+      if (Object.keys(next).length > 0) carry = { ...carry, ...next }
       return
     }
     out.push(carry ? { ...s, ...carry } : s)
@@ -293,7 +398,11 @@ function withReturnedSections(pmDoc: PmDocNode, sections: SectionInfo[], gone: G
         const next = [
           ...list.slice(0, at),
           section,
-          { ...list[at]!, firstBlockIndex: section.lastBlockIndex + 1, startType },
+          {
+            ...list[at]!,
+            firstBlockIndex: section.lastBlockIndex + 1,
+            ...(section.keepsNextStart ? {} : { startType }),
+          },
           ...list.slice(at + 1),
         ]
         // the paragraph has to stand where this section ends, and in its place among the breaks

@@ -13,7 +13,12 @@ import {
   type SectionInfo,
   type SectionSettings,
 } from '@genoffice/docx-engine'
-import { patchPendingSectPr, pendingSectionAt, rewritePendingSectPrs } from './ai/pending-sections'
+import {
+  patchPendingSectPr,
+  pendingClosingSection,
+  pendingSectionAt,
+  rewritePendingSectPrs,
+} from './ai/pending-sections'
 import { patchSections, type PageSetupPatch } from './editor/page-setup-history'
 import { withoutUnlinked } from './hf-sections'
 
@@ -99,7 +104,7 @@ export function insertBreakParagraph(editor: Editor, insert: BreakInsert) {
   const { $head } = editor.state.selection
   const breakAfter = afterBlockIndex ?? ($head.depth > 0 ? $head.index(0) : pmDoc.childCount - 1)
   // a paragraph that carries its section's break keeps it above the new one, so the new paragraph
-  // closes the second half. The list cannot say that: the save that follows reads it from the file.
+  // closes a new section after `target` with no original docxIndex blocks of its own.
   const closing =
     target < sections.length - 1 &&
     !current?.pendingBreak &&
@@ -115,6 +120,7 @@ export function insertBreakParagraph(editor: Editor, insert: BreakInsert) {
     for (let i = 0; i <= afterBlockIndex && i < pmDoc.childCount; i++)
       pos += pmDoc.child(i).nodeSize
   }
+  const breakXml = closing ? closed(applySectionStartType(sectPr, type)) : sectPr
   const chain = editor.chain().focus()
   if (patched || insert.joined) chain.setMeta('appendedTransaction', editor.state.tr)
   chain
@@ -124,7 +130,7 @@ export function insertBreakParagraph(editor: Editor, insert: BreakInsert) {
         blockType: 'passthrough',
         label: 'Section break paragraph',
         previewText: '',
-        genXml: `<w:p><w:pPr>${closing ? closed(applySectionStartType(sectPr, type)) : sectPr}</w:pPr></w:p>`,
+        genXml: `<w:p><w:pPr>${breakXml}</w:pPr></w:p>`,
       },
     })
     .run()
@@ -132,7 +138,11 @@ export function insertBreakParagraph(editor: Editor, insert: BreakInsert) {
   // further edits skips the reload, and a whole-document page setup would
   // miss the section
   const created =
-    current && modelled && !closing ? pendingSectionAt(pmDoc, shared!, breakAfter, sectPr) : null
+    current && modelled
+      ? closing
+        ? pendingClosingSection(shared!, breakXml, type)
+        : pendingSectionAt(pmDoc, shared!, breakAfter, sectPr)
+      : null
   // the section after the break is terminated by the "original current section sectPr",
   // whose w:type decides how the new section starts: always write the chosen type back
   // (including a nextPage reset, so a leftover continuous from the original section doesn't linger)
@@ -145,6 +155,10 @@ export function insertBreakParagraph(editor: Editor, insert: BreakInsert) {
     if (!created) return next
     const { headerRefs, footerRefs } = shared!
     next[target] = { ...next[target]!, headerRefs, footerRefs }
+    if (closing) {
+      next.splice(target + 1, 0, created)
+      return next
+    }
     next.splice(target, 0, created)
     if (next[target + 1]) {
       next[target + 1] = {
@@ -157,7 +171,7 @@ export function insertBreakParagraph(editor: Editor, insert: BreakInsert) {
   }
   return {
     created,
-    /** the new paragraph closes the half after the caret, which only a save lists */
+    /** the new paragraph closes a new section after `target` */
     closing,
     sections: listed,
     /** how the last section starts now; undefined: unchanged */
@@ -165,7 +179,7 @@ export function insertBreakParagraph(editor: Editor, insert: BreakInsert) {
     /** the section whose parsed sectPr the save has to rewrite */
     dirtied: !pendingXml && !trailing && !closing ? target : undefined,
     /** carries dirty indexes over to the new list */
-    reindex: created ? shifted(target) : null,
+    reindex: created ? shifted(closing ? target + 1 : target) : null,
     links: (links: Record<string, boolean>) => (created ? withoutUnlinked(links, shared!) : links),
   }
 }
@@ -259,12 +273,13 @@ export function pointForwardApplied(
           true,
         )[at + 1]!.sectPrXml
       : null
-  // the break's own section takes the caret's index, and everything after it changes
+  // the break's own section takes the caret's index (or at + 1 for a closing break), and everything after it changes
   const shift = made ? 1 : 0
   const from = closing ? at + 1 : at + shift
   const count = sections.length + shift
   return {
     made: !!made,
+    closing,
     sections: ((prev) =>
       prev.map((s, i) =>
         i < from
@@ -274,12 +289,14 @@ export function pointForwardApplied(
               settings: change(s.settings),
               sectPrXml:
                 (i === from && rewritten) ||
-                (i > from - (closing ? 1 : 0) && patched[i - shift]?.sectPrXml) ||
+                (i > from && patched[i - shift]?.sectPrXml) ||
                 s.sectPrXml,
             },
       )) as Sections,
     /** the sections before the last that the save has to rewrite from the list */
-    dirtied: Array.from({ length: count - 1 - from }, (_, k) => from + k),
+    dirtied: Array.from({ length: count - 1 - from }, (_, k) => from + k).filter(
+      (i) => !(closing && i === from),
+    ),
   }
 }
 
