@@ -2000,15 +2000,24 @@ export async function activateFormulaClosure(
     if (!root && inputs.every((sheet) => sheet.formulas.length === 0)) return giveUp()
     const closure = computeFormulaClosure(inputs, CLOSURE_MAX_CELLS)
     if (!closure.ok) return giveUp()
-    const fitsRemainingBudget = () => {
+    const fitsRemainingBudget = (extra?: ReadonlyMap<string, ReadonlySet<number>>) => {
       let total = 0
       for (const pinned of state.closure.pinned.values()) total += pinned.size
-      for (const [sheetId, cells] of closure.cellsBySheet) {
-        const pinned = state.closure.pinned.get(sheetId)
-        for (const key of cells) {
-          if (!pinned?.has(`${keyRow(key)}:${keyColumn(key)}`)) total += 1
+      const seen = new Map<string, Set<number>>()
+      const count = (map: ReadonlyMap<string, ReadonlySet<number>>) => {
+        for (const [sheetId, cells] of map) {
+          const pinned = state.closure.pinned.get(sheetId)
+          let visited = seen.get(sheetId)
+          if (!visited) seen.set(sheetId, (visited = new Set()))
+          for (const key of cells) {
+            if (visited.has(key)) continue
+            visited.add(key)
+            if (!pinned?.has(`${keyRow(key)}:${keyColumn(key)}`)) total += 1
+          }
         }
       }
+      count(closure.cellsBySheet)
+      if (extra) count(extra)
       return total <= CLOSURE_MAX_CELLS
     }
     if (root && !fitsRemainingBudget()) return giveUp()
@@ -2034,8 +2043,44 @@ export async function activateFormulaClosure(
         ranges.push({ worksheet, sheet, range, cells: picked, rows: result.rows })
       }
     }
+    // Stored spills keep their anchor's size in `custom.spill`; fetch and pin
+    // their spilled cells too so a later `A1#` never sums unloaded blanks.
+    const spills = new Map<string, Set<number>>()
+    let added = 0
+    for (const entry of ranges) {
+      const known = closure.cellsBySheet.get(entry.sheet.id)
+      const extra = storedSpillKeys(
+        degradeCostlyFormulas(state, entry.sheet.name, entry.cells),
+        [],
+        (row, col) =>
+          Boolean(
+            known?.has(cellKey(row, col)) || spills.get(entry.sheet.id)?.has(cellKey(row, col)),
+          ),
+        CLOSURE_MAX_CELLS - closure.totalCells - added,
+      )
+      if (!extra) return giveUp()
+      if (extra.size === 0) continue
+      let target = spills.get(entry.sheet.id)
+      if (!target) spills.set(entry.sheet.id, (target = new Set()))
+      for (const key of extra) target.add(key)
+      added += extra.size
+    }
+    if (spills.size > 0 && !fitsRemainingBudget(spills)) return giveUp()
+    const spillRanges: typeof ranges = []
+    for (const [sheetId, keys] of spills) {
+      const worksheet = workbook.getSheetBySheetId(sheetId)
+      const sheet = state.file.sheets.find((candidate) => candidate.id === sheetId)
+      if (!worksheet || !sheet) return giveUp()
+      for (const range of closureFetchRanges(keys)) {
+        const result = await window.desktopApi.readWorkbookRange({ sessionId, sheetId, range })
+        if (!current()) return
+        if (!compatible() || (root && !result.indexingComplete)) return giveUp()
+        const picked = result.cells.filter((cell) => keys.has(cellKey(cell.row, cell.column)))
+        spillRanges.push({ worksheet, sheet, range, cells: picked, rows: result.rows })
+      }
+    }
     // An edit may have pinned its own precedents during the reads.
-    if (root && !fitsRemainingBudget()) return giveUp()
+    if (root && !fitsRemainingBudget(spills)) return giveUp()
 
     for (const { worksheet, sheet, range, cells, rows } of ranges) {
       const sheetId = sheet.id
@@ -2074,6 +2119,39 @@ export async function activateFormulaClosure(
             ? { f: cell.formula, v: cell.value }
             : { v: cell.value, ...installCustom(false, undefined, keptSpill(cell)) },
         )
+      }
+    }
+    // Install spilled cells after closure formulas with `pinned` passed so a
+    // spill bounding box overlapping a live formula never clears it.
+    for (const { worksheet, sheet, range, cells, rows } of spillRanges) {
+      const sheetId = sheet.id
+      let pinned = state.closure.pinned.get(sheetId)
+      if (!pinned) state.closure.pinned.set(sheetId, (pinned = new Map()))
+      const wanted = cells.filter((cell) => !pinned.has(`${cell.row}:${cell.column}`))
+      recordRowStyleKeys(state, sheetId, rows)
+      recordHiddenFileRows(state, sheetId, rows, range)
+      patchWorksheetRange(
+        worksheet,
+        undefined,
+        range,
+        wanted,
+        state.file.styles,
+        [],
+        sheet.tables,
+        sheet.pivotTables,
+        sheet.freeze,
+        false,
+        state.editJournal,
+        pinned,
+        undefined,
+        undefined,
+        sheetRowColStyleKeys(state, sheetId),
+        inheritedWrapLookup(state.file.styles, rows, sheet.columnWidths),
+        hiddenRowsInfo(state, sheetId),
+        false,
+      )
+      for (const cell of wanted) {
+        pinned.set(`${cell.row}:${cell.column}`, { v: cell.value })
       }
     }
     if (bySheet) {
@@ -2252,6 +2330,140 @@ export async function readCopySourceDirect(
   return out
 }
 
+/** Screen-space keys of spilled cells owned by stored-spill anchors in `cells`, or null if past `limit`. */
+function storedSpillKeys(
+  cells: readonly WorkbookRangeResult['cells'][number][],
+  ops: readonly StructuralOp[],
+  skip: (row: number, col: number) => boolean,
+  limit: number,
+): Set<number> | null {
+  const extra = new Set<number>()
+  for (const cell of cells) {
+    const spill = keptSpill(cell, ops)[SPILL_KEY]
+    if (!spill) continue
+    const [rows, cols] = spill
+    if ((rows + 1) * (cols + 1) > CLOSURE_MAX_CELLS + 1) return null
+    for (let dr = 0; dr <= rows; dr += 1) {
+      for (let dc = 0; dc <= cols; dc += 1) {
+        if (dr === 0 && dc === 0) continue
+        const row = cell.row + dr
+        const col = cell.column + dc
+        if (skip(row, col)) continue
+        const key = cellKey(row, col)
+        if (extra.has(key)) continue
+        if (extra.size >= limit) return null
+        extra.add(key)
+      }
+    }
+  }
+  return extra
+}
+
+async function readMappedUntilIndexed(
+  state: LazyWorkbookState,
+  lazyWorkbookRef: { current: LazyWorkbookState | null },
+  sheetId: string,
+  range: IRange,
+  meta: WorkbookFile['sheets'][number],
+): Promise<{ ok: true; mapped: MappedRangeRead | null } | { ok: false }> {
+  // Background indexing may not have reached these rows yet — pinning a
+  // partial read would make the formula present a truncated result as
+  // success, the exact failure this pinning exists to prevent. Poll
+  // until the sidecar has indexed past the requested rows; fail closed
+  // on the deadline (the caller aborts before writing the formula).
+  const deadline = Date.now() + 60_000
+  for (;;) {
+    let mapped: MappedRangeRead | null
+    try {
+      mapped = await readSheetRangeMapped(state, sheetId, range, meta)
+    } catch {
+      return { ok: false }
+    }
+    if (lazyWorkbookRef.current !== state) return { ok: false }
+    if (
+      mapped === null ||
+      mapped.raw.indexingComplete ||
+      (mapped.raw.indexedThroughRow !== null && mapped.raw.indexedThroughRow >= mapped.fileEndRow)
+    ) {
+      return { ok: true, mapped }
+    }
+    if (Date.now() > deadline) return { ok: false }
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  }
+}
+
+function applyStagedPrecedents(
+  state: LazyWorkbookState,
+  item: {
+    sheetId: string
+    worksheet: UniverWorksheet
+    meta: WorkbookFile['sheets'][number]
+    range: IRange
+    mapped: MappedRangeRead
+    pin: ReadonlySet<number>
+  },
+): void {
+  let pinned = state.closure.pinned.get(item.sheetId)
+  if (!pinned) {
+    pinned = new Map()
+    state.closure.pinned.set(item.sheetId, pinned)
+  }
+  const existing = state.editJournal.structuralOps.get(item.sheetId)
+  const ops = existing ? existing : []
+  recordRowStyleKeys(state, item.sheetId, item.mapped.screen.rows)
+  recordHiddenFileRows(state, item.sheetId, item.mapped.screen.rows, item.range)
+  // Cached values only (useFormulas=false), like every streamed install:
+  // a precedent formula cell keeps its Excel-cached value — making it
+  // live would require pinning ITS precedents transitively.
+  patchWorksheetRange(
+    item.worksheet,
+    undefined,
+    item.range,
+    item.mapped.screen.cells,
+    state.file.styles,
+    item.mapped.screen.hyperlinks,
+    item.meta.tables,
+    item.meta.pivotTables,
+    item.meta.freeze,
+    false,
+    state.editJournal,
+    pinned,
+    state.recalc.overlay.get(item.sheetId),
+    undefined,
+    sheetRowColStyleKeys(state, item.sheetId),
+    inheritedWrapLookup(state.file.styles, item.mapped.screen.rows, item.meta.columnWidths),
+    hiddenRowsInfo(state, item.sheetId),
+  )
+  const suppressed = journalSuppression.active
+  const autoHeight = loadAutoHeightSuppression.active
+  journalSuppression.active = true
+  loadAutoHeightSuppression.active = true
+  try {
+    keepActiveSheet(item.worksheet, () => {
+      for (const cell of item.mapped.screen.cells) {
+        const coord = `${cell.row}:${cell.column}`
+        if (!item.pin.has(cellKey(cell.row, cell.column)) || pinned.has(coord)) continue
+        if (journalCellContentAt(state.editJournal, item.sheetId, cell.row, cell.column).found)
+          continue
+        const spill = keptSpill(cell, ops)
+        if (spill[SPILL_KEY]) {
+          const custom = item.worksheet.getSheet().getCellRaw(cell.row, cell.column)?.custom
+          item.worksheet
+            .getRange(cell.row, cell.column, 1, 1)
+            .setValues([[{ custom: { ...custom, ...spill } }]])
+        }
+        pinned.set(coord, {
+          v: cell.value === undefined ? null : cell.value,
+          ...installCustom(false, undefined, spill),
+        })
+      }
+    })
+  } finally {
+    loadAutoHeightSuppression.active = autoHeight
+    journalSuppression.active = suppressed
+  }
+}
+
 export async function pinStreamedPrecedents(
   runtime: UniverRuntime,
   lazyWorkbookRef: { current: LazyWorkbookState | null },
@@ -2261,80 +2473,59 @@ export async function pinStreamedPrecedents(
   if (!state || state.formulaMode) return true
   const workbook = runtime.univerAPI.getActiveWorkbook()
   if (!workbook) return false
+  let used = 0
+  for (const pinned of state.closure.pinned.values()) used += pinned.size
+  const staged: Parameters<typeof applyStagedPrecedents>[1][] = []
   for (const [sheetId, keys] of needs) {
     const worksheet = workbook.getSheetBySheetId(sheetId)
-    const sheetMeta = state.file.sheets.find((candidate) => candidate.id === sheetId)
-    if (!worksheet || !sheetMeta || keys.size === 0) continue
-    let pinned = state.closure.pinned.get(sheetId)
-    if (!pinned) {
-      pinned = new Map()
-      state.closure.pinned.set(sheetId, pinned)
-    }
+    const meta = state.file.sheets.find((candidate) => candidate.id === sheetId)
+    if (!worksheet || !meta || keys.size === 0) continue
+    const pinned = state.closure.pinned.get(sheetId)
     const missing = new Set<number>()
     for (const key of keys) {
-      if (!pinned.has(`${keyRow(key)}:${keyColumn(key)}`)) missing.add(key)
+      if (!pinned?.has(`${keyRow(key)}:${keyColumn(key)}`)) missing.add(key)
     }
     if (missing.size === 0) continue
+    if (used + missing.size > CLOSURE_MAX_CELLS) return false
+    used += missing.size
+    const existing = state.editJournal.structuralOps.get(sheetId)
+    const ops = existing ? existing : []
+    const extra = new Set<number>()
     for (const range of closureFetchRanges(missing)) {
-      // Background indexing may not have reached these rows yet — pinning a
-      // partial read would make the formula present a truncated result as
-      // success, the exact failure this pinning exists to prevent. Poll
-      // until the sidecar has indexed past the requested rows; fail closed
-      // on the deadline (the caller aborts before writing the formula).
-      const deadline = Date.now() + 60_000
-      let mapped: MappedRangeRead | null
-      for (;;) {
-        try {
-          mapped = await readSheetRangeMapped(state, sheetId, range, sheetMeta)
-        } catch {
-          return false
-        }
-        if (lazyWorkbookRef.current !== state) return false
-        if (
-          mapped === null ||
-          mapped.raw.indexingComplete ||
-          (mapped.raw.indexedThroughRow !== null &&
-            mapped.raw.indexedThroughRow >= mapped.fileEndRow)
-        ) {
-          break
-        }
-        if (Date.now() > deadline) return false
-        await new Promise((resolve) => setTimeout(resolve, 400))
-      }
+      const read = await readMappedUntilIndexed(state, lazyWorkbookRef, sheetId, range, meta)
+      if (!read.ok) return false
       // Entirely journal-owned region (inserted this session): the grid
       // already holds its cells — nothing streams in, nothing to pin.
-      if (!mapped) continue
-      recordRowStyleKeys(state, sheetId, mapped.screen.rows)
-      recordHiddenFileRows(state, sheetId, mapped.screen.rows, range)
-      // Cached values only (useFormulas=false), like every streamed install:
-      // a precedent formula cell keeps its Excel-cached value — making it
-      // live would require pinning ITS precedents transitively.
-      patchWorksheetRange(
-        worksheet,
-        undefined,
-        range,
-        mapped.screen.cells,
-        state.file.styles,
-        mapped.screen.hyperlinks,
-        sheetMeta.tables,
-        sheetMeta.pivotTables,
-        sheetMeta.freeze,
-        false,
-        state.editJournal,
-        pinned,
-        state.recalc.overlay.get(sheetId),
-        undefined,
-        sheetRowColStyleKeys(state, sheetId),
-        inheritedWrapLookup(state.file.styles, mapped.screen.rows, sheetMeta.columnWidths),
-        hiddenRowsInfo(state, sheetId),
+      if (!read.mapped) continue
+      staged.push({ sheetId, worksheet, meta, range, mapped: read.mapped, pin: missing })
+      const picked = read.mapped.screen.cells.filter(
+        (cell) =>
+          missing.has(cellKey(cell.row, cell.column)) &&
+          !journalCellContentAt(state.editJournal, sheetId, cell.row, cell.column).found,
       )
-      for (const cell of mapped.screen.cells) {
-        const key = cellKey(cell.row, cell.column)
-        if (!missing.has(key)) continue
-        pinned.set(`${cell.row}:${cell.column}`, { v: cell.value ?? null })
-      }
+      const spill = storedSpillKeys(
+        picked,
+        ops,
+        (row, col) =>
+          Boolean(
+            pinned?.has(`${row}:${col}`) ||
+              missing.has(cellKey(row, col)) ||
+              extra.has(cellKey(row, col)),
+          ),
+        CLOSURE_MAX_CELLS - used,
+      )
+      if (!spill) return false
+      for (const key of spill) extra.add(key)
+      used += spill.size
+    }
+    for (const range of closureFetchRanges(extra)) {
+      const read = await readMappedUntilIndexed(state, lazyWorkbookRef, sheetId, range, meta)
+      if (!read.ok) return false
+      if (!read.mapped) continue
+      staged.push({ sheetId, worksheet, meta, range, mapped: read.mapped, pin: extra })
     }
   }
+  for (const item of staged) applyStagedPrecedents(state, item)
   return true
 }
 
@@ -8772,7 +8963,7 @@ function applyDxfFormat(
 export function keptSpill(
   cell: WorkbookRangeResult['cells'][number],
   ops: readonly StructuralOp[] = [],
-) {
+): { [SPILL_KEY]?: readonly [number, number, string | number | null | undefined] } {
   // any array formula can have spilled in Excel: TRANSPOSE and =A1:A3*2 as well as SEQUENCE
   if (!cell.arrayRef?.includes(':') || !formulaCellKeepsCache(cell)) return {}
   const bounds = parseRange(cell.arrayRef)

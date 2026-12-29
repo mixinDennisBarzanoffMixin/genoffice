@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { WorkbookOperation } from '@genoffice/xlsx-gateway/domain/workbook-dsl'
 import { cellKey } from '../src/renderer/formula-closure'
@@ -11,6 +11,8 @@ import {
   type StreamedRefSheet,
 } from '../src/renderer/plan-operations'
 import { CLOSURE_MAX_CELLS, type LazyWorkbookState } from '../src/renderer/univer-state'
+import { activateFormulaClosure, pinStreamedPrecedents } from '../src/renderer/univer-sync'
+import { SPILL_KEY } from '../src/renderer/formula-spill-ref'
 
 /// Streaming-mode formula handling: written formulas stay LIVE — the apply
 /// path loads & pins their referenced file cells into the engine — within a
@@ -286,5 +288,263 @@ describe('proposeOperations: streaming-mode budget rejection (lazy workbook)', (
     })
     expect(outcome.ok).toBe(false)
     if (!outcome.ok) expect(outcome.error).toContain('session budget')
+  })
+})
+
+describe('stored spills in streamed closure and precedent pinning', () => {
+  afterEach(() => {
+    delete (globalThis as { window?: unknown }).window
+  })
+
+  const meta = (id: string, name: string, rowCount = 20_000) => ({
+    id,
+    name,
+    rowCount,
+    columnCount: 10,
+    tables: [],
+    pivotTables: [],
+    freeze: null,
+    columnWidths: [],
+  })
+
+  function makeState(
+    cells?: Map<string, Map<string, { hasValue?: boolean; value?: unknown; formula?: string }>>,
+  ): LazyWorkbookState {
+    return {
+      formulaMode: false,
+      file: {
+        sessionId: 'session-1',
+        styles: [],
+        sheets: [meta('sheet-1', 'Sheet 1')],
+      },
+      editJournal: {
+        structuralOps: new Map(),
+        cells: cells ? cells : new Map(),
+        bulkConstantFills: new Map(),
+      },
+      closure: { status: 'idle', pinned: new Map() },
+      formulaText: new Map(),
+      sharedFormulaGroups: new Map(),
+      cachedFormulaValues: new Map(),
+      rowColStyleKeys: new Map(),
+      hiddenFileRows: new Map(),
+      hiddenRowsCoveredThrough: new Map(),
+      recalc: { overlay: new Map() },
+    } as unknown as LazyWorkbookState
+  }
+
+  function makeWorksheet(id: string) {
+    const grid = new Map<string, Record<string, unknown>>()
+    const apply = (startRow: number, startCol: number, values: unknown) => {
+      if (Array.isArray(values)) {
+        for (let r = 0; r < values.length; r += 1) {
+          const line = values[r] as Record<string, unknown>[]
+          for (let c = 0; c < line.length; c += 1) {
+            const cell = line[c]
+            if (cell && Object.keys(cell).length > 0) {
+              grid.set(`${startRow + r}:${startCol + c}`, {
+                ...grid.get(`${startRow + r}:${startCol + c}`),
+                ...cell,
+              })
+            } else {
+              grid.set(`${startRow + r}:${startCol + c}`, {})
+            }
+          }
+        }
+        return
+      }
+      const sparse = values as Record<number, Record<number, Record<string, unknown>>>
+      for (const [r, row] of Object.entries(sparse)) {
+        for (const [c, cell] of Object.entries(row)) {
+          grid.set(`${Number(r)}:${Number(c)}`, {
+            ...grid.get(`${Number(r)}:${Number(c)}`),
+            ...cell,
+          })
+        }
+      }
+    }
+    const worksheet = {
+      getSheetId: () => id,
+      getSheet: () => ({
+        getSheetId: () => id,
+        getUnitId: () => 'unit-1',
+        getCellRaw: (row: number, col: number) => grid.get(`${row}:${col}`),
+      }),
+      getRange: (row: number, col: number) => ({
+        setValues: (values: unknown) => apply(row, col, values),
+      }),
+    }
+    const runtime = {
+      univerAPI: {
+        getActiveWorkbook: () => ({
+          getActiveSheet: () => worksheet,
+          getSheetBySheetId: (target: string) => (target === id ? worksheet : null),
+        }),
+      },
+    }
+    return { grid, runtime }
+  }
+
+  function rangeReply(
+    cells: { row: number; column: number; formula?: string; arrayRef?: string; value?: unknown }[],
+  ) {
+    return {
+      cells,
+      rows: [],
+      merges: [],
+      hyperlinks: [],
+      conditionalRules: [],
+      dataValidations: [],
+      autoFilter: null,
+      sheetProtection: null,
+      indexedThroughRow: 20_000,
+      indexingComplete: true,
+    }
+  }
+
+  it('activateFormulaClosure pins spilled cells without overwriting an overlapping live formula', async () => {
+    // A1=SEQUENCE(3) (A1:A3), C1=SEQUENCE(3) (C1:C3), B2=1+1 sits inside the spill bounding box A2:C3.
+    const allCells = [
+      { row: 0, column: 0, formula: 'SEQUENCE(3)', arrayRef: 'A1:A3', value: 1 },
+      { row: 1, column: 0, value: 2 },
+      { row: 2, column: 0, value: 3 },
+      { row: 1, column: 1, formula: '1+1', value: 2 },
+      { row: 0, column: 2, formula: 'SEQUENCE(3)', arrayRef: 'C1:C3', value: 1 },
+      { row: 1, column: 2, value: 2 },
+      { row: 2, column: 2, value: 3 },
+    ]
+    ;(globalThis as { window?: unknown }).window = {
+      desktopApi: {
+        readWorkbookFormulas: async () => ({
+          truncated: false,
+          indexingComplete: true,
+          cells: [
+            { row: 0, column: 0, formula: 'SEQUENCE(3)' },
+            { row: 1, column: 1, formula: '1+1' },
+            { row: 0, column: 2, formula: 'SEQUENCE(3)' },
+          ],
+          sharedGroups: [],
+        }),
+        readWorkbookRange: async ({ range }: { range: { startRow: number; endRow: number; startColumn: number; endColumn: number } }) =>
+          rangeReply(
+            allCells.filter(
+              (cell) =>
+                cell.row >= range.startRow &&
+                cell.row <= range.endRow &&
+                cell.column >= range.startColumn &&
+                cell.column <= range.endColumn,
+            ),
+          ),
+      },
+    }
+    const state = makeState()
+    const { grid, runtime } = makeWorksheet('sheet-1')
+
+    await activateFormulaClosure(runtime as never, { current: state }, () => undefined)
+
+    expect(state.closure.status).toBe('active')
+    const pinned = state.closure.pinned.get('sheet-1')
+    expect(pinned?.get('1:0')).toEqual({ v: 2 })
+    expect(pinned?.get('2:0')).toEqual({ v: 3 })
+    expect(pinned?.get('1:2')).toEqual({ v: 2 })
+    expect(pinned?.get('2:2')).toEqual({ v: 3 })
+    expect(pinned?.get('1:1')).toEqual({ f: '1+1', v: 2 })
+    // B2's live formula in the grid must stay intact after the spill band installs.
+    expect(grid.get('1:1')?.f).toBe('1+1')
+  })
+
+  it('activateFormulaClosure accepts a stored spill already counted in closure and gives up past budget', async () => {
+    const state = makeState()
+    const { runtime } = makeWorksheet('sheet-1')
+    // Pre-pin cells so remaining budget is 0; D1=SUM(A1:A3) already counts A1:A3 in closure.
+    const prePinned = new Map<string, { v: number }>()
+    for (let i = 0; i < CLOSURE_MAX_CELLS - 4; i += 1) prePinned.set(`${i + 10}:0`, { v: 0 })
+    state.closure.pinned.set('sheet-1', prePinned)
+    const allCells = [
+      { row: 0, column: 0, formula: 'SEQUENCE(3)', arrayRef: 'A1:A3', value: 1 },
+      { row: 1, column: 0, value: 2 },
+      { row: 2, column: 0, value: 3 },
+      { row: 0, column: 3, formula: 'SUM(A1:A3)', value: 6 },
+    ]
+    ;(globalThis as { window?: unknown }).window = {
+      desktopApi: {
+        readWorkbookFormulas: async () => ({
+          truncated: false,
+          indexingComplete: true,
+          cells: [
+            { row: 0, column: 0, formula: 'SEQUENCE(3)' },
+            { row: 0, column: 3, formula: 'SUM(A1:A3)' },
+          ],
+          sharedGroups: [],
+        }),
+        readWorkbookRange: async () => rangeReply(allCells),
+      },
+    }
+
+    await activateFormulaClosure(runtime as never, { current: state }, () => undefined)
+    expect(state.closure.status).toBe('active')
+
+    // Now test a stored spill whose extra cells genuinely exceed CLOSURE_MAX_CELLS.
+    const overState = makeState()
+    ;(globalThis as { window?: unknown }).window = {
+      desktopApi: {
+        readWorkbookFormulas: async () => ({
+          truncated: false,
+          indexingComplete: true,
+          cells: [{ row: 0, column: 0, formula: 'SEQUENCE(60000)' }],
+          sharedGroups: [],
+        }),
+        readWorkbookRange: async () =>
+          rangeReply([
+            { row: 0, column: 0, formula: 'SEQUENCE(60000)', arrayRef: 'A1:A60000', value: 1 },
+          ]),
+      },
+    }
+    await activateFormulaClosure(runtime as never, { current: overState }, () => undefined)
+    expect(overState.closure.status).toBe('unavailable')
+  })
+
+  it('pinStreamedPrecedents pins spilled cells, fails closed past budget, and skips journaled anchors', async () => {
+    const allCells = [
+      { row: 9999, column: 0, formula: 'SEQUENCE(3)', arrayRef: 'A10000:A10002', value: 1 },
+      { row: 10000, column: 0, value: 2 },
+      { row: 10001, column: 0, value: 3 },
+    ]
+    ;(globalThis as { window?: unknown }).window = {
+      desktopApi: {
+        readWorkbookRange: async ({ range }: { range: { startRow: number; endRow: number } }) =>
+          rangeReply(
+            allCells.filter((cell) => cell.row >= range.startRow && cell.row <= range.endRow),
+          ),
+      },
+    }
+    const state = makeState()
+    const { grid, runtime } = makeWorksheet('sheet-1')
+    const needs = new Map([['sheet-1', new Set([cellKey(9999, 0)])]])
+
+    const ok = await pinStreamedPrecedents(runtime as never, { current: state }, needs)
+
+    expect(ok).toBe(true)
+    expect(state.closure.pinned.get('sheet-1')?.get('10000:0')).toEqual({ v: 2 })
+    expect(state.closure.pinned.get('sheet-1')?.get('10001:0')).toEqual({ v: 3 })
+    expect((grid.get('9999:0')?.custom as Record<string, unknown>)?.[SPILL_KEY]).toEqual([2, 0, 1])
+
+    // Failure path: journaled anchor must not have its edit clobbered or regain custom.spill.
+    const journaled = new Map([['sheet-1', new Map([['9999:0', { hasValue: true, value: 99 }]])]])
+    const jState = makeState(journaled)
+    const { grid: jGrid, runtime: jRuntime } = makeWorksheet('sheet-1')
+    jGrid.set('9999:0', { v: 99 })
+    expect(await pinStreamedPrecedents(jRuntime as never, { current: jState }, needs)).toBe(true)
+    expect(jGrid.get('9999:0')?.custom).toBeUndefined()
+    expect(jState.closure.pinned.get('sheet-1')?.has('9999:0')).toBe(false)
+
+    // Failure path: spill exceeding remaining budget fails closed without patching.
+    const bState = makeState()
+    const full = new Map<string, { v: number }>()
+    for (let i = 0; i < CLOSURE_MAX_CELLS - 1; i += 1) full.set(`${i}:1`, { v: 0 })
+    bState.closure.pinned.set('sheet-1', full)
+    const { grid: bGrid, runtime: bRuntime } = makeWorksheet('sheet-1')
+    expect(await pinStreamedPrecedents(bRuntime as never, { current: bState }, needs)).toBe(false)
+    expect(bGrid.size).toBe(0)
   })
 })
