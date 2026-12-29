@@ -292,6 +292,7 @@ export const ko = {
   appSparklineNeedsCols:
     '데이터를 두 열 이상 선택하십시오. 행마다 스파크라인이 하나씩 만들어져 선택 영역 오른쪽 열에 배치됩니다.',
   appSparklineNoSpace: '선택 영역 오른쪽에 스파크라인을 배치할 공간이 없습니다.',
+  appUndoneKept: '저장된 파일에는 저장 중에 실행 취소했거나 제거한 내용이 남아 있습니다. 시트를 확인하세요.',
   appSparklineOutsideGrid: '스파크라인 대상 셀이 워크시트 그리드 밖에 있습니다.',
   appSparklinesInserted:
     '스파크라인 {count}개를 삽입했습니다(선택 영역 오른쪽 열). ⌘S로 파일에 저장합니다.',

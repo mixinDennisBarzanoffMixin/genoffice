@@ -3973,6 +3973,7 @@ async function stream(
         hiddenRowsInfo(state, sheetId),
       )
       if (!state.flags.preloadRunning) state.loadedRanges.set(sheetId, range)
+      state.onCellsLoaded?.()
       return
     }
     const availableEndRow =
@@ -4025,6 +4026,7 @@ async function stream(
           !waitForRequestedRange && !hasStructuralOps && mapped.screen.merges.length === 0,
         )
         if (!state.flags.preloadRunning) state.loadedRanges.set(sheetId, availableRange)
+        state.onCellsLoaded?.()
         patchedRange = availableRange
         // Partial recalc windows follow the user: far outside the anchored
         // window the grid would show raw (possibly poisoned) file cache —
@@ -6985,6 +6987,7 @@ async function preloadEntireWorkbookInner(
   }
   if (lazyWorkbookRef.current === state) {
     state.flags.preloadComplete = true
+    state.onCellsLoaded?.()
     if (state.formulaMode) {
       state.closure.pinned.clear()
       state.recalc.overlay.clear()

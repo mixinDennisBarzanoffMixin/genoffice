@@ -7,14 +7,22 @@ import {
   rekeyRedactionStates,
   type SheetRedactionState,
 } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
-import type { WorkbookFile } from '../shared/desktop-api'
+import type {
+  WorkbookFile,
+  WorkbookPivotAdd,
+  WorkbookTableAdd,
+  WorkbookTableEdit,
+  WorkbookVisualObject,
+} from '../shared/desktop-api'
 import {
   markSaved,
   snapshotJournalCells,
   type EditJournal,
   type JournalCellSnapshot,
   type SheetJournal,
+  type VisualEditEntry,
 } from './edit-journal'
+import { readdress } from './saved-address'
 import { forgetRemoved } from './shift-pending'
 
 export interface SentSnapshot extends JournalCellSnapshot {
@@ -23,10 +31,19 @@ export interface SentSnapshot extends JournalCellSnapshot {
   readonly additions: ReadonlySet<unknown>
   /** The write carries picture or chart changes, whose undo steps go stale. */
   readonly drawings: boolean
+  /** The added sparklines, pictures in cells and fills it writes: taken back, they stay in the file. */
+  readonly placed: readonly Placed[]
+  /** Added tables, pivot tables and visuals as they were written: the journal's own change in place. */
+  readonly tables: ReadonlyMap<WorkbookTableAdd, WorkbookTableAdd>
+  readonly pivots: ReadonlyMap<WorkbookPivotAdd, WorkbookPivotAdd>
+  readonly visuals: ReadonlyMap<string, WorkbookVisualObject>
+  /** Changes to what the file held, under the keys a later change of them merges into. */
+  readonly tableEdits: ReadonlyMap<string, WorkbookTableEdit>
+  readonly visualEdits: ReadonlyMap<string, VisualEditEntry>
 }
 
-/** Entries new to the file: a later write can send one on its own. */
-function created(journal: EditJournal): unknown[] {
+/** What would be written twice if a later save sent it again. */
+function additions(journal: EditJournal): unknown[] {
   return [
     ...journal.tableAdds,
     ...journal.pivotAdds,
@@ -37,25 +54,28 @@ function created(journal: EditJournal): unknown[] {
     ...[...journal.bulkConstantFills.values()].flat().map((fill) => fill.journalId),
     ...journal.projectQueries.values(),
     ...journal.removedConnections,
-  ]
-}
-
-function additions(journal: EditJournal): unknown[] {
-  return [
-    ...created(journal),
     ...journal.tableEdits.values(),
     ...journal.chartEdits.values(),
     ...journal.visualEdits.values(),
   ]
 }
 
-/**
- * Whether something was added that the write in `sent` does not have. Changes to
- * what the file holds do not count: they name it by the table name or drawing
- * position it had before that write.
- */
-export function hasLateAdditions(journal: EditJournal, sent: SentSnapshot): boolean {
-  return created(journal).some((item) => !sent.additions.has(item))
+export interface Placed {
+  readonly id: string | number
+  readonly sheetId: string
+  /** Set for a picture in a cell. */
+  readonly row?: number
+  readonly column?: number
+}
+
+export function placed(journal: EditJournal): Placed[] {
+  return [
+    ...journal.sparklineAdds.map(({ id, sheetId }) => ({ id, sheetId })),
+    ...journal.cellImageAdds.map(({ id, sheetId, row, column }) => ({ id, sheetId, row, column })),
+    ...[...journal.bulkConstantFills.values()]
+      .flat()
+      .map((fill) => ({ id: fill.journalId, sheetId: fill.sheetId })),
+  ]
 }
 
 export function snapshotSent(journal: EditJournal): SentSnapshot {
@@ -70,6 +90,12 @@ export function snapshotSent(journal: EditJournal): SentSnapshot {
       orderDirty: journal.sheets.orderDirty,
     },
     additions: new Set(additions(journal)),
+    placed: placed(journal),
+    tables: new Map(journal.tableAdds.map((table) => [table, structuredClone(table)])),
+    pivots: new Map(journal.pivotAdds.map((pivot) => [pivot, structuredClone(pivot)])),
+    visuals: new Map(journal.visualAdds.map((visual) => [visual.id, structuredClone(visual)])),
+    tableEdits: new Map(journal.tableEdits),
+    visualEdits: new Map(journal.visualEdits),
     drawings:
       journal.visualAdds.length > 0 ||
       journal.visualEdits.size > 0 ||
@@ -82,15 +108,20 @@ function drop<T>(items: T[], gone: (item: T) => boolean): void {
   items.splice(0, items.length, ...items.filter((item) => !gone(item)))
 }
 
-function forget(journal: EditJournal, sent: SentSnapshot): void {
+function forget(journal: EditJournal, sent: SentSnapshot, again: ReadonlySet<string>): void {
   const held = (item: unknown) => sent.additions.has(item)
   forgetRemoved(journal, held)
   drop(journal.tableAdds, held)
   drop(journal.pivotAdds, held)
   drop(journal.cellImageAdds, (image) => held(image.id))
-  drop(journal.visualAdds, (visual) => held(visual.id))
+  drop(journal.visualAdds, (visual) => held(visual.id) && !again.has(visual.id))
   drop(journal.sparklineAdds, (sparkline) => held(sparkline.id))
-  for (const map of [journal.tableEdits, journal.chartEdits, journal.visualEdits, journal.projectQueries]) {
+  for (const map of [
+    journal.tableEdits,
+    journal.chartEdits,
+    journal.visualEdits,
+    journal.projectQueries,
+  ]) {
     for (const [key, value] of map) if (held(value)) map.delete(key)
   }
   for (const [sheetId, fills] of journal.bulkConstantFills) {
@@ -191,9 +222,7 @@ export function rebaseJournal(
   before: WorkbookFile,
   file: WorkbookFile,
   moved: boolean,
-): void {
-  markSaved(journal, sent)
-  forget(journal, sent)
+): WorkbookVisualObject[] {
   const sheets = journal.sheets
   const original = (sheetId: string) => find(journal, before, sheetId)
   for (const [sheetId, sheet] of sent.sheets.added) {
@@ -205,6 +234,10 @@ export function rebaseJournal(
     sheets.added.delete(sheetId)
     if (name !== undefined && name !== sheet.name) sheets.renamed.set(sheetId, name)
   }
+  // Read while the written ops still say which came later.
+  const { again, drawn } = readdress(journal, sent, file)
+  markSaved(journal, sent)
+  forget(journal, sent, again)
   settle(sheets.renamed, sent.sheets.renamed, (sheetId) => must(journal, before, sheetId).name)
   // Back under its old name: nothing to rename.
   for (const [sheetId, name] of sheets.renamed) {
@@ -224,6 +257,7 @@ export function rebaseJournal(
     purge(journal, sheetId)
   }
   sheets.orderDirty = moved
+  return drawn
 }
 
 /** A save request in the ids the file has: sheets added by an earlier save keep their grid ids. */

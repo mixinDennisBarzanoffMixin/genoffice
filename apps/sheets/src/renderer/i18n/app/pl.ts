@@ -305,6 +305,8 @@ export const pl = {
   appSparklineNeedsCols:
     'Zaznacz co najmniej dwie kolumny danych — jeden wykres przebiegu w czasie na wiersz, umieszczony w kolumnie na prawo od zaznaczenia.',
   appSparklineNoSpace: 'Brak miejsca na wykresy przebiegu w czasie na prawo od zaznaczenia.',
+  appUndoneKept:
+    'Zapisany plik nadal zawiera coś, co cofnięto lub usunięto podczas zapisywania. Sprawdź arkusz.',
   appSparklineOutsideGrid: 'Komórki docelowe wykresów przebiegu w czasie leżą poza siatką arkusza.',
   appSparklinesInserted:
     'Wstawiono {count} wykres(y) przebiegu w czasie w kolumnie na prawo od zaznaczenia — ⌘S zapisuje do pliku.',

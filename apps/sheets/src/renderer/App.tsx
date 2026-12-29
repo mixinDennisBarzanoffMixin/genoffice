@@ -5577,7 +5577,10 @@ export function App({
     const previous = lazyWorkbookRef.current
     if (previous) {
       clearLazyState(previous)
-      void window.desktopApi.closeWorkbook(previous.file.sessionId).catch(() => undefined)
+      // A save reopens the file it already took over: that session is the one being opened.
+      if (previous.file.sessionId !== selected.sessionId) {
+        void window.desktopApi.closeWorkbook(previous.file.sessionId).catch(() => undefined)
+      }
     }
     if (demoVisualInstallTimerRef.current) {
       clearTimeout(demoVisualInstallTimerRef.current)
@@ -5617,6 +5620,18 @@ export function App({
       appliedDvSheets: new Set(),
       decorationsPendingSheets: new Set(),
       mergedSheets: new Set(),
+      // Sparklines copy the values when they are drawn.
+      onCellsLoaded: () => {
+        const runtime = univerRef.current
+        if (runtime) {
+          queueSparklineInstall(
+            runtime,
+            lazyWorkbookRef,
+            sparklineDisposablesRef,
+            sparklineTimerRef,
+          )
+        }
+      },
       ...(progressive
         ? {
             deferredSparklines: new Map(),

@@ -7,7 +7,6 @@
  */
 import type { WorkbookFile, WorkbookFilterState, WorkbookSaveRequest } from '../shared/desktop-api'
 import {
-  hasLateStructuralChanges,
   isSheetRemoved,
   journalSize,
   type StructuralJournalOp,
@@ -44,7 +43,9 @@ import {
   takeLate,
   type ViewRestore,
 } from './save-handover'
-import { hasLateAdditions, rebaseJournal, snapshotSent, underSavedIds } from './saved-journal'
+import { untilTyped } from './typed-before-load'
+import { takenBack } from './saved-address'
+import { rebaseJournal, snapshotSent, underSavedIds } from './saved-journal'
 import type { WorkbookTransition } from './formula-runtime'
 import type { CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
@@ -215,38 +216,13 @@ export async function handleSave(...args: Parameters<typeof save>): Promise<Save
   }
 }
 
-async function save(
-  ctx: SaveContext,
-  mode: 'save' | 'save-as' | 'recovery',
-  quiet = false,
-  explicitTarget?: { path: string; overwrite: boolean },
-  defaultName?: string,
-  pass = 0,
-): Promise<SaveOutcome> {
-  const state = ctx.lazyWorkbookRef.current
-  // The engine calculates after an edit lands: a save that reads it without
-  // waiting would store the results from before the last edit.
-  // In manual calculation an edit calculates nothing, so the server answers.
-  const calculated =
-    state?.formulaMode === true &&
-    state.flags.preloadComplete &&
-    !isManualCalculation(ctx.univerRef.current) &&
-    ctx.univerRef.current !== null &&
-    (await formulasApplied(ctx.univerRef.current, FORMULA_SETTLE_TIMEOUT_MS))
-  if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
-  if (!state) {
-    if (mode !== 'recovery') ctx.setMessage(t('appDemoNoSave'))
-    return { ok: false }
-  }
-  const aliases = state.editJournal.aliases
-  const edits = underSavedIds(toSaveEdits(state.editJournal), aliases)
-  const cellsAtSave = snapshotSent(state.editJournal)
-  // From here an undo is a change of its own: the request already holds the op it takes back.
-  if (mode !== 'recovery') {
-    for (const ops of cellsAtSave.structuralOps.values()) {
-      for (const op of ops) state.editJournal.sending.add(op)
-    }
-  }
+type Changes = ReturnType<typeof collectChanges>
+
+/**
+ * Everything a save writes besides cell values and formula results, as the
+ * journal and the grid have it now. Throws when the filters cannot be read.
+ */
+function collectChanges(ctx: SaveContext, state: LazyWorkbookState) {
   const bulkConstantFills = toSaveBulkConstantFills(state.editJournal)
   const structuralOps = toSaveStructuralOps(state.editJournal)
   const chartEdits = toSaveChartEdits(state.editJournal)
@@ -258,21 +234,8 @@ async function save(
   const pivotAdditions = toSavePivotAdds(state.editJournal)
   const sparklineAdditions = toSaveSparklineAdds(state.editJournal)
   const sheetOps = toSaveSheetOps(state.editJournal)
-  if (mode !== 'recovery') {
-    for (const op of sheetOps) {
-      if (op.kind === 'remove-sheet') state.editJournal.deleting.add(op.sheetId)
-    }
-  }
   const hyperlinkEdits = toSaveHyperlinkEdits(state.editJournal)
-  let filterStates: WorkbookFilterState[]
-  try {
-    filterStates = collectFilterStates(ctx.univerRef.current, state)
-  } catch (error: unknown) {
-    const failed = error instanceof Error ? error.message : t('appFilterSnapshotFailed')
-    ctx.setMessage(failed)
-    if (mode !== 'recovery' && !quiet) showToast(failed, 'error')
-    return { ok: false }
-  }
+  const filterStates: WorkbookFilterState[] = collectFilterStates(ctx.univerRef.current, state)
   const cfStates = collectCfStates(ctx.univerRef.current, state)
   const dvStates = collectDvStates(ctx.univerRef.current, state)
   const sheetProtections = [...state.editJournal.sheetProtection]
@@ -325,16 +288,6 @@ async function save(
             ? {}
             : { fonts: state.editJournal.theme.fonts }),
         }
-  // What the server's engine cannot calculate is stored from the grid's, which
-  // holds a complete model only for a fully loaded workbook. The external-link
-  // values are the fresher of the two, so they come last.
-  const workbook = ctx.univerRef.current?.univerAPI.getActiveWorkbook()
-  const formulaValues = [
-    ...(calculated && workbook && ctx.readCells
-      ? engineFormulaValues(workbook, ctx.readCells)
-      : []),
-    ...externalLinkFormulaValues(state),
-  ]
   // Withheld cells travel in a package part of their own, so they ride with
   // this save rather than in the journal. Copied into the request's own shape
   // so the renderer never hands main a readonly view of its state.
@@ -346,6 +299,140 @@ async function save(
   // Slicer panels only ride the save when the session changed something
   // slicer-related (create/edit/delete); null keeps every file part raw.
   const slicerState = ctx.slicerState?.() ?? null
+  // Sheet ops rebuild workbook.xml's tab list, so the save needs the final
+  // on-screen order.
+  const sheetOrder =
+    sheetOps.length === 0
+      ? []
+      : (ctx.univerRef.current?.univerAPI
+          .getActiveWorkbook()
+          ?.getSheets()
+          .map((sheet) => sheet.getSheetId()) ?? [])
+  return {
+    bulkConstantFills,
+    structuralOps,
+    chartEdits,
+    visualEdits,
+    visualAdditions,
+    cellImageAdditions,
+    tableAdditions,
+    tableEdits,
+    pivotAdditions,
+    sparklineAdditions,
+    sheetOps,
+    sheetOrder,
+    hyperlinkEdits,
+    filterStates,
+    cfStates,
+    dvStates,
+    sheetProtections,
+    pageSetupStates,
+    noteStates,
+    pivotCacheRefreshPaths,
+    removedConnections,
+    projectQueries,
+    pivotRefreshUpdates,
+    definedNamesState,
+    workbookProtectionState,
+    protectedRangeStates,
+    themeState,
+    redactionStates,
+    slicerState,
+  }
+}
+
+async function save(
+  ctx: SaveContext,
+  mode: 'save' | 'save-as' | 'recovery',
+  quiet = false,
+  explicitTarget?: { path: string; overwrite: boolean },
+  defaultName?: string,
+  pass = 0,
+): Promise<SaveOutcome> {
+  const state = ctx.lazyWorkbookRef.current
+  // The engine calculates after an edit lands: a save that reads it without
+  // waiting would store the results from before the last edit.
+  // In manual calculation an edit calculates nothing, so the server answers.
+  const calculated =
+    state?.formulaMode === true &&
+    state.flags.preloadComplete &&
+    !isManualCalculation(ctx.univerRef.current) &&
+    ctx.univerRef.current !== null &&
+    (await formulasApplied(ctx.univerRef.current, FORMULA_SETTLE_TIMEOUT_MS))
+  if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
+  if (!state) {
+    if (mode !== 'recovery') ctx.setMessage(t('appDemoNoSave'))
+    return { ok: false }
+  }
+  const aliases = state.editJournal.aliases
+  const edits = underSavedIds(toSaveEdits(state.editJournal), aliases)
+  const cellsAtSave = snapshotSent(state.editJournal)
+  // From here an undo is a change of its own: the request already holds the op it takes back.
+  if (mode !== 'recovery') {
+    for (const ops of cellsAtSave.structuralOps.values()) {
+      for (const op of ops) state.editJournal.sending.add(op)
+    }
+  }
+  // A copy: the journal changes its objects in place, also while they are being written.
+  let sent: Changes
+  try {
+    sent = structuredClone(collectChanges(ctx, state))
+  } catch (error: unknown) {
+    const failed = error instanceof Error ? error.message : t('appFilterSnapshotFailed')
+    ctx.setMessage(failed)
+    if (mode !== 'recovery' && !quiet) showToast(failed, 'error')
+    return { ok: false }
+  }
+  const {
+    bulkConstantFills,
+    structuralOps,
+    chartEdits,
+    visualEdits,
+    visualAdditions,
+    cellImageAdditions,
+    tableAdditions,
+    tableEdits,
+    pivotAdditions,
+    sparklineAdditions,
+    sheetOps,
+    sheetOrder,
+    hyperlinkEdits,
+    filterStates,
+    cfStates,
+    dvStates,
+    sheetProtections,
+    pageSetupStates,
+    noteStates,
+    pivotCacheRefreshPaths,
+    removedConnections,
+    projectQueries,
+    pivotRefreshUpdates,
+    definedNamesState,
+    workbookProtectionState,
+    protectedRangeStates,
+    themeState,
+    redactionStates,
+    slicerState,
+  } = sent
+  if (mode !== 'recovery') {
+    for (const op of sheetOps) {
+      if (op.kind === 'remove-sheet') state.editJournal.deleting.add(op.sheetId)
+    }
+    // A sheet added and removed again is in no op, and the write leaves out what it holds.
+    for (const sheetId of state.editJournal.sheets.removed) {
+      if (state.editJournal.sheets.added.has(sheetId)) state.editJournal.deleting.add(sheetId)
+    }
+  }
+  // What the server's engine cannot calculate is stored from the grid's, which
+  // holds a complete model only for a fully loaded workbook. The external-link
+  // values are the fresher of the two, so they come last.
+  const workbook = ctx.univerRef.current?.univerAPI.getActiveWorkbook()
+  const formulaValues = [
+    ...(calculated && workbook && ctx.readCells
+      ? engineFormulaValues(workbook, ctx.readCells)
+      : []),
+    ...externalLinkFormulaValues(state),
+  ]
   // External-link breaks/retargets are one-shot: the panel sets them, this
   // save carries them, and the caller clears them once it settles.
   const externalLinkOps = ctx.externalLinkOps?.() ?? null
@@ -494,15 +581,6 @@ async function save(
     }
     csvContent = serialized
   }
-  // Sheet ops rebuild workbook.xml's tab list, so the save needs the final
-  // on-screen order.
-  const sheetOrder =
-    sheetOps.length === 0
-      ? []
-      : (ctx.univerRef.current?.univerAPI
-          .getActiveWorkbook()
-          ?.getSheets()
-          .map((sheet) => sheet.getSheetId()) ?? [])
   if (sheetOps.length > 0 && sheetOrder.length === 0) {
     if (mode !== 'recovery') {
       ctx.setMessage(t('appSheetOrderReadFailed'))
@@ -665,38 +743,75 @@ async function save(
       return { ok: true, ...(result.file.path !== undefined ? { path: result.file.path } : {}) }
     }
     const written = { cells: edits.length, total, structuralOps, sheetOps }
+    // What a save would write now. Nothing when something made meanwhile cannot be saved: the written
+    // file is taken all the same, and the next pass says why, with nothing written.
+    const current = () => {
+      try {
+        return collectChanges(ctx, state)
+      } catch {
+        return undefined
+      }
+    }
+    // Undone or removed while it was being written, and no later save can say so.
+    const kept = (now: Changes | undefined) =>
+      now !== undefined && takenBack(state.editJournal, state.file, cellsAtSave, sent, now)
+    // Said last: a later toast would take its place.
+    const warn = (lost: boolean) => {
+      if (lost) showToast(t('appUndoneKept'), 'error')
+    }
     // Saves again what was done while `file` was being written, on the grid as
     // it stands: null when nothing needs that.
-    const again = async (file: WorkbookFile, reinstall: boolean): Promise<SaveOutcome | null> => {
+    const again = async (
+      file: WorkbookFile,
+      reinstall: boolean,
+      stale: boolean,
+    ): Promise<SaveOutcome | null> => {
       // A reinstall waits for the open cell, and ending that edit can change rows
       // or sheets: look for late changes only once it is done.
+      await untilTyped()
       await untilCellDone(ctx.univerRef.current, () => ctx.lazyWorkbookRef.current === state)
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
-      const slicersLate =
-        JSON.stringify(ctx.slicerState ? ctx.slicerState() : null) !== JSON.stringify(slicerState)
-      // A table, pivot table or query made meanwhile is in no file yet, and a reinstall would forget it.
+      // What the write does not hold must not go with the grid: read what a save
+      // would write now, which covers every kind of change there is.
+      const now = current()
       const late =
-        hasLateAdditions(state.editJournal, cellsAtSave) ||
-        hasLateStructuralChanges(state.editJournal, cellsAtSave) ||
-        movedTabs(ctx, state, sheetOrder) ||
-        slicersLate
-      if (!late) return null
-      // Slicer parts and pivot ranges are read back only by a reinstall.
-      if (reinstall || slicerState !== null || slicersLate || state.pivotDefinitions.size > 0) {
+        now &&
+        (Object.keys(sent) as (keyof Changes)[]).filter(
+          (key) => JSON.stringify(now[key]) !== JSON.stringify(sent[key]),
+        )
+      if (late?.length === 0) return null
+      // Only rows, columns and tabs are settled in a grid that stays; the rest is
+      // read back by a reinstall, as are slicer parts and pivot ranges.
+      if (
+        reinstall ||
+        slicerState !== null ||
+        state.pivotDefinitions.size > 0 ||
+        !late ||
+        late.some((key) => !['structuralOps', 'sheetOps', 'sheetOrder'].includes(key))
+      ) {
         state.flags.reinstall = true
       }
+      const lost = kept(now)
       takeLate(ctx, state, { snapshot: cellsAtSave, order: sheetOrder }, file)
       if (slicerState !== null) await ctx.slicersWritten?.(slicerState, file)
+      // A filter put on and taken off again leaves its sheet marked, with nothing to send for it.
+      const left = current()
+      for (const sheetId of left ? state.editJournal.filterDirty : []) {
+        if (!left!.filterStates.some((item) => item.sheetId === sheetId)) {
+          state.editJournal.filterDirty.delete(sheetId)
+        }
+      }
       // Given up only now: the journal has to say what the written file lacks.
       if (pass >= MAX_LATE_SAVE_PASSES) {
         const failed = t('appSaveFailed')
         ctx.setMessage(failed)
         if (!quiet) showToast(failed, 'error')
+        warn(lost)
         return { ok: false, error: failed }
       }
       // Link changes are one-shot and this save wrote them. Save As goes on as
       // a plain save of the file it named.
-      return handleSave(
+      const next = await handleSave(
         { ...ctx, externalLinkOps: () => null },
         'save',
         quiet,
@@ -704,6 +819,20 @@ async function save(
         undefined,
         pass + 1,
       )
+      // What was done meanwhile can cancel out: the next pass has nothing to write, and the file as
+      // written is shown.
+      if (next.reason !== 'no-edits' || ctx.lazyWorkbookRef.current !== state) {
+        warn(lost)
+        return next
+      }
+      // From here, not from the write: what is typed during the reopen is carried over.
+      const settled = snapshotSent(state.editJournal)
+      if (!(await reopenCarryingLateEdits(ctx, state, settled, file))) return { ok: false }
+      const saved = t(stale ? 'appSavedStale' : 'appSaved')
+      ctx.setMessage(saved)
+      if (stale) showToast(saved, 'error')
+      warn(lost)
+      return { ok: true, ...(file.path !== undefined ? { path: file.path } : {}) }
     }
     if (!splitSave) {
       // A save the grid already matches: reinstalling it would drop whatever is
@@ -729,7 +858,11 @@ async function save(
         ctx.setPendingEdits?.(journalSize(state.editJournal))
         return done()
       }
-      const more = await again(result.file, mode !== 'save' || !gridHolds(written))
+      const more = await again(
+        result.file,
+        mode !== 'save' || !gridHolds(written),
+        result.formulaCache.kind === 'not_refreshed',
+      )
       if (more) return more
       // Cross-save undo: carry the Univer undo stack over the session swap.
       // Saves with sheet add/remove/rename ops opt out — sheets created this
@@ -749,14 +882,17 @@ async function save(
     }
     // The second write failed: the grid holds what it left out and what was done
     // since, so it stays and takes the first write's file, to be saved again.
-    const keep = async () => {
+    const keep = async (): Promise<boolean> => {
       await untilCellDone(ctx.univerRef.current, () => ctx.lazyWorkbookRef.current === state)
-      if (ctx.lazyWorkbookRef.current !== state) return
+      if (ctx.lazyWorkbookRef.current !== state) return false
       state.flags.reinstall = true
+      const lost = kept(current())
       const held = new Set<unknown>([
         ...(heldPivots.length > 0 ? state.editJournal.pivotAdds : []),
         ...(heldTables.length > 0 ? state.editJournal.tableAdds : []),
-        ...heldTableEdits,
+        ...[...cellsAtSave.tableEdits.values()].filter(
+          (edit) => heldTableEdits.length > 0 && edit.area !== undefined,
+        ),
         ...(heldQueries.length > 0 ? state.editJournal.projectQueries.values() : []),
       ])
       const additions = new Set([...cellsAtSave.additions].filter((item) => !held.has(item)))
@@ -766,6 +902,7 @@ async function save(
         { snapshot: { ...cellsAtSave, additions }, order: sheetOrder },
         result.file,
       )
+      return lost
     }
     // Two-phase saves reopen twice with structural entanglement; v1 does not
     // carry undo history across them (and clears any stale stash).
@@ -822,22 +959,27 @@ async function save(
       )
       .catch(async (error: unknown) => {
         if (ctx.lazyWorkbookRef.current !== state) return null
-        await keep()
+        const lost = await keep()
         const failed = t('appSaveSecondFailed', {
           reason: error instanceof Error ? error.message : String(error),
         })
         ctx.setMessage(failed)
         if (!quiet) showToast(failed, 'error')
+        warn(lost)
         return null
       })
     if (!second) return { ok: false }
     if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
     if (second.canceled) {
-      await keep()
+      warn(await keep())
       ctx.setMessage(t('appSaveSecondCanceled'))
       return { ok: false }
     }
-    const more = await again(second.file, true)
+    const more = await again(
+      second.file,
+      true,
+      [result.formulaCache.kind, second.formulaCache.kind].includes('not_refreshed'),
+    )
     if (more) return more
     if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, second.file))) {
       return { ok: false }

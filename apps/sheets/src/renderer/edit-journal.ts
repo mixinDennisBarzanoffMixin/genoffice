@@ -2597,19 +2597,6 @@ export function snapshotJournalCells(journal: EditJournal): JournalCellSnapshot 
   }
 }
 
-export function hasLateStructuralChanges(
-  journal: EditJournal,
-  snapshot: JournalCellSnapshot,
-): boolean {
-  if (JSON.stringify(toSaveSheetOps(journal)) !== snapshot.sheetOps) return true
-  if (journal.structuralOps.size !== snapshot.structuralOps.size) return true
-  for (const [sheetId, ops] of journal.structuralOps) {
-    const prior = snapshot.structuralOps.get(sheetId)
-    if (ops.length !== (prior === undefined ? 0 : prior.length)) return true
-  }
-  return false
-}
-
 /// Copies into `into` every cell entry of `journal` that was recorded (or
 /// merged) after `snapshot` was taken. Each merge allocates a new entry
 /// object, so identity against the snapshot is the change test. A sheet

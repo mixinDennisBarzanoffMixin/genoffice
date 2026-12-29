@@ -12,6 +12,8 @@ import {
 } from './edit-journal'
 import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
 import { growGridTo } from './grid-growth'
+import { movedAnchors } from './saved-address'
+import { forgetFileTableNames } from './table-design'
 import { dropClosureUndo, dropUndo } from './undo-carry'
 import { rebaseJournal, rekeyWritten, type SentSnapshot } from './saved-journal'
 import type { SaveContext } from './save-actions'
@@ -92,9 +94,18 @@ export function takeLate(
 ): void {
   const before = state.file
   const moved = movedTabs(ctx, state, sent.order)
-  rebaseJournal(state.editJournal, sent.snapshot, before, file, moved)
+  // Anchors the write took out of a drawing move the ones after them.
+  const anchor = movedAnchors(sent.snapshot)
+  const visuals = state.file.visuals.flatMap((visual) => {
+    const next = anchor(visual)
+    return next ? [next] : []
+  })
+  forgetFileTableNames(state)
+  const drawn = rebaseJournal(state.editJournal, sent.snapshot, before, file, moved)
   ctx.rekeyRedactions?.((marks) => rekeyWritten(marks, state.editJournal, sent.snapshot, before))
   ctx.adoptSavedSession(file, sent.snapshot.structuralOps)
+  // With what the write added: until a reinstall the grid shows it, and it can be changed again.
+  state.file.visuals = [...visuals, ...drawn]
   ctx.setPendingEdits?.(journalSize(state.editJournal))
   // The file no longer has a removed sheet's cells, so no step may bring it
   // back, also when the save that follows fails and the grid stays.

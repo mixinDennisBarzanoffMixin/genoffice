@@ -272,6 +272,7 @@ export const he = {
   appSparklineNeedsCols:
     'בחר לפחות שתי עמודות נתונים — תרשים זעיר אחד לכל שורה, בעמודה שמימין לבחירה.',
   appSparklineNoSpace: 'אין מקום לתרשימים זעירים מימין לבחירה.',
+  appUndoneKept: 'הקובץ שנשמר עדיין מכיל משהו שביטלת או הסרת בזמן השמירה. בדוק את הגיליון.',
   appSparklineOutsideGrid: 'תאי היעד של התרשימים הזעירים נמצאים מחוץ לרשת הגיליון.',
   appSparklinesInserted: '{count} תרשימים זעירים הוספו בעמודה שמימין לבחירה — ⌘S שומר לקובץ.',
   appSaveHeldStranded:
