@@ -1185,8 +1185,16 @@ export function assignSections(blocks: BlockBox[], sections: SectionInfo[]): voi
     let s = prev
     // an unsaved break closed its section, for what was typed after it and for the
     // half of a split paragraph after it, which has the docxIndex of the half before
-    for (let n = block.unsavedSectBreaksBefore ?? 0; n > 0 && sections[s]?.pendingBreak; n--)
+    for (let n = block.unsavedSectBreaksBefore ?? 0; n > 0; n--) {
+      if (
+        !sections[s]?.pendingBreak &&
+        sections[s + 1]?.pendingBreak &&
+        sections[s + 1]!.lastBlockIndex === sections[s]!.lastBlockIndex
+      )
+        s++
+      if (!sections[s]?.pendingBreak) break
       floor = s = Math.min(s + 1, sections.length - 1)
+    }
     if (block.docxIndex !== undefined) {
       const i = ends.findIndex((end) => block.docxIndex! <= end)
       s = Math.max(i >= 0 ? i : ends.length - 1, floor)

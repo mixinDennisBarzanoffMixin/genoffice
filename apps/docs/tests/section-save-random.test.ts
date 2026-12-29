@@ -258,13 +258,6 @@ function app(doc: Doc) {
     return ctx.sections.findIndex((s: SectionInfo) => sectionId(s) === id)
   }
 
-  /** a break the list does not show yet: the App saves at once, which reads it from the file */
-  let unlisted = false
-  const due = () => {
-    const was = unlisted
-    unlisted = false
-    return was
-  }
   /** margins of the sections above the last "This point forward" break, checked again after save */
   let above: { count: number; pages: ReturnType<typeof page>[] } | null = null
   const kept = () => {
@@ -320,7 +313,7 @@ function app(doc: Doc) {
       const target = caretSection()
       command(() => {
         const created = breakAtCaret(type, target)
-        return created && created.firstBlockIndex > created.lastBlockIndex ? target + 1 : target
+        return created?.keepsNextStart ? target + 1 : target
       })
       return `insert a ${type} break in section ${target}`
     },
@@ -462,7 +455,7 @@ function app(doc: Doc) {
     })
   }
 
-  return { COMMANDS, settle, screen, due, kept }
+  return { COMMANDS, settle, screen, kept }
 }
 
 /** what the saved file shows of every section, read as opening it would */
@@ -514,7 +507,7 @@ async function session(seed: number, steps: string[]) {
   const start = names[seed % names.length]!
   steps.push(`open ${start}`)
   const doc = await open(true, await STARTING[start]())
-  const { COMMANDS, settle, screen, due, kept } = app(doc)
+  const { COMMANDS, settle, screen, kept } = app(doc)
   const commands = Object.keys(COMMANDS)
 
   const check = async () => {
@@ -545,7 +538,7 @@ async function session(seed: number, steps: string[]) {
     steps.push(done)
     settle()
     const chance = pick(3) === 0
-    if (due() || chance || process.env.SECTION_EVERY) await check()
+    if (chance || process.env.SECTION_EVERY) await check()
   }
   await check()
   doc.editor.destroy()

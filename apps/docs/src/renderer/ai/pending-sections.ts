@@ -162,24 +162,39 @@ export function adoptCarriedBreaks(
   if (sections.length === 0) return null
   const out = [...sections]
   const added: number[] = []
+  const nextDocxAt: number[] = new Array(pmDoc.childCount).fill(Infinity)
+  let upcoming = Infinity
+  for (let i = pmDoc.childCount - 1; i >= 0; i--) {
+    nextDocxAt[i] = upcoming
+    const di = pmDoc.child(i).attrs?.docxIndex as number | null | undefined
+    if (di !== null && di !== undefined) upcoming = di
+  }
   let cur = 0
   let floor = 0
   let lastDocx = -1
   let afterClosed = false
-  pmDoc.forEach((node) => {
+  pmDoc.forEach((node, _offset, idx) => {
     const di = node.attrs?.docxIndex as number | null | undefined
     if (di !== null && di !== undefined) {
       lastDocx = di
       const s = out.findIndex((sec) => di <= sec.lastBlockIndex)
       cur = Math.max(s >= 0 ? s : Math.max(out.length - 1, 0), floor)
-      afterClosed = out[cur]?.lastBlockIndex === di && !out[cur]?.pendingBreak
-      if (afterClosed) cur = Math.min(cur + 1, Math.max(out.length - 1, 0))
+      afterClosed =
+        cur < out.length - 1 && out[cur]?.lastBlockIndex === di && !out[cur]?.pendingBreak
+      if (afterClosed) cur += 1
       return
     }
     const genXml = node.attrs?.genXml
     if (typeof genXml !== 'string' || !genXml.includes('<w:sectPr')) return
     const existing = out[cur]
-    if (existing?.pendingBreak && genXml.includes(existing.sectPrXml)) {
+    const nextDocx = nextDocxAt[idx] ?? Infinity
+    const fits = (end: number) =>
+      nextDocx > lastDocx ? lastDocx <= end && nextDocx > end : lastDocx === end
+    if (
+      existing?.pendingBreak &&
+      genXml.includes(existing.sectPrXml) &&
+      fits(existing.lastBlockIndex)
+    ) {
       cur = Math.min(cur + 1, Math.max(out.length - 1, 0))
       floor = cur
       afterClosed = false
@@ -231,8 +246,9 @@ export function pendingSectionAt(
       break
     }
   }
+  const { keepsNextStart: _keep, ...base } = owner
   return {
-    ...owner,
+    ...base,
     pendingBreak: true,
     pendingId: --pendingIds,
     sectPrXml,

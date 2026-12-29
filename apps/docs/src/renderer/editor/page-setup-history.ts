@@ -214,8 +214,7 @@ export function pageSetupChange(
   if (made >= 0 ? added !== 1 || !after.sections[made]?.pendingBreak : added !== 0) return null
   const undo: PageSetupPatch = {}
   const redo: PageSetupPatch = {}
-  const closingBreak =
-    made >= 0 && after.sections[made]!.firstBlockIndex > after.sections[made]!.lastBlockIndex
+  const closingBreak = made >= 0 && after.sections[made]!.keepsNextStart === true
   if (made >= 0) {
     const { sectPrXml, lastBlockIndex, pendingId } = after.sections[made]!
     redo.madeBreak = {
@@ -313,12 +312,13 @@ function withMadeBreak(sections: SectionInfo[], made: MadeBreak): SectionInfo[] 
   }
   const owner = sections[made.index]
   if (!owner) return sections
+  const { keepsNextStart: _keep, ...base } = owner
   const next = [...sections]
   next.splice(
     made.index,
     1,
     {
-      ...owner,
+      ...base,
       pendingBreak: true,
       pendingId: made.pendingId,
       sectPrXml: made.sectPrXml,

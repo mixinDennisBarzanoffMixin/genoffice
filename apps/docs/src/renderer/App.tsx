@@ -10972,7 +10972,7 @@ export function App({
         )
         if (!owner || !copyXml || !created) return null
         // insertSectionBreak committed the new section to state; the mirror follows
-        if (created.firstBlockIndex > created.lastBlockIndex) {
+        if (created.keepsNextStart) {
           ctx.sections[ownerIdx] = {
             ...owner,
             headerRefs: created.headerRefs,
@@ -11325,8 +11325,7 @@ export function App({
       armPageSetupUndo()
       const created = insertSectionBreak(type)
       if (created && pageSetupUndoRef.current)
-        pageSetupUndoRef.current.madeBreak =
-          activeSection + (created.firstBlockIndex > created.lastBlockIndex ? 1 : 0)
+        pageSetupUndoRef.current.madeBreak = activeSection + (created.keepsNextStart ? 1 : 0)
     },
     onPageColor: (next: string | null) => {
       armPageSetupUndo()
