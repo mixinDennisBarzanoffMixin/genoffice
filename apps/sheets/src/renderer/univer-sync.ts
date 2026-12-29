@@ -2053,7 +2053,9 @@ export async function activateFormulaClosure(
         degradeCostlyFormulas(state, entry.sheet.name, entry.cells),
         [],
         (row, col) =>
-          Boolean(known?.has(cellKey(row, col)) || spills.get(entry.sheet.id)?.has(cellKey(row, col))),
+          Boolean(
+            known?.has(cellKey(row, col)) || spills.get(entry.sheet.id)?.has(cellKey(row, col)),
+          ),
         CLOSURE_MAX_CELLS - closure.totalCells - added,
       )
       if (!extra) return giveUp()
@@ -2064,6 +2066,7 @@ export async function activateFormulaClosure(
       added += extra.size
     }
     if (spills.size > 0 && !fitsRemainingBudget(spills)) return giveUp()
+    const spillRanges: typeof ranges = []
     for (const [sheetId, keys] of spills) {
       const worksheet = workbook.getSheetBySheetId(sheetId)
       const sheet = state.file.sheets.find((candidate) => candidate.id === sheetId)
@@ -2073,7 +2076,7 @@ export async function activateFormulaClosure(
         if (!current()) return
         if (!compatible() || (root && !result.indexingComplete)) return giveUp()
         const picked = result.cells.filter((cell) => keys.has(cellKey(cell.row, cell.column)))
-        ranges.push({ worksheet, sheet, range, cells: picked, rows: result.rows })
+        spillRanges.push({ worksheet, sheet, range, cells: picked, rows: result.rows })
       }
     }
     // An edit may have pinned its own precedents during the reads.
@@ -2116,6 +2119,39 @@ export async function activateFormulaClosure(
             ? { f: cell.formula, v: cell.value }
             : { v: cell.value, ...installCustom(false, undefined, keptSpill(cell)) },
         )
+      }
+    }
+    // Install spilled cells after closure formulas with `pinned` passed so a
+    // spill bounding box overlapping a live formula never clears it.
+    for (const { worksheet, sheet, range, cells, rows } of spillRanges) {
+      const sheetId = sheet.id
+      let pinned = state.closure.pinned.get(sheetId)
+      if (!pinned) state.closure.pinned.set(sheetId, (pinned = new Map()))
+      const wanted = cells.filter((cell) => !pinned.has(`${cell.row}:${cell.column}`))
+      recordRowStyleKeys(state, sheetId, rows)
+      recordHiddenFileRows(state, sheetId, rows, range)
+      patchWorksheetRange(
+        worksheet,
+        undefined,
+        range,
+        wanted,
+        state.file.styles,
+        [],
+        sheet.tables,
+        sheet.pivotTables,
+        sheet.freeze,
+        false,
+        state.editJournal,
+        pinned,
+        undefined,
+        undefined,
+        sheetRowColStyleKeys(state, sheetId),
+        inheritedWrapLookup(state.file.styles, rows, sheet.columnWidths),
+        hiddenRowsInfo(state, sheetId),
+        false,
+      )
+      for (const cell of wanted) {
+        pinned.set(`${cell.row}:${cell.column}`, { v: cell.value })
       }
     }
     if (bySheet) {
@@ -2295,7 +2331,7 @@ export async function readCopySourceDirect(
 }
 
 /** Screen-space keys of spilled cells owned by stored-spill anchors in `cells`, or null if past `limit`. */
-export function storedSpillKeys(
+function storedSpillKeys(
   cells: readonly WorkbookRangeResult['cells'][number][],
   ops: readonly StructuralOp[],
   skip: (row: number, col: number) => boolean,
@@ -2306,7 +2342,7 @@ export function storedSpillKeys(
     const spill = keptSpill(cell, ops)[SPILL_KEY]
     if (!spill) continue
     const [rows, cols] = spill
-    if ((rows + 1) * (cols + 1) > limit + 1) return null
+    if ((rows + 1) * (cols + 1) > CLOSURE_MAX_CELLS + 1) return null
     for (let dr = 0; dr <= rows; dr += 1) {
       for (let dc = 0; dc <= cols; dc += 1) {
         if (dr === 0 && dc === 0) continue
@@ -2399,23 +2435,31 @@ function applyStagedPrecedents(
     hiddenRowsInfo(state, item.sheetId),
   )
   const suppressed = journalSuppression.active
+  const autoHeight = loadAutoHeightSuppression.active
   journalSuppression.active = true
+  loadAutoHeightSuppression.active = true
   try {
-    for (const cell of item.mapped.screen.cells) {
-      if (!item.pin.has(cellKey(cell.row, cell.column))) continue
-      const spill = keptSpill(cell, ops)
-      if (spill[SPILL_KEY]) {
-        const custom = item.worksheet.getSheet().getCellRaw(cell.row, cell.column)?.custom
-        item.worksheet
-          .getRange(cell.row, cell.column, 1, 1)
-          .setValues([[{ custom: { ...custom, ...spill } }]])
+    keepActiveSheet(item.worksheet, () => {
+      for (const cell of item.mapped.screen.cells) {
+        const coord = `${cell.row}:${cell.column}`
+        if (!item.pin.has(cellKey(cell.row, cell.column)) || pinned.has(coord)) continue
+        if (journalCellContentAt(state.editJournal, item.sheetId, cell.row, cell.column).found)
+          continue
+        const spill = keptSpill(cell, ops)
+        if (spill[SPILL_KEY]) {
+          const custom = item.worksheet.getSheet().getCellRaw(cell.row, cell.column)?.custom
+          item.worksheet
+            .getRange(cell.row, cell.column, 1, 1)
+            .setValues([[{ custom: { ...custom, ...spill } }]])
+        }
+        pinned.set(coord, {
+          v: cell.value === undefined ? null : cell.value,
+          ...installCustom(false, undefined, spill),
+        })
       }
-      pinned.set(`${cell.row}:${cell.column}`, {
-        v: cell.value === undefined ? null : cell.value,
-        ...installCustom(false, undefined, spill),
-      })
-    }
+    })
   } finally {
+    loadAutoHeightSuppression.active = autoHeight
     journalSuppression.active = suppressed
   }
 }
@@ -2454,8 +2498,10 @@ export async function pinStreamedPrecedents(
       // already holds its cells — nothing streams in, nothing to pin.
       if (!read.mapped) continue
       staged.push({ sheetId, worksheet, meta, range, mapped: read.mapped, pin: missing })
-      const picked = read.mapped.screen.cells.filter((cell) =>
-        missing.has(cellKey(cell.row, cell.column)),
+      const picked = read.mapped.screen.cells.filter(
+        (cell) =>
+          missing.has(cellKey(cell.row, cell.column)) &&
+          !journalCellContentAt(state.editJournal, sheetId, cell.row, cell.column).found,
       )
       const spill = storedSpillKeys(
         picked,
