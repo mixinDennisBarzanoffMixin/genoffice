@@ -721,6 +721,12 @@ async function save(
     )
     if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
     if (result.canceled) {
+      if (result.downloaded) {
+        const message = t('appSaved')
+        ctx.setMessage(message)
+        if (!quiet) showToast(message, 'success')
+        return { ok: true }
+      }
       if (result.csvSaveAsPath !== undefined) {
         // The user picked CSV in the Save As dialog: no xlsx was written —
         // serialize the active sheet to the chosen path instead. The journal
