@@ -2917,9 +2917,17 @@ function patchFormulaCachedValue(
 type SheetCellItems<T> = Map<number, Map<number, T>>
 type CellItemApply<T> = (cellXml: string, rowNumber: number, column: number, item: T) => string
 
+const CELL_STYLE_ATTR_PATTERN = /\bs="([^"]*)"/
+
+function readSingleCellStyleAttr(cellXml: string): string | undefined {
+  const openEnd = cellXml.indexOf('>')
+  if (openEnd === -1) return undefined
+  return CELL_STYLE_ATTR_PATTERN.exec(cellXml.slice(0, openEnd))?.[1]
+}
+
 /// One journaled edit applied to a single cell's XML — the same
 /// patchCellKeepingStyle / patchCellStyleOnly semantics the save path always
-/// had, minus the whole-worksheet rescan per edit.
+/// had, minus the whole-worksheet rescan and per-cell RegExp compilation.
 function applyEditToCellXml(
   cellXml: string,
   address: string,
@@ -2931,14 +2939,17 @@ function applyEditToCellXml(
   if (edit.styleReset) {
     styleOverride = edit.style && stylesheet ? stylesheet.resolveStyle(0, edit.style) : 0
   } else if (edit.style && stylesheet) {
-    const baseIndex = (cellXml === '' ? inherited : readCellStyleIndex(cellXml, address)) ?? 0
+    const existingStyle = cellXml === '' ? undefined : readSingleCellStyleAttr(cellXml)
+    const baseIndex = (existingStyle === undefined ? inherited : Number(existingStyle)) ?? 0
     styleOverride = stylesheet.resolveStyle(baseIndex, edit.style)
   }
   if (edit.writeValue) {
     if (cellXml !== '') {
-      return patchCellKeepingStyle(cellXml, address, edit.cell, styleOverride, edit.rich)
+      const styleIndex =
+        styleOverride !== undefined ? String(styleOverride) : readSingleCellStyleAttr(cellXml)
+      return serializeStyledCell(address, edit.cell, styleIndex, edit.rich, existingArrayRef(cellXml))
     }
-    const styleIndex = styleOverride ?? (cellXml === '' ? inherited : undefined)
+    const styleIndex = styleOverride ?? inherited
     return serializeStyledCell(address, edit.cell, styleIndex?.toString(), edit.rich)
   }
   if (styleOverride === undefined) return cellXml

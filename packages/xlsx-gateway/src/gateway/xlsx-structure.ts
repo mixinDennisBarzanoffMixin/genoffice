@@ -82,6 +82,9 @@ export type RowColumnOp = Extract<StructuralOp, { index: number }>
 
 export class StructuralShiftError extends Error {}
 
+const R_ATTR_PATTERN = /(?:^|\s)r="([^"]*)"/
+const INFERRED_ADDRESS_PATTERN = /<(?:row|c)\b(?![^>]*\br=")/
+
 export function inferWorksheetAddresses(worksheetXml: string): string {
   const sheetDataOpen = /<sheetData\b[^>]*>/.exec(worksheetXml)
   const closeIndex = worksheetXml.lastIndexOf('</sheetData>')
@@ -91,6 +94,7 @@ export function inferWorksheetAddresses(worksheetXml: string): string {
 
   const bodyStart = sheetDataOpen.index + sheetDataOpen[0].length
   const body = worksheetXml.slice(bodyStart, closeIndex)
+  if (!INFERRED_ADDRESS_PATTERN.test(body)) return worksheetXml
   let currentRow = 0
   let firstRow = true
   let changed = false
@@ -102,12 +106,13 @@ export function inferWorksheetAddresses(worksheetXml: string): string {
     const rowOpen = rowXml.slice(0, rowOpenEnd + 1)
     const selfClosing = rowOpen.endsWith('/>')
     const rowBody = selfClosing ? '' : rowXml.slice(rowOpenEnd + 1, rowXml.length - '</row>'.length)
-    const explicitRow = readPositiveInteger(readTagAttribute(rowOpen, 'r'))
+    const explicitRowAttr = R_ATTR_PATTERN.exec(rowOpen)?.[1]
+    const explicitRow = readPositiveInteger(explicitRowAttr)
     const rowNumber = explicitRow ?? (firstRow ? 1 : currentRow + 1)
     firstRow = false
     currentRow = rowNumber
     let nextColumn = 0
-    const rowAttributeMissing = readTagAttribute(rowOpen, 'r') === undefined
+    const rowAttributeMissing = explicitRowAttr === undefined
     let rowChanged = rowAttributeMissing
     const normalizedCells = rowBody.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (cellXml) => {
       const cellOpenEnd = cellXml.indexOf('>')
@@ -117,7 +122,7 @@ export function inferWorksheetAddresses(worksheetXml: string): string {
       const cellBody = cellSelfClosing
         ? ''
         : cellXml.slice(cellOpenEnd + 1, cellXml.length - '</c>'.length)
-      const explicitAddress = readTagAttribute(cellOpen, 'r')
+      const explicitAddress = R_ATTR_PATTERN.exec(cellOpen)?.[1]
       const parsed = explicitAddress === undefined ? null : parseA1(explicitAddress)
       nextColumn = parsed === null ? nextColumn + 1 : parsed.column + 1
       if (explicitAddress !== undefined) return cellXml
