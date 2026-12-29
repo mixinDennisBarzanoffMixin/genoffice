@@ -42,21 +42,32 @@ export interface SentSnapshot extends JournalCellSnapshot {
   readonly visualEdits: ReadonlyMap<string, VisualEditEntry>
 }
 
+/** A sheet added and removed before any save: nothing on it rides this write. */
+function unsent(journal: EditJournal, sheetId: string): boolean {
+  return journal.sheets.added.has(sheetId) && journal.sheets.removed.has(sheetId)
+}
+
 /** What would be written twice if a later save sent it again. */
 function additions(journal: EditJournal): unknown[] {
+  const sent = (sheetId: string) => !unsent(journal, sheetId)
   return [
-    ...journal.tableAdds,
-    ...journal.pivotAdds,
+    ...journal.tableAdds.filter((table) => sent(table.sheetId)),
+    ...journal.pivotAdds.filter((pivot) => sent(pivot.sheetId) && sent(pivot.sourceSheetId)),
     // Rows moving under these replaces the object, so they go by id.
-    ...journal.cellImageAdds.map((image) => image.id),
-    ...journal.visualAdds.map((visual) => visual.id),
-    ...journal.sparklineAdds.map((sparkline) => sparkline.id),
-    ...[...journal.bulkConstantFills.values()].flat().map((fill) => fill.journalId),
+    ...journal.cellImageAdds.filter((image) => sent(image.sheetId)).map((image) => image.id),
+    ...journal.visualAdds.filter((visual) => sent(visual.sheetId)).map((visual) => visual.id),
+    ...journal.sparklineAdds
+      .filter((sparkline) => sent(sparkline.sheetId))
+      .map((sparkline) => sparkline.id),
+    ...[...journal.bulkConstantFills]
+      .filter(([sheetId]) => sent(sheetId))
+      .flatMap(([, fills]) => fills)
+      .map((fill) => fill.journalId),
     ...journal.projectQueries.values(),
     ...journal.removedConnections,
-    ...journal.tableEdits.values(),
+    ...[...journal.tableEdits.values()].filter((edit) => sent(edit.sheetId)),
     ...journal.chartEdits.values(),
-    ...journal.visualEdits.values(),
+    ...[...journal.visualEdits.values()].filter((edit) => sent(edit.sheetId)),
   ]
 }
 
@@ -69,37 +80,55 @@ export interface Placed {
 }
 
 export function placed(journal: EditJournal): Placed[] {
+  const sent = (sheetId: string) => !unsent(journal, sheetId)
   return [
-    ...journal.sparklineAdds.map(({ id, sheetId }) => ({ id, sheetId })),
-    ...journal.cellImageAdds.map(({ id, sheetId, row, column }) => ({ id, sheetId, row, column })),
-    ...[...journal.bulkConstantFills.values()]
-      .flat()
+    ...journal.sparklineAdds
+      .filter((sparkline) => sent(sparkline.sheetId))
+      .map(({ id, sheetId }) => ({ id, sheetId })),
+    ...journal.cellImageAdds
+      .filter((image) => sent(image.sheetId))
+      .map(({ id, sheetId, row, column }) => ({ id, sheetId, row, column })),
+    ...[...journal.bulkConstantFills]
+      .filter(([sheetId]) => sent(sheetId))
+      .flatMap(([, fills]) => fills)
       .map((fill) => ({ id: fill.journalId, sheetId: fill.sheetId })),
   ]
 }
 
 export function snapshotSent(journal: EditJournal): SentSnapshot {
+  const sent = (sheetId: string) => !unsent(journal, sheetId)
+  const visuals = journal.visualAdds.filter((visual) => sent(visual.sheetId))
+  const visualEdits = [...journal.visualEdits].filter(([, edit]) => sent(edit.sheetId))
+  const images = journal.cellImageAdds.filter((image) => sent(image.sheetId))
   return {
     ...snapshotJournalCells(journal),
     sheets: {
       added: new Map(journal.sheets.added),
       removed: new Set(journal.sheets.removed),
-      renamed: new Map(journal.sheets.renamed),
-      hidden: new Map(journal.sheets.hidden),
-      tabColor: new Map(journal.sheets.tabColor),
+      renamed: new Map([...journal.sheets.renamed].filter(([sheetId]) => sent(sheetId))),
+      hidden: new Map([...journal.sheets.hidden].filter(([sheetId]) => sent(sheetId))),
+      tabColor: new Map([...journal.sheets.tabColor].filter(([sheetId]) => sent(sheetId))),
       orderDirty: journal.sheets.orderDirty,
     },
     additions: new Set(additions(journal)),
     placed: placed(journal),
-    tables: new Map(journal.tableAdds.map((table) => [table, structuredClone(table)])),
-    pivots: new Map(journal.pivotAdds.map((pivot) => [pivot, structuredClone(pivot)])),
-    visuals: new Map(journal.visualAdds.map((visual) => [visual.id, structuredClone(visual)])),
-    tableEdits: new Map(journal.tableEdits),
-    visualEdits: new Map(journal.visualEdits),
+    tables: new Map(
+      journal.tableAdds
+        .filter((table) => sent(table.sheetId))
+        .map((table) => [table, structuredClone(table)]),
+    ),
+    pivots: new Map(
+      journal.pivotAdds
+        .filter((pivot) => sent(pivot.sheetId) && sent(pivot.sourceSheetId))
+        .map((pivot) => [pivot, structuredClone(pivot)]),
+    ),
+    visuals: new Map(visuals.map((visual) => [visual.id, structuredClone(visual)])),
+    tableEdits: new Map([...journal.tableEdits].filter(([, edit]) => sent(edit.sheetId))),
+    visualEdits: new Map(visualEdits),
     drawings:
-      journal.visualAdds.length > 0 ||
-      journal.visualEdits.size > 0 ||
-      journal.cellImageAdds.length > 0 ||
+      visuals.length > 0 ||
+      visualEdits.length > 0 ||
+      images.length > 0 ||
       journal.chartEdits.size > 0,
   }
 }

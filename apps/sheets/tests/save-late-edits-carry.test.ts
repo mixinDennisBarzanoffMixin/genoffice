@@ -8,12 +8,18 @@ import { handleSave, type SaveContext } from '../src/renderer/save-actions'
 import {
   carryLateJournalCells,
   createEditJournal,
+  recordPageSetup,
   recordSetRangeValues,
+  recordSheetInsert,
+  recordSheetRemove,
   recordSheetRename,
+  recordSparklineAdd,
   recordStructuralOp,
   journalSize,
   snapshotJournalCells,
   toSaveEdits,
+  toSaveSparklineAdds,
+  toSaveStructuralOps,
   type EditJournal,
 } from '../src/renderer/edit-journal'
 
@@ -241,7 +247,103 @@ describe("handleSave preserves late structural and sheet ops made during an ordi
     await expect(handleSave(ctx, "save")).resolves.toMatchObject({ ok: true })
     expect(saveWorkbookEdits).toHaveBeenCalledTimes(2)
     expect(openLazyWorkbook).toHaveBeenCalledTimes(1)
-    expect(openLazyWorkbook).toHaveBeenCalledWith(file2, { reason: "saved" })
+    expect(openLazyWorkbook).toHaveBeenCalledWith(file2, expect.objectContaining({ reason: "saved" }))
+  })
+
+  it("saves a non-cell edit made while the reopened workbook is waiting to swap", async () => {
+    const journal = createEditJournal()
+    recordSheetRename(journal, "sheet-1", "Revenue", "Sheet 1")
+    const lazyWorkbookRef = { current: stateWith(journal, "11111111-1111-4111-8111-111111111111") }
+    const file1 = {
+      sessionId: "22222222-2222-4222-8222-222222222222",
+      path: "/tmp/a.xlsx",
+      sha256: "b",
+      sheets: [{ id: "sheet-1", name: "Revenue", rowCount: 10, columnCount: 10, merges: [], columnWidths: [], rowHeights: [], visuals: [], tables: [], pivotTables: [], sparklines: [] }],
+      visuals: [],
+    }
+    const file2 = { ...file1, sessionId: "33333333-3333-4333-8333-333333333333", sha256: "c" }
+    const reopened = stateWith(createEditJournal(), file2.sessionId)
+    let calls = 0
+    saveWorkbookEdits.mockImplementation(async () => ({
+      canceled: false,
+      file: ++calls === 1 ? file1 : file2,
+      formulaCache,
+    }))
+    let opens = 0
+    const openLazyWorkbook = vi.fn(async (_file: unknown, opts: { beforeSwap?: () => boolean }) => {
+      if (++opens === 1) {
+        recordPageSetup(journal, "sheet-1", { orientation: "landscape" })
+        if (opts.beforeSwap && !opts.beforeSwap()) return false
+      }
+      lazyWorkbookRef.current = reopened
+      return true
+    })
+    const ctx: SaveContext = {
+      univerRef: {
+        current: {
+          univerAPI: {
+            getActiveWorkbook: () => ({
+              getActiveSheet: () => null,
+              getSheets: () => [{ getSheetId: () => "sheet-1", getSheetName: () => "Revenue" }],
+            }),
+          },
+        } as never,
+      },
+      stashViewRestore: () => {},
+      lazyWorkbookRef: lazyWorkbookRef as never,
+      setMessage: () => {},
+      setPendingEdits: vi.fn(),
+      openLazyWorkbook,
+      adoptSavedSession: vi.fn(),
+    }
+    await expect(handleSave(ctx, "save")).resolves.toMatchObject({ ok: true })
+    expect(saveWorkbookEdits).toHaveBeenCalledTimes(2)
+    expect(openLazyWorkbook).toHaveBeenCalledTimes(2)
+    expect(lazyWorkbookRef.current).toBe(reopened)
+  })
+
+  it("keeps a never-saved deleted sheet's edits unsaved across an in-place save so undo restores all of it", async () => {
+    const journal = createEditJournal()
+    recordSheetInsert(journal, "sheet-new", "Scratch")
+    recordSetRangeValues(journal, "sheet-new", { 0: { 0: { v: "keep" } } })
+    recordStructuralOp(journal, "sheet-new", { kind: "insert-rows", index: 0, count: 1 })
+    recordSparklineAdd(journal, {
+      id: "sp-1",
+      sheetId: "sheet-new",
+      type: "line",
+      cells: [{ cell: "C1", sourceRef: "Scratch!A1:B1" }],
+    })
+    recordSheetRemove(journal, "sheet-new")
+    recordSetRangeValues(journal, "sheet-1", { 0: { 0: { v: "saved" } } })
+    const base = stateWith(journal, "11111111-1111-4111-8111-111111111111")
+    const state = { ...base, file: { ...base.file, path: "/tmp/a.xlsx" } }
+    const file1 = {
+      sessionId: "22222222-2222-4222-8222-222222222222",
+      path: "/tmp/a.xlsx",
+      sha256: "b",
+      sheets: [],
+      visuals: [],
+    }
+    saveWorkbookEdits.mockResolvedValueOnce({ canceled: false, file: file1, formulaCache })
+    const ctx: SaveContext = {
+      univerRef: { current: null },
+      stashViewRestore: () => {},
+      lazyWorkbookRef: { current: state } as never,
+      setMessage: () => {},
+      setPendingEdits: vi.fn(),
+      openLazyWorkbook: vi.fn(async () => true),
+      adoptSavedSession: vi.fn(),
+    }
+    await expect(handleSave(ctx, "save")).resolves.toMatchObject({ ok: true })
+    // Undo the deletion of the never-saved sheet.
+    recordSheetInsert(journal, "sheet-new", "Scratch")
+    expect(toSaveEdits(journal)).toEqual([
+      expect.objectContaining({ sheetId: "sheet-new", row: 1, column: 0, value: "keep" }),
+    ])
+    expect(toSaveStructuralOps(journal)).toEqual([
+      { sheetId: "sheet-new", kind: "insert-rows", index: 0, count: 1 },
+    ])
+    expect(toSaveSparklineAdds(journal)).toHaveLength(1)
   })
 
   it("fails closed without reopening when late structural edits never stop", async () => {

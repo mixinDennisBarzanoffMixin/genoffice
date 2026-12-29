@@ -9,6 +9,7 @@ import type { WorkbookFile, WorkbookFilterState, WorkbookSaveRequest } from '../
 import {
   isSheetRemoved,
   journalSize,
+  type JournalCellSnapshot,
   type StructuralJournalOp,
   toSaveChartEdits,
   toSaveBulkConstantFills,
@@ -73,7 +74,11 @@ import {
 import { pendingQueries } from './project-queries'
 import type { LazyWorkbookState, PinnedClosureCell, UniverRuntime } from './univer-state'
 
-export type WorkbookOpen = { reason: WorkbookTransition; onInitialRangeLoaded?: () => void }
+export type WorkbookOpen = {
+  reason: WorkbookTransition
+  onInitialRangeLoaded?: () => void
+  beforeSwap?: () => boolean
+}
 
 /** The App refs/state the save flow needs; built fresh per call. */
 export interface SaveContext {
@@ -759,6 +764,28 @@ async function save(
     const warn = (lost: boolean) => {
       if (lost) showToast(t('appUndoneKept'), 'error')
     }
+    const unchanged = (baseline: Changes | undefined) => () => {
+      const now = current()
+      if (!baseline || !now) return false
+      return !(Object.keys(baseline) as (keyof Changes)[]).some(
+        (key) => JSON.stringify(now[key]) !== JSON.stringify(baseline[key]),
+      )
+    }
+    const reopen = async (
+      file: WorkbookFile,
+      snapshot: JournalCellSnapshot,
+      baseline: Changes | undefined,
+      reinstall: boolean,
+      stale: boolean,
+    ): Promise<SaveOutcome | 'reopened' | 'failed'> => {
+      const result = await reopenCarryingLateEdits(ctx, state, snapshot, file, unchanged(baseline))
+      if (result === true) return 'reopened'
+      if (result === false) return 'failed'
+      stashUndoCarry(null)
+      const follow = await again(file, reinstall, stale)
+      if (follow) return follow
+      return (await reopenCarryingLateEdits(ctx, state, snapshot, file)) ? 'reopened' : 'failed'
+    }
     // Saves again what was done while `file` was being written, on the grid as
     // it stands: null when nothing needs that.
     const again = async (
@@ -827,7 +854,21 @@ async function save(
       }
       // From here, not from the write: what is typed during the reopen is carried over.
       const settled = snapshotSent(state.editJournal)
-      if (!(await reopenCarryingLateEdits(ctx, state, settled, file))) return { ok: false }
+      const baseline = current()
+      const reopened = await reopenCarryingLateEdits(ctx, state, settled, file, unchanged(baseline))
+      if (reopened === 'late') {
+        const follow = await handleSave(
+          { ...ctx, externalLinkOps: () => null },
+          'save',
+          quiet,
+          undefined,
+          undefined,
+          pass + 1,
+        )
+        warn(lost)
+        return follow
+      }
+      if (!reopened) return { ok: false }
       const saved = t(stale ? 'appSavedStale' : 'appSaved')
       ctx.setMessage(saved)
       if (stale) showToast(saved, 'error')
@@ -871,13 +912,23 @@ async function save(
       // pending stash means the previous reopen has not finished its undo
       // bookkeeping, so the stack is not capturable yet either.
       stashUndoCarry(
-        sheetStructureOps.length === 0 && !state.flags.reinstall && !hasPendingUndoCarry()
+        sheetStructureOps.length === 0 &&
+          state.editJournal.sheets.added.size === 0 &&
+          state.editJournal.sheets.removed.size === 0 &&
+          !state.flags.reinstall &&
+          !hasPendingUndoCarry()
           ? captureUndoCarry(ctx.univerRef.current, result.file.sha256)
           : null,
       )
-      if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
-        return { ok: false }
-      }
+      const swap = await reopen(
+        result.file,
+        cellsAtSave,
+        sent,
+        mode !== 'save' || !gridHolds(written),
+        result.formulaCache.kind === 'not_refreshed',
+      )
+      if (swap === 'failed') return { ok: false }
+      if (swap !== 'reopened') return swap
       return done()
     }
     // The second write failed: the grid holds what it left out and what was done
@@ -975,16 +1026,12 @@ async function save(
       ctx.setMessage(t('appSaveSecondCanceled'))
       return { ok: false }
     }
-    const more = await again(
-      second.file,
-      true,
-      [result.formulaCache.kind, second.formulaCache.kind].includes('not_refreshed'),
-    )
-    if (more) return more
-    if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, second.file))) {
-      return { ok: false }
-    }
     const stale = [result.formulaCache.kind, second.formulaCache.kind].includes('not_refreshed')
+    const more = await again(second.file, true, stale)
+    if (more) return more
+    const swap = await reopen(second.file, cellsAtSave, sent, true, stale)
+    if (swap === 'failed') return { ok: false }
+    if (swap !== 'reopened') return swap
     const saved = t(stale ? 'appSavedStale' : 'appSavedTwoPhase')
     ctx.setMessage(saved)
     if (!quiet || stale) showToast(saved, stale ? 'error' : 'success')

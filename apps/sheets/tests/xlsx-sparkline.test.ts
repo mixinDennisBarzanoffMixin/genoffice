@@ -12,6 +12,10 @@ import {
   applySparklineAdditions,
   SparklineAddError,
 } from '@genoffice/xlsx-gateway/gateway/xlsx-sparkline'
+import {
+  applyStructuralOps,
+  shiftCrossSheetFormulas,
+} from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 import { buildEditFixture } from './fixture-builder'
 
 const X14_URI = '{05C60535-1F16-4fd2-B633-F4F36F0B64E0}'
@@ -186,5 +190,36 @@ describe('sparkline save integration', () => {
     expect((sheet?.match(/<x14:sparklineGroup /g) ?? []).length).toBe(2)
     expect(sheet).toContain('<xm:sqref>D2</xm:sqref>')
     expect(sheet).toContain('<xm:sqref>E5</xm:sqref>')
+  })
+
+  it('shifts sparkline host and source ranges on row/column inserts and drops deleted hosts', () => {
+    const base = applySparklineAdditions(
+      '<worksheet><sheetData><row r="2"><c r="A2"><v>1</v></c></row></sheetData></worksheet>',
+      [
+        group({
+          cells: [
+            { cell: 'D2', sourceRef: "'Data'!$A$2:$C$2" },
+            { cell: 'D4', sourceRef: "'Data'!$A$4:$C$4" },
+          ],
+        }),
+      ],
+    )
+    const rowMoved = applyStructuralOps(base, [{ kind: 'insert-rows', index: 0, count: 1 }], 'Data')
+    expect(rowMoved).toContain("<xm:f>'Data'!$A$3:$C$3</xm:f>")
+    expect(rowMoved).toContain('<xm:sqref>D3</xm:sqref>')
+    expect(rowMoved).toContain("<xm:f>'Data'!$A$5:$C$5</xm:f>")
+    expect(rowMoved).toContain('<xm:sqref>D5</xm:sqref>')
+
+    const colMoved = applyStructuralOps(rowMoved, [{ kind: 'insert-cols', index: 0, count: 1 }], 'Data')
+    expect(colMoved).toContain("<xm:f>'Data'!$B$3:$D$3</xm:f>")
+    expect(colMoved).toContain('<xm:sqref>E3</xm:sqref>')
+
+    const deleted = applyStructuralOps(base, [{ kind: 'remove-rows', index: 1, count: 1 }], 'Data')
+    expect(deleted).not.toContain('<xm:sqref>D2</xm:sqref>')
+    expect(deleted).toContain('<xm:sqref>D3</xm:sqref>')
+
+    const cross = shiftCrossSheetFormulas(base, 'Data', [{ kind: 'insert-rows', index: 0, count: 2 }])
+    expect(cross).toContain("<xm:f>'Data'!$A$4:$C$4</xm:f>")
+    expect(cross).toContain('<xm:sqref>D2</xm:sqref>')
   })
 })

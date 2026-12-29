@@ -202,7 +202,7 @@ export function applyStructuralOps(
     } else {
       xml = transformSheetRows(xml, shift)
       xml = transformFormulas(xml, sheetName, shift, axis)
-      xml = transformRangedFeatures(xml, shift, axis)
+      xml = transformRangedFeatures(xml, sheetName, shift, axis)
     }
   }
   if (outlineTouched) xml = syncOutlineSummaryLevels(xml)
@@ -683,6 +683,10 @@ export function shiftCrossSheetFormulas(
         `${prefix}${escapeXmlAttribute(
           shiftFormulaText(decodeEntities(location), editedSheetName, shift, axis, true),
         )}${suffix}`,
+    )
+    xml = xml.replace(
+      /(<xm:f>)([\s\S]*?)(<\/xm:f>)/g,
+      (_full, open: string, body: string, close: string) => `${open}${rewrite(body)}${close}`,
     )
   }
   return xml
@@ -1541,7 +1545,7 @@ function transformColumnOperation(xml: string, sheetName: string, shift: Shift):
   if (!sheetDataOpen || closeIndex < sheetDataOpen.index) {
     let fallback = transformSheetColumns(xml, shift)
     fallback = transformFormulas(fallback, sheetName, shift, 'column')
-    fallback = transformRangedFeatures(fallback, shift, 'column')
+    fallback = transformRangedFeatures(fallback, sheetName, shift, 'column')
     return transformColDefinitions(fallback, shift)
   }
   const bodyStart = sheetDataOpen.index + sheetDataOpen[0].length
@@ -1550,10 +1554,10 @@ function transformColumnOperation(xml: string, sheetName: string, shift: Shift):
   const originalSuffix = xml.slice(closeIndex)
 
   let prefix = transformFormulas(originalPrefix, sheetName, shift, 'column')
-  prefix = transformRangedFeatures(prefix, shift, 'column')
+  prefix = transformRangedFeatures(prefix, sheetName, shift, 'column')
   prefix = transformColDefinitions(prefix, shift)
   let suffix = transformFormulas(originalSuffix, sheetName, shift, 'column')
-  suffix = transformRangedFeatures(suffix, shift, 'column')
+  suffix = transformRangedFeatures(suffix, sheetName, shift, 'column')
 
   // Cursor walk with a per-row early exit: a row whose rightmost cell sits
   // left of the shift and that holds no formulas cannot change, so it stays
@@ -1728,7 +1732,12 @@ function transformFormulas(xml: string, sheetName: string, shift: Shift, axis: A
 
 /// Shifts merges and range-scoped feature elements. Elements whose every
 /// range is deleted are removed outright.
-function transformRangedFeatures(xml: string, shift: Shift, axis: Axis): string {
+function transformRangedFeatures(
+  xml: string,
+  sheetName: string,
+  shift: Shift,
+  axis: Axis,
+): string {
   let result = xml.replace(/<mergeCell\b[^>]*\bref="([^"]+)"[^>]*\/>/g, (full, ref: string) => {
     const moved = moveRefRange(ref, shift, axis)
     return moved === null ? '' : full.replace(/ref="[^"]+"/, () => `ref="${moved}"`)
@@ -1782,7 +1791,36 @@ function transformRangedFeatures(xml: string, shift: Shift, axis: Axis): string 
       return count === 0 ? '' : `${prefix}${count}${mid}${inner}${close}`
     },
   )
-  return result
+  return shiftSparklines(result, sheetName, shift, axis)
+}
+
+function shiftSparklines(xml: string, sheetName: string, shift: Shift, axis: Axis): string {
+  if (!xml.includes('<x14:sparkline')) return xml
+  let next = xml.replace(/<x14:sparkline\b[^>]*>[\s\S]*?<\/x14:sparkline>/g, (item) => {
+    const match = /<xm:sqref>([^<]+)<\/xm:sqref>/.exec(item)
+    if (!match?.[1]) return item
+    const moved = match[1]
+      .trim()
+      .split(/\s+/)
+      .map((ref) => moveRefRange(ref, shift, axis))
+      .filter((ref): ref is string => ref !== null)
+    if (moved.length === 0) return ''
+    return item
+      .replace(/<xm:sqref>[^<]+<\/xm:sqref>/, () => `<xm:sqref>${moved.join(' ')}</xm:sqref>`)
+      .replace(
+        /(<xm:f>)([\s\S]*?)(<\/xm:f>)/,
+        (_full, open: string, body: string, close: string) =>
+          `${open}${escapeXmlText(shiftFormulaText(decodeEntities(body), sheetName, shift, axis))}${close}`,
+      )
+  })
+  next = next.replace(/<x14:sparklineGroup\b[^>]*>[\s\S]*?<\/x14:sparklineGroup>/g, (group) =>
+    /<x14:sparkline[\s>]/.test(group) ? group : '',
+  )
+  next = next.replace(
+    /<ext\b[^>]*\buri="\{05C60535-1F16-4FD2-B633-F4F36F0B64E0\}"[^>]*>[\s\S]*?<\/ext>/gi,
+    (ext) => (/<x14:sparklineGroup[\s>]/.test(ext) ? ext : ''),
+  )
+  return next.replace(/<extLst>\s*<\/extLst>/g, '')
 }
 
 function shiftAutoFilterCriteria(element: string, shift: Shift, axis: Axis): string {
