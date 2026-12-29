@@ -197,6 +197,8 @@ export interface EditJournal {
   /// Sheets a save in progress is removing. The file is about to lose their
   /// cells, so Undo cannot bring them back.
   readonly deleting: Set<string>
+  /// Cells are being written: the undo of a write to unloaded rows waits.
+  saving: boolean
   /// Grid sheet id → the id an earlier save gave the sheet in the file.
   readonly aliases: Map<string, string>
   /// Keyed by chart part path; successive edits to one chart merge.
@@ -361,6 +363,7 @@ export function createEditJournal(before?: EditJournal): EditJournal {
     sending: new Set(),
     sent: new WeakSet(),
     deleting: new Set(),
+    saving: false,
     aliases: new Map(),
     chartEdits: new Map(),
     visualAdds: [],

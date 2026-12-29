@@ -522,6 +522,7 @@ export const zhTW = {
   appNoEditsToSave: '還沒有可儲存的編輯。',
   appSheetOrderReadFailed: '無法讀取工作表順序——請重試。',
   appUndoSheetBeingDeleted: '刪除的工作表已在儲存中，因此「復原」無法將它找回。',
+  appUndoCellsUnloaded: '這項變更包含尚未載入的儲存格，因此在活頁簿儲存或載入期間無法復原。',
   appSavingEdits: '正在儲存 {count} 處編輯…',
   appSaveCanceled: '儲存已取消。',
   appSaved: '已儲存。',

@@ -621,6 +621,8 @@ export const tr = {
   appSheetOrderReadFailed: 'Sayfa sırası okunamıyor — yeniden deneyin.',
   appUndoSheetBeingDeleted:
     'Silinen sayfa zaten kaydediliyor; bu yüzden Geri Al onu geri getiremez.',
+  appUndoCellsUnloaded:
+    'Bu değişiklik henüz yüklenmemiş hücreleri kapsıyor; bu yüzden çalışma kitabı kaydedilirken veya yüklenirken geri alınamaz.',
   appSavingEdits: '{count} düzenleme kaydediliyor…',
   appSaveCanceled: 'Kaydetme iptal edildi.',
   appSaved: 'Kaydedildi.',

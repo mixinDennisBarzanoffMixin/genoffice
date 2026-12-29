@@ -215,9 +215,10 @@ export async function handleSave(...args: Parameters<typeof save>): Promise<Save
     return await save(...args)
   } finally {
     // a recovery copy runs beside a save and must not let go of its ops
-    if (mode !== 'recovery') {
-      journal?.sending.clear()
-      journal?.deleting.clear()
+    if (journal && mode !== 'recovery') {
+      journal.sending.clear()
+      journal.deleting.clear()
+      journal.saving = false
     }
   }
 }
@@ -417,6 +418,7 @@ async function save(
     slicerState,
   } = sent
   if (mode !== 'recovery') {
+    state.editJournal.saving = true
     for (const op of sheetOps) {
       if (op.kind === 'remove-sheet') state.editJournal.deleting.add(op.sheetId)
     }

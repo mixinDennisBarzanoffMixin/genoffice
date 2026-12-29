@@ -618,6 +618,8 @@ export const pl = {
   appSheetOrderReadFailed: 'Nie można odczytać kolejności arkuszy — spróbuj ponownie.',
   appUndoSheetBeingDeleted:
     'Usunięcie arkusza jest już zapisywane, więc Cofnij nie może go przywrócić.',
+  appUndoCellsUnloaded:
+    'Ta zmiana obejmuje komórki, które nie były jeszcze wczytane, więc nie można jej cofnąć podczas zapisywania lub wczytywania skoroszytu.',
   appSavingEdits: 'Zapisywanie {count} zmian(y)…',
   appSaveCanceled: 'Anulowano zapisywanie.',
   appSaved: 'Zapisano.',

@@ -574,6 +574,8 @@ export const en = {
   appSheetOrderReadFailed: 'Unable to read the sheet order — try again.',
   appUndoSheetBeingDeleted:
     'The deleted sheet is already being saved, so Undo cannot bring it back.',
+  appUndoCellsUnloaded:
+    'This change covers cells that were not loaded yet, so it cannot be undone while the workbook is being saved or loaded.',
   appSavingEdits: 'Saving {count} edit(s)…',
   appSaveCanceled: 'Save canceled.',
   appSaved: 'Saved.',

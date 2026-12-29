@@ -83,7 +83,13 @@ import {
   workbookFontFamilies,
 } from './cell-font-fallback'
 import { isNumericIdentifierText } from './cell-warning'
-import { consumePendingUndoCarry, undoStackDepth } from './undo-carry'
+import {
+  consumePendingUndoCarry,
+  dropClosureUndo,
+  topUndo,
+  undoStackDepth,
+} from './undo-carry'
+import { rememberUnloaded, restoreUnloaded, wroteUnloaded } from './undo-unloaded'
 import { createSaveGate, shouldRunSaveTick } from './save-scheduler'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
@@ -113,6 +119,7 @@ import {
   mergeLocales,
   RANGE_TYPE,
   ThemeService,
+  UndoCommand,
   UniverInstanceType,
   type ICellData,
   type IRange,
@@ -1401,6 +1408,8 @@ export function App({
     setWorkbookFile(state.file)
     void window.desktopApi.closeWorkbook(previous).catch(() => undefined)
     if (!runtime) return
+    // The file has what these wrote, and no longer what they replaced.
+    dropClosureUndo(runtime, wroteUnloaded)
     if (reshaped && (sparklines || file.sheets.some((sheet) => sheet.sparklines.length > 0))) {
       queueSparklineInstall(runtime, lazyWorkbookRef, sparklineDisposablesRef, sparklineTimerRef)
     }
@@ -3253,6 +3262,7 @@ export function App({
         }
         const params = event.params as
           | {
+              trigger?: string
               unitId?: string
               subUnitId?: string
               cellValue?: unknown
@@ -3762,6 +3772,8 @@ export function App({
         ) {
           return
         }
+        const undone = params.trigger === UndoCommand.id ? topUndo(runtime) : null
+        if (event.id === SET_RANGE_VALUES_MUTATION && !undone) rememberUnloaded(state, params)
         const recorded =
           event.id === SET_NUMFMT_MUTATION
             ? recordSetNumfmt(state.editJournal, params.subUnitId, params)
@@ -3773,6 +3785,14 @@ export function App({
                   params.cellValue,
                   sharedFormulaResolverFor(runtime, params.subUnitId),
                 )
+        if (undone && restoreUnloaded(state, undone, params)) {
+          // The undo left these cells blank in the grid.
+          state.loadedRanges.delete(params.subUnitId)
+          state.frozenStripKeys.delete(params.subUnitId)
+          state.frozenRowStripKeys.delete(params.subUnitId)
+          const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
+          if (sheet) void loadVisibleRange(runtime, lazyWorkbookRef, sheet, setMessage)
+        }
         if (recorded.length === 0) return
         setPendingEdits(journalSize(state.editJournal))
         const contentEdited = recorded.some(
@@ -3808,13 +3828,21 @@ export function App({
         }
       },
     )
-    // The file being written no longer holds a deleted sheet's cells.
     const undoDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.BeforeUndo,
       (event) => {
-        if (!lazyWorkbookRef.current?.editJournal.deleting.size) return
+        const state = lazyWorkbookRef.current
+        if (!state) return
+        const step = topUndo(runtime)
+        // The file being written no longer holds a deleted sheet's cells, or those the grid never had.
+        const message = state.editJournal.deleting.size
+          ? 'appUndoSheetBeingDeleted'
+          : (state.editJournal.saving || state.flags.preloadRunning) && step && wroteUnloaded(step)
+            ? 'appUndoCellsUnloaded'
+            : null
+        if (!message) return
         event.cancel = true
-        showToast(t('appUndoSheetBeingDeleted'), 'info')
+        showToast(t(message), 'info')
       },
     )
     const structuralDisposable = runtime.univerAPI.addEvent(

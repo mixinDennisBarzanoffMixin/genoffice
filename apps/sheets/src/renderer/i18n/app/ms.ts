@@ -594,6 +594,8 @@ export const ms = {
   appSheetOrderReadFailed: 'Tidak dapat membaca susunan helaian — cuba lagi.',
   appUndoSheetBeingDeleted:
     'Pemadaman helaian sedang disimpan, jadi Buat Asal tidak dapat mengembalikannya.',
+  appUndoCellsUnloaded:
+    'Perubahan ini melibatkan sel yang belum dimuatkan, jadi ia tidak boleh dibuat asal semasa buku kerja disimpan atau dimuatkan.',
   appSavingEdits: 'Menyimpan {count} suntingan…',
   appSaveCanceled: 'Penyimpanan dibatalkan.',
   appSaved: 'Disimpan.',

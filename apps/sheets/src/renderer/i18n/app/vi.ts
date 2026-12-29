@@ -585,6 +585,8 @@ export const vi = {
   appSheetOrderReadFailed: 'Không thể đọc thứ tự trang tính — vui lòng thử lại.',
   appUndoSheetBeingDeleted:
     'Việc xóa trang tính đang được lưu nên Hoàn tác không thể khôi phục trang đó.',
+  appUndoCellsUnloaded:
+    'Thay đổi này bao gồm các ô chưa được tải nên không thể hoàn tác khi sổ làm việc đang được lưu hoặc tải.',
   appSavingEdits: 'Đang lưu {count} chỉnh sửa…',
   appSaveCanceled: 'Đã hủy lưu.',
   appSaved: 'Đã lưu.',

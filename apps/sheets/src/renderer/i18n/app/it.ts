@@ -630,6 +630,8 @@ export const it = {
   appSheetOrderReadFailed: "Impossibile leggere l'ordine dei fogli — riprova.",
   appUndoSheetBeingDeleted:
     'Il foglio eliminato è già in fase di salvataggio, quindi Annulla non può ripristinarlo.',
+  appUndoCellsUnloaded:
+    'Questa modifica riguarda celle non ancora caricate, quindi non può essere annullata mentre la cartella di lavoro viene salvata o caricata.',
   appSavingEdits: 'Salvataggio di {count} modifica/e…',
   appSaveCanceled: 'Salvataggio annullato.',
   appSaved: 'Salvato.',

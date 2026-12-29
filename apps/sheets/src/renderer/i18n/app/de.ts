@@ -643,6 +643,8 @@ export const de = {
     'Die Blattreihenfolge kann nicht gelesen werden — versuchen Sie es erneut.',
   appUndoSheetBeingDeleted:
     'Das gelöschte Blatt wird bereits gespeichert, daher kann „Rückgängig“ es nicht zurückholen.',
+  appUndoCellsUnloaded:
+    'Diese Änderung umfasst Zellen, die noch nicht geladen waren. Sie kann nicht rückgängig gemacht werden, während die Arbeitsmappe gespeichert oder geladen wird.',
   appSavingEdits: '{count} Bearbeitung(en) werden gespeichert…',
   appSaveCanceled: 'Speichern abgebrochen.',
   appSaved: 'Gespeichert.',

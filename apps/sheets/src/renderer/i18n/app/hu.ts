@@ -612,6 +612,8 @@ export const hu = {
   appSheetOrderReadFailed: 'Nem sikerült beolvasni a munkalapok sorrendjét — próbáld újra.',
   appUndoSheetBeingDeleted:
     'A törölt lap mentése már folyamatban van, ezért a Visszavonás nem tudja visszahozni.',
+  appUndoCellsUnloaded:
+    'Ez a módosítás még be nem töltött cellákat is érint, ezért a munkafüzet mentése vagy betöltése közben nem vonható vissza.',
   appSavingEdits: '{count} módosítás mentése…',
   appSaveCanceled: 'Mentés megszakítva.',
   appSaved: 'Mentve.',

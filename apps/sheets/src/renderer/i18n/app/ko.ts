@@ -599,6 +599,7 @@ export const ko = {
   appNoEditsToSave: '아직 저장할 편집 내용이 없습니다.',
   appSheetOrderReadFailed: '시트 순서를 읽을 수 없습니다 — 다시 시도하십시오.',
   appUndoSheetBeingDeleted: '삭제한 시트가 이미 저장되고 있어 실행 취소로 되돌릴 수 없습니다.',
+  appUndoCellsUnloaded: '이 변경에는 아직 로드되지 않은 셀이 포함되어 있어 통합 문서를 저장하거나 로드하는 동안에는 실행 취소할 수 없습니다.',
   appSavingEdits: '편집 {count}개를 저장하는 중…',
   appSaveCanceled: '저장을 취소했습니다.',
   appSaved: '저장했습니다.',

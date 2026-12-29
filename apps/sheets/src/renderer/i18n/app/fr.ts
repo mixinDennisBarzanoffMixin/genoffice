@@ -654,6 +654,8 @@ export const fr = {
   appSheetOrderReadFailed: "Impossible de lire l'ordre des feuilles — réessayez.",
   appUndoSheetBeingDeleted:
     'La suppression de la feuille est déjà en cours d’enregistrement : Annuler ne peut pas la rétablir.',
+  appUndoCellsUnloaded:
+    'Cette modification concerne des cellules qui n’étaient pas encore chargées : elle ne peut pas être annulée pendant l’enregistrement ou le chargement du classeur.',
   appSavingEdits: 'Enregistrement de {count} modification(s)…',
   appSaveCanceled: 'Enregistrement annulé.',
   appSaved: 'Enregistré.',

@@ -532,6 +532,7 @@ export const zh = {
   appNoEditsToSave: '还没有可保存的编辑。',
   appSheetOrderReadFailed: '无法读取工作表顺序——请重试。',
   appUndoSheetBeingDeleted: '删除的工作表已在保存中，因此“撤销”无法将其找回。',
+  appUndoCellsUnloaded: '此更改包含尚未加载的单元格，因此在工作簿保存或加载期间无法撤销。',
   appSavingEdits: '正在保存 {count} 处编辑…',
   appSaveCanceled: '保存已取消。',
   appSaved: '已保存。',
