@@ -465,7 +465,13 @@ function thumbBox(slide: RenderSlide, width: number) {
   return { width, height: (slide.heightPx * width) / slide.widthPx }
 }
 
-export function App({ readonly = false }: { readonly?: boolean } = {}) {
+export function App({
+  readonly = false,
+  browserHost = false,
+}: {
+  readonly?: boolean
+  browserHost?: boolean
+} = {}) {
   const { lang } = useI18n()
   const [slides, setSlides] = useState<RenderSlide[]>([])
   // Layouts may reference Office-private fonts (resolved in main); register them as FontFaces
@@ -478,12 +484,12 @@ export function App({ readonly = false }: { readonly?: boolean } = {}) {
   const [fontBannerBusy, setFontBannerBusy] = useState(false)
   const missingFontsDismissed = useRef(false)
   const refreshMissingFonts = useCallback(() => {
-    if (missingFontsDismissed.current) return
+    if (browserHost || missingFontsDismissed.current) return
     window.slidesApi
       .fontMissing?.()
       .then((m) => setMissingFonts(m ?? []))
       .catch(() => {})
-  }, [])
+  }, [browserHost])
   const hasSlides = slides.length > 0
   useEffect(() => {
     missingFontsDismissed.current = false
@@ -1173,9 +1179,10 @@ export function App({ readonly = false }: { readonly?: boolean } = {}) {
   )
 
   const openDialog = useCallback(async () => {
+    if (browserHost) return
     const r = await window.slidesApi.openPptx(FIT_WIDTH)
     applyOpen(r)
-  }, [applyOpen])
+  }, [applyOpen, browserHost])
 
   // Save/export flows live in file-actions.ts; the editing-active flag lets ⌘S wait for the edit overlay to commit
   const editingActiveRef = useRef(false)
@@ -4486,6 +4493,7 @@ export function App({ readonly = false }: { readonly?: boolean } = {}) {
     <div className="app">
       <ToastHost />
       {!readonly && <Ribbon
+        browserHost={browserHost}
         readOnlyRecommended={readOnlyRecommended}
         locked={readOnly}
         hasDoc={!!slide}
@@ -6158,6 +6166,7 @@ export function App({ readonly = false }: { readonly?: boolean } = {}) {
           slideCount={slides.length}
           customShows={customShows}
           currentSlide={current}
+          browserHost={browserHost}
           onApply={(op) =>
             void insertActions.applyActions(
               ctxRef.current,
@@ -6539,6 +6548,7 @@ export function App({ readonly = false }: { readonly?: boolean } = {}) {
           handoutPerPage={handoutPerPage}
           content={printContent}
           covered={!!hfDialog}
+          browserHost={browserHost}
           onHeaderFooter={() => void insertActions.openHeaderFooter(ctxRef.current)}
           onClose={() => setPrintDlgOpen(false)}
           setStatus={setStatus}

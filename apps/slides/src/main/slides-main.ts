@@ -2846,7 +2846,12 @@ export function registerSlidesIpc(): void {
 
     if (op.kind === 'image') {
       let source: { bytes: Uint8Array; ext: string } | { mediaPath: string }
-      if (op.pick !== false) {
+      if (op.source) {
+        source = {
+          bytes: new Uint8Array(Buffer.from(op.source.base64, 'base64')),
+          ext: op.source.ext.toLowerCase(),
+        }
+      } else if (op.pick !== false) {
         const r = await showOpenDialogWithMemory(dialog, dialogParent(), {
           title: tm('dlgInsertImage'),
           properties: ['openFile' as const],
@@ -3183,15 +3188,27 @@ export function registerSlidesIpc(): void {
   // Reuse Slides: a second deck opened only to be copied from, one per window
   ipcMain.handle(
     'slides:reuse-pick',
-    async (e, fitWidthPx: number): Promise<ReuseSource | null> => {
-      const r = await showOpenDialogWithMemory(dialog, dialogParent(), {
-        properties: ['openFile' as const],
-        filters: [{ name: 'PowerPoint', extensions: ['pptx'] }],
-      })
-      const path = r.filePaths[0]
-      if (r.canceled || !path) return null
+    async (
+      e,
+      fitWidthPx: number,
+      source?: { name: string; bytes: Uint8Array },
+    ): Promise<ReuseSource | null> => {
+      let path: string
+      let raw: Uint8Array
+      if (source) {
+        path = source.name
+        raw = source.bytes
+      } else {
+        const r = await showOpenDialogWithMemory(dialog, dialogParent(), {
+          properties: ['openFile' as const],
+          filters: [{ name: 'PowerPoint', extensions: ['pptx'] }],
+        })
+        if (r.canceled || !r.filePaths[0]) return null
+        path = r.filePaths[0]
+        raw = new Uint8Array(await readFile(path))
+      }
       try {
-        const opened = await openPptx(new Uint8Array(await readFile(path)))
+        const opened = await openPptx(raw)
         // closed while the file loaded: nothing is left to drop the source later
         if (e.sender.isDestroyed()) return null
         // a deck without slides is nothing to reuse: the source a pane already shows stays loaded
@@ -3246,19 +3263,28 @@ export function registerSlidesIpc(): void {
     async (e, op: ImportOutlineOp): Promise<ImportOutlineResult | null> => {
       const session = sessions.get(e.sender.id)
       if (!session) return null
-      const r = await showOpenDialogWithMemory(dialog, dialogParent(), {
-        properties: ['openFile' as const],
-        filters: [{ name: tm('filterSupported'), extensions: [...OUTLINE_EXTENSIONS] }],
-      })
-      const path = r.filePaths[0]
-      if (r.canceled || !path) return null
-      const ext = extname(path).slice(1).toLowerCase()
+      let name: string
+      let raw: Buffer
+      if (op.source) {
+        name = op.source.name
+        raw = Buffer.from(op.source.bytes)
+      } else {
+        const r = await showOpenDialogWithMemory(dialog, dialogParent(), {
+          properties: ['openFile' as const],
+          filters: [{ name: tm('filterSupported'), extensions: [...OUTLINE_EXTENSIONS] }],
+        })
+        const path = r.filePaths[0]
+        if (r.canceled || !path) return null
+        name = path
+        if ((await stat(path)).size > MAX_OUTLINE_BYTES) return { error: 'unreadable' }
+        raw = await readFile(path)
+      }
+      const ext = extname(name).slice(1).toLowerCase()
       // the picker's "all files" lets anything through: only what has a reader is read
       if (!(OUTLINE_EXTENSIONS as readonly string[]).includes(ext)) return { error: 'unreadable' }
+      if (raw.byteLength > MAX_OUTLINE_BYTES) return { error: 'unreadable' }
       let outline: OutlineSlide[]
       try {
-        if ((await stat(path)).size > MAX_OUTLINE_BYTES) return { error: 'unreadable' }
-        const raw = await readFile(path)
         const text =
           ext === 'docx'
             ? await docxToText(new Uint8Array(raw))
@@ -4121,7 +4147,7 @@ export function registerSlidesIpc(): void {
     // Confirm before the first edit of a chart from an imported file: editing rebuilds it from the template,
     // and unmodeled fine-grained formatting (number formats/trendlines/error bars/per-point styles) is lost
     const chartEl = slide.elements[elIdx] as { type?: string; descr?: string } | undefined
-    if (chartEl?.type === 'chart' && chartEl.descr !== 'aislides-chart') {
+    if (chartEl?.type === 'chart' && chartEl.descr !== 'aislides-chart' && !op.confirmed) {
       const parent = dialogParent()
       const options = {
         type: 'warning' as const,

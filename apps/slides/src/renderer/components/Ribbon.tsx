@@ -1213,6 +1213,7 @@ function ShapeFillMenu({
 }
 
 export function Ribbon({
+  browserHost = false,
   hasDoc,
   readOnlyRecommended,
   locked,
@@ -2313,6 +2314,7 @@ export function Ribbon({
     collapsedGroups,
     colorOpen,
     commitFontDraft,
+    browserHost,
     commitSizeDraft,
     dropBig,
     fontDraft,
@@ -2378,14 +2380,16 @@ export function Ribbon({
             </button>
             {fileOpen && (
               <div className="file-menu">
-                <button
-                  onClick={() => {
-                    setFileOpen(false)
-                    onOpen()
-                  }}
-                >
-                  {t('ribbonFileOpen')} <span className="file-menu-key">Ctrl+O</span>
-                </button>
+                {!browserHost && (
+                  <button
+                    onClick={() => {
+                      setFileOpen(false)
+                      onOpen()
+                    }}
+                  >
+                    {t('ribbonFileOpen')} <span className="file-menu-key">Ctrl+O</span>
+                  </button>
+                )}
                 <button
                   disabled={!hasDoc}
                   onClick={() => {
@@ -2404,15 +2408,17 @@ export function Ribbon({
                 >
                   {t('ribbonFileSaveAs')} <span className="file-menu-key">Ctrl+Shift+S</span>
                 </button>
-                <button
-                  disabled={!hasDoc}
-                  onClick={() => {
-                    setFileOpen(false)
-                    onNameWithAi()
-                  }}
-                >
-                  {t('aiNameFile')}
-                </button>
+                {!browserHost && (
+                  <button
+                    disabled={!hasDoc}
+                    onClick={() => {
+                      setFileOpen(false)
+                      onNameWithAi()
+                    }}
+                  >
+                    {t('aiNameFile')}
+                  </button>
+                )}
                 <button
                   disabled={!hasDoc}
                   onClick={() => {
