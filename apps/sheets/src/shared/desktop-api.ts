@@ -2648,6 +2648,8 @@ export const workbookSaveResultSchema = z.union([
       /// written; the renderer serializes the active sheet to this path via
       /// the CSV export channel instead.
       csvSaveAsPath: z.string().min(1).optional(),
+      /// The browser host downloaded the clean workbook without running a save.
+      downloaded: z.literal(true).optional(),
     })
     .strict(),
   z

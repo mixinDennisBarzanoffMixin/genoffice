@@ -243,6 +243,7 @@ function ToolSymbol({ symbol }: { readonly symbol: string }): React.JSX.Element 
 
 interface ExcelShellProps {
   readonly readonly?: boolean
+  readonly browserHost?: boolean
   readonly openingWorkbook: boolean
   /// A task pane docked beside the grid, which narrows for it.
   readonly dock?: React.ReactNode
@@ -489,6 +490,7 @@ const PIVOT_MODEL_ERRORS: Record<PivotModelError, StringKey> = {
 
 export function ExcelShell({
   readonly = false,
+  browserHost = false,
   dock,
   prompt,
   preview,
@@ -797,6 +799,7 @@ export function ExcelShell({
         formulaBarTarget: isFormulaBarKeyTarget(event.target),
       })
       if (!action) return
+      if (browserHost && action.kind === 'command' && action.command === 'spell-check') return
       event.preventDefault()
       if (action.kind === 'dialog') {
         if (action.dialog === 'formatCells') setShowFormatCells(true)
@@ -807,7 +810,7 @@ export function ExcelShell({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [browserHost])
   // Univer's shortcut dispatcher captures keydown and binds Backspace to
   // "delete-and-start-editing" (active cell only). Register on window
   // capture *here* (child effect runs before App creates Univer) so we
@@ -1012,6 +1015,7 @@ export function ExcelShell({
 
         <Ribbon
           activeTab={activeTab}
+          browserHost={browserHost}
           selectionFormat={selectionFormat}
           formatPainterActive={formatPainterActive}
           sheetHasContent={sheetHasContent}
@@ -1099,9 +1103,11 @@ export function ExcelShell({
             {emptyCsvNotice && (
               <div className="csv-empty-notice" role="status">
                 <span>{t('appCsvEmpty')}</span>
-                <button type="button" onClick={onOpenWorkbook}>
-                  {t('appOpenWorkbookTitle')}
-                </button>
+                {!browserHost && (
+                  <button type="button" onClick={onOpenWorkbook}>
+                    {t('appOpenWorkbookTitle')}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="csv-empty-notice-close"
@@ -2009,6 +2015,7 @@ function LinkDialog({
 
 function Ribbon({
   activeTab,
+  browserHost = false,
   selectionFormat,
   formatPainterActive,
   sheetHasContent,
@@ -2035,6 +2042,7 @@ function Ribbon({
   onIsSelectionInPivot,
 }: {
   readonly activeTab: RibbonTab
+  readonly browserHost?: boolean
   readonly selectionFormat: SelectionFormat | null
   readonly formatPainterActive: boolean
   readonly sheetHasContent: boolean
@@ -2543,14 +2551,16 @@ function Ribbon({
               <ToolSymbol symbol="✧" />
               {t('appIcons')}
             </button>
-            <button
-              className="styles-row as-button"
-              data-tip={t('appScreenshot')}
-              onClick={() => onCommand('insert-screenshot')}
-            >
-              <ToolSymbol symbol="⧉" />
-              {t('appScreenshot')}
-            </button>
+            {!browserHost && (
+              <button
+                className="styles-row as-button"
+                data-tip={t('appScreenshot')}
+                onClick={() => onCommand('insert-screenshot')}
+              >
+                <ToolSymbol symbol="⧉" />
+                {t('appScreenshot')}
+              </button>
+            )}
           </div>
         </RibbonGroup>
         <RibbonGroup label={t('appGroupCheckbox')}>
@@ -3078,13 +3088,15 @@ function Ribbon({
             symbol="👓"
             onClick={() => onCommand('watch-window')}
           />
-          <RibbonButton
-            large
-            label={t('appLinksPanel')}
-            detail={t('appLinksPanelDetail')}
-            symbol="🔗"
-            onClick={() => onCommand('external-links-panel')}
-          />
+          {!browserHost && (
+            <RibbonButton
+              large
+              label={t('appLinksPanel')}
+              detail={t('appLinksPanelDetail')}
+              symbol="🔗"
+              onClick={() => onCommand('external-links-panel')}
+            />
+          )}
         </RibbonGroup>
         <RibbonGroup label={t('appGroupCalculation')}>
           {largeMenu(t('appCalculationOptions'), '🧮', t('appCalculationOptionsTitle'), [
@@ -3146,14 +3158,16 @@ function Ribbon({
               <ToolSymbol symbol="🗎" />
               {t('appFromTextCsv')}
             </button>
-            <button
-              className="styles-row as-button"
-              data-tip={t('appMergeWorkbooksTip')}
-              onClick={() => onCommand('merge-workbooks')}
-            >
-              <ToolSymbol symbol="⧉" />
-              {t('appMergeWorkbooks')}
-            </button>
+            {!browserHost && (
+              <button
+                className="styles-row as-button"
+                data-tip={t('appMergeWorkbooksTip')}
+                onClick={() => onCommand('merge-workbooks')}
+              >
+                <ToolSymbol symbol="⧉" />
+                {t('appMergeWorkbooks')}
+              </button>
+            )}
             <button
               className="styles-row as-button"
               data-tip={t('appRefreshAllTitle')}
@@ -3413,13 +3427,15 @@ function Ribbon({
     return (
       <div className="ribbon" data-ribbon-body="">
         <RibbonGroup label={t('appGroupProofing')}>
-          <RibbonButton
-            large
-            label={t('appSpellTitle')}
-            detail={t('appSpellBtnDetail')}
-            symbol="✓"
-            onClick={() => onCommand('spell-check')}
-          />
+          {!browserHost && (
+            <RibbonButton
+              large
+              label={t('appSpellTitle')}
+              detail={t('appSpellBtnDetail')}
+              symbol="✓"
+              onClick={() => onCommand('spell-check')}
+            />
+          )}
           <RibbonButton
             large
             label={t('appWorkbookStatsLabel')}
@@ -3427,17 +3443,19 @@ function Ribbon({
             symbol="🧮"
             onClick={() => onCommand('workbook-statistics')}
           />
-          <div className="row-stack">
-            <button
-              className="styles-row as-button"
-              aria-pressed={spellcheckOn}
-              data-tip={t('appSpellToggleTip')}
-              onClick={() => onCommand('spellcheck-toggle')}
-            >
-              <ToolSymbol symbol={spellcheckOn ? '✓' : '○'} />
-              {t('appSpellToggle')}
-            </button>
-          </div>
+          {!browserHost && (
+            <div className="row-stack">
+              <button
+                className="styles-row as-button"
+                aria-pressed={spellcheckOn}
+                data-tip={t('appSpellToggleTip')}
+                onClick={() => onCommand('spellcheck-toggle')}
+              >
+                <ToolSymbol symbol={spellcheckOn ? '✓' : '○'} />
+                {t('appSpellToggle')}
+              </button>
+            </div>
+          )}
         </RibbonGroup>
         <RibbonGroup label={t('appGroupLanguage')}>
           <div className="ribbon-tool large" data-tip={t('appTranslateTitle')}>
