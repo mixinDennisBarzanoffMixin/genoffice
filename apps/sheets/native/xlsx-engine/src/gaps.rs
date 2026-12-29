@@ -71,8 +71,9 @@ fn formulas(model: &Model) -> Vec<Formula> {
                 continue;
             };
             let mut walk = Walk {
-                sheets: &model.workbook.worksheets,
+                model,
                 at: (row, column),
+                array: false,
                 shape: Shape::default(),
             };
             let mut kind = walk.node(node);
