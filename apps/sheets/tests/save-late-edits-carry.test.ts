@@ -229,8 +229,11 @@ describe("handleSave preserves late structural and sheet ops made during an ordi
     const ctx: SaveContext = {
       univerRef: {
         current: {
+          // An empty undo history.
+          univer: { __getInjector: () => ({ get: () => ({}) }) },
           univerAPI: {
             getActiveWorkbook: () => ({
+              getId: () => 'file-a',
               getActiveSheet: () => null,
               getSheets: () => [{ getSheetId: () => "sheet-1", getSheetName: () => "Sheet 1" }],
             }),
@@ -281,8 +284,11 @@ describe("handleSave preserves late structural and sheet ops made during an ordi
     const ctx: SaveContext = {
       univerRef: {
         current: {
+          // An empty undo history.
+          univer: { __getInjector: () => ({ get: () => ({}) }) },
           univerAPI: {
             getActiveWorkbook: () => ({
+              getId: () => 'file-a',
               getActiveSheet: () => null,
               getSheets: () => [{ getSheetId: () => "sheet-1", getSheetName: () => "Revenue" }],
             }),

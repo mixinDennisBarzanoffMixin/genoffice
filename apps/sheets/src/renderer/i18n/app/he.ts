@@ -544,6 +544,8 @@ export const he = {
   appNoEditsToSave: 'אין עדיין עריכות לשמירה.',
   appSheetOrderReadFailed: 'לא ניתן לקרוא את סדר הגיליונות — נסה שוב.',
   appUndoSheetBeingDeleted: 'מחיקת הגיליון כבר נשמרת, ולכן ביטול לא יכול להחזיר אותו.',
+  appUndoCellsUnloaded:
+    'השינוי הזה כולל תאים שעדיין לא נטענו, ולכן אי אפשר לבטל אותו בזמן שחוברת העבודה נטענת.',
   appSavingEdits: 'שומר {count} עריכות…',
   appSaveCanceled: 'השמירה בוטלה.',
   appSaved: 'נשמר.',
