@@ -90,16 +90,20 @@ async function iteratedHash(
   return hash
 }
 
+/// Math.trunc(NaN) is NaN, which made the loop run zero times and wrote
+/// spinCount="NaN" into the workbook. Fall back to the documented default.
+export function normalizeSpinCount(spinCount: number): number {
+  return Number.isFinite(spinCount)
+    ? Math.min(Math.max(0, Math.trunc(spinCount)), MAX_SPIN_COUNT)
+    : DEFAULT_SPIN_COUNT
+}
+
 export async function hashSheetPassword(
   password: string,
   spinCount = DEFAULT_SPIN_COUNT,
   salt: Uint8Array = globalThis.crypto.getRandomValues(new Uint8Array(16)),
 ): Promise<SheetPasswordHash> {
-  // Math.trunc(NaN) is NaN, which made the loop run zero times and wrote
-  // spinCount="NaN" into the workbook. Fall back to the documented default.
-  const count = Number.isFinite(spinCount)
-    ? Math.min(Math.max(0, Math.trunc(spinCount)), MAX_SPIN_COUNT)
-    : DEFAULT_SPIN_COUNT
+  const count = normalizeSpinCount(spinCount)
   const hash = await iteratedHash('SHA-512', password, salt, count)
   return {
     algorithmName: 'SHA-512',

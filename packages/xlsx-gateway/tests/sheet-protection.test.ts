@@ -9,8 +9,10 @@ import {
 } from '../src/gateway/xlsx-protection'
 import {
   DEFAULT_SPIN_COUNT,
+  MAX_SPIN_COUNT,
   hashSheetPassword,
   legacySheetPasswordHash,
+  normalizeSpinCount,
   verifySheetPassword,
 } from '../src/gateway/xlsx-protection-hash'
 
@@ -32,13 +34,13 @@ describe('legacy sheet password hash', () => {
 })
 
 describe('SHA-512 sheet password hash', () => {
-  it('falls back to the default spin count for a non-finite value', async () => {
-    const salt = new Uint8Array(16).fill(7)
-    const hashed = await hashSheetPassword('secret', NaN, salt)
-    if ('legacy' in hashed) throw new Error('expected a hashed password')
-    expect(hashed.spinCount).toBe(DEFAULT_SPIN_COUNT)
-    expect(Number.isInteger(hashed.spinCount)).toBe(true)
-    expect(await verifySheetPassword('secret', hashed)).toBe(true)
+  it('falls back to the default spin count for a non-finite value', () => {
+    expect(normalizeSpinCount(NaN)).toBe(DEFAULT_SPIN_COUNT)
+    expect(normalizeSpinCount(Infinity)).toBe(DEFAULT_SPIN_COUNT)
+    expect(normalizeSpinCount(-Infinity)).toBe(DEFAULT_SPIN_COUNT)
+    expect(Number.isInteger(normalizeSpinCount(NaN))).toBe(true)
+    expect(normalizeSpinCount(-5)).toBe(0)
+    expect(normalizeSpinCount(MAX_SPIN_COUNT + 1)).toBe(MAX_SPIN_COUNT)
   })
 
   it('fails closed when a stored spin count is not finite', async () => {

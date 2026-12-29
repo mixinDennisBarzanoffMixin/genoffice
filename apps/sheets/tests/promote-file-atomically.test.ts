@@ -55,6 +55,19 @@ const usePlatform = (platform: NodeJS.Platform) =>
 
 const busy = () => Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' })
 
+/** Runs promoteFileAtomically with fake setTimeout/clearTimeout so retry backoff finishes without real sleeps. */
+async function promoteFast(temporary: string, target: string): Promise<void> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const pending = promoteFileAtomically(temporary, target)
+  const settled = pending.then(
+    () => ({ ok: true as const }),
+    (error: unknown) => ({ ok: false as const, error }),
+  )
+  await vi.runAllTimersAsync()
+  const outcome = await settled
+  if (!outcome.ok) throw outcome.error
+}
+
 /** Directory chmod does not prevent rename on Windows or when running as root. */
 function blockRename(temporary: string, target: string): void {
   renameMock.mockImplementation(async (from, to) => {
@@ -70,6 +83,7 @@ async function scratchDir(): Promise<string> {
 }
 
 afterEach(async () => {
+  vi.useRealTimers()
   Object.defineProperty(process, 'platform', hostPlatform)
   vi.restoreAllMocks()
   openMock.mockReset()
@@ -110,7 +124,7 @@ describe('promoteFileAtomically', () => {
     await writeFile(temporary, 'new-bytes')
     await writeFile(target, 'old-bytes')
     blockRename(temporary, target)
-    await promoteFileAtomically(temporary, target)
+    await promoteFast(temporary, target)
     expect(renameMock.mock.calls.length).toBeGreaterThan(1)
     expect(copyFileMock).toHaveBeenCalledWith(temporary, target)
     expect(await readFile(target, 'utf8')).toBe('new-bytes')
@@ -133,7 +147,7 @@ describe('promoteFileAtomically', () => {
       if (String(src) === temporary && String(dest) === target) throw busy()
       return actualCopyFile(src, dest, mode)
     })
-    await expect(promoteFileAtomically(temporary, target)).rejects.toThrow(
+    await expect(promoteFast(temporary, target)).rejects.toThrow(
       'The save target is locked by another program',
     )
     // the finished bytes survive the failure for the caller's cleanup/retry
@@ -159,7 +173,7 @@ describe('promoteFileAtomically', () => {
       await truncate(String(dest))
       throw busy()
     })
-    await expect(promoteFileAtomically(temporary, target)).rejects.toThrow(
+    await expect(promoteFast(temporary, target)).rejects.toThrow(
       'The save target is locked by another program',
     )
     expect(await readFile(target, 'utf8')).toBe('old-bytes')
@@ -185,7 +199,7 @@ describe('promoteFileAtomically', () => {
       if (dirname(String(dest)) === locked) throw busy()
       return actualCopyFile(src, dest, mode)
     })
-    const failure = await promoteFileAtomically(temporary, target).catch((error: Error) => error)
+    const failure = await promoteFast(temporary, target).catch((error: Error) => error)
     expect(failure?.message).toContain('preserved at: ')
     const survivor = failure!.message.split('preserved at: ')[1] ?? ''
     // The locked directory also refuses the recovered copy, so the tmp backup stays.
@@ -270,7 +284,7 @@ describe('promoteFileAtomically on a mount that refuses the platform copy', () =
     await writeFile(target, 'old-bytes')
     refuseRename(temporary, target, 'EPERM')
     platformCopyFailsLikeLibuvIn(dir)
-    await promoteFileAtomically(temporary, target)
+    await promoteFast(temporary, target)
     expect(renameMock).toHaveBeenCalledTimes(5)
     expect(await readFile(target, 'utf8')).toBe('new-bytes')
     expect(unlinkMock.mock.calls.filter(([path]) => String(path) === target)).toEqual([])
@@ -288,9 +302,9 @@ describe('promoteFileAtomically on a mount that refuses the platform copy', () =
     refuseRename(temporary, target, 'EPERM')
     platformCopyFailsLikeLibuvIn(dir)
     inPlaceCopyDies(target)
-    await expect(promoteFileAtomically(temporary, target)).rejects.toThrow('EIO')
+    await expect(promoteFast(temporary, target)).rejects.toThrow('EIO')
     expect(await readFile(target, 'utf8')).toBe('old-bytes')
-    expect(await readFile(temporary)).toEqual(largeNewBytes)
+    expect((await readFile(temporary)).equals(largeNewBytes)).toBe(true)
     expect(unlinkMock.mock.calls.filter(([path]) => String(path) === target)).toEqual([])
   }, 15_000)
 
@@ -304,13 +318,13 @@ describe('promoteFileAtomically on a mount that refuses the platform copy', () =
     refuseRename(temporary, target, 'EPERM')
     platformCopyFailsLikeLibuvIn(dir)
     inPlaceCopyDies(target, true)
-    const failure = await promoteFileAtomically(temporary, target).catch((error: Error) => error)
+    const failure = await promoteFast(temporary, target).catch((error: Error) => error)
     expect(failure?.message).toContain('preserved at: ')
     const survivor = failure!.message.split('preserved at: ')[1] ?? ''
     expect(dirname(survivor)).toBe(dir)
     expect(basename(survivor)).toMatch(/^book\.recovered-\d+\.xlsx$/)
     expect(await readFile(survivor, 'utf8')).toBe('old-bytes')
-    expect(await readFile(temporary)).toEqual(largeNewBytes)
+    expect((await readFile(temporary)).equals(largeNewBytes)).toBe(true)
   }, 15_000)
 
   it('keeps a file that already holds the recovered name and reports the tmpdir backup', async () => {
@@ -326,7 +340,7 @@ describe('promoteFileAtomically on a mount that refuses the platform copy', () =
     refuseRename(temporary, target, 'EPERM')
     platformCopyFailsLikeLibuvIn(dir)
     inPlaceCopyDies(target, true)
-    const failure = await promoteFileAtomically(temporary, target).catch((error: Error) => error)
+    const failure = await promoteFast(temporary, target).catch((error: Error) => error)
     const survivor = failure!.message.split('preserved at: ')[1] ?? ''
     expect(survivor.startsWith(tmpdir())).toBe(true)
     expect(await readFile(survivor, 'utf8')).toBe('old-bytes')
@@ -349,9 +363,9 @@ describe('promoteFileAtomically on a mount that refuses the platform copy', () =
     refuseRename(temporary, target, 'EPERM')
     platformCopyFailsLikeLibuvIn(dir)
     inPlaceCopyDies(target)
-    await expect(promoteFileAtomically(temporary, target)).rejects.toThrow('EIO')
+    await expect(promoteFast(temporary, target)).rejects.toThrow('EIO')
     expect(await readFile(target, 'utf8')).toBe('old-bytes')
-    expect(await readFile(temporary)).toEqual(largeNewBytes)
+    expect((await readFile(temporary)).equals(largeNewBytes)).toBe(true)
   }, 15_000)
 
   it('reports a workbook it cannot open for writing as locked', async () => {
@@ -367,7 +381,7 @@ describe('promoteFileAtomically on a mount that refuses the platform copy', () =
       if (String(args[0]) === target && args[1] === 'w') throw busy()
       return actualOpen(...args)
     })
-    await expect(promoteFileAtomically(temporary, target)).rejects.toThrow(
+    await expect(promoteFast(temporary, target)).rejects.toThrow(
       'The save target is locked by another program',
     )
     expect(await readFile(target, 'utf8')).toBe('old-bytes')

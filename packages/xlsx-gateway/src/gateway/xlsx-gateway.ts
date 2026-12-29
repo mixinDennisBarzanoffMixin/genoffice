@@ -2796,13 +2796,6 @@ function renameTableColumn(tableXml: string, id: number, name: string): string {
   )
 }
 
-function readCellStyleIndex(worksheetXml: string, address: string): number | undefined {
-  const match = new RegExp(`<c\\b([^>]*)\\br="${address}"([^>]*?)[/>]`).exec(worksheetXml)
-  if (!match) return undefined
-  const index = readXmlAttribute(`${match[1] ?? ''} ${match[2] ?? ''}`, 's')
-  return index === undefined ? undefined : Number(index)
-}
-
 /// Sets only the style index of a cell, leaving its stored content (value,
 /// type, formula) byte-for-byte untouched. Missing cells become empty styled
 /// cells so formatting applies to blanks too.
@@ -2822,39 +2815,6 @@ function patchCellStyleOnly(
     return worksheetXml.replace(cellPattern, () => `${patched}${existing[2] ?? ''}`)
   }
   return insertMissingCell(worksheetXml, address, `<c r="${address}" s="${styleIndex}"/>`)
-}
-
-/// Rewrites one cell in worksheet XML. The original cell's style index is
-/// kept (or replaced by styleOverride) so edits don't strip formatting, and
-/// missing cells or rows are inserted in ascending order (Excel expects
-/// sorted sheetData).
-function patchCellKeepingStyle(
-  worksheetXml: string,
-  address: string,
-  cell: CellState,
-  styleOverride?: number,
-  rich?: readonly WorkbookRichRun[],
-): string {
-  const cellPattern = new RegExp(`<c\\b([^>]*)\\br="${address}"([^>]*?)(?:/>|>[\\s\\S]*?</c>)`)
-  const existing = cellPattern.exec(worksheetXml)
-  const styleIndex =
-    styleOverride !== undefined
-      ? String(styleOverride)
-      : existing
-        ? readXmlAttribute(`${existing[1] ?? ''} ${existing[2] ?? ''}`, 's')
-        : undefined
-  const replacement = serializeStyledCell(
-    address,
-    cell,
-    styleIndex,
-    rich,
-    existingArrayRef(existing?.[0] ?? ''),
-  )
-  // Function replacements throughout: user text can contain `$1`/`$&`, which
-  // string replacements would expand as backreferences and corrupt the XML.
-  if (existing) return worksheetXml.replace(cellPattern, () => replacement)
-  if (replacement === '') return worksheetXml
-  return insertMissingCell(worksheetXml, address, replacement)
 }
 
 /**
@@ -2917,9 +2877,16 @@ function patchFormulaCachedValue(
 type SheetCellItems<T> = Map<number, Map<number, T>>
 type CellItemApply<T> = (cellXml: string, rowNumber: number, column: number, item: T) => string
 
-/// One journaled edit applied to a single cell's XML — the same
-/// patchCellKeepingStyle / patchCellStyleOnly semantics the save path always
-/// had, minus the whole-worksheet rescan per edit.
+const CELL_STYLE_ATTR_PATTERN = /\bs="([^"]*)"/
+
+function readSingleCellStyleAttr(cellXml: string): string | undefined {
+  const openEnd = cellXml.indexOf('>')
+  if (openEnd === -1) return undefined
+  return CELL_STYLE_ATTR_PATTERN.exec(cellXml.slice(0, openEnd))?.[1]
+}
+
+/// One journaled edit applied to a single cell's XML — preserves the cell's
+/// style index (or applies styleOverride) without per-cell RegExp compilation.
 function applyEditToCellXml(
   cellXml: string,
   address: string,
@@ -2931,14 +2898,17 @@ function applyEditToCellXml(
   if (edit.styleReset) {
     styleOverride = edit.style && stylesheet ? stylesheet.resolveStyle(0, edit.style) : 0
   } else if (edit.style && stylesheet) {
-    const baseIndex = (cellXml === '' ? inherited : readCellStyleIndex(cellXml, address)) ?? 0
+    const existingStyle = cellXml === '' ? undefined : readSingleCellStyleAttr(cellXml)
+    const baseIndex = (existingStyle === undefined ? inherited : Number(existingStyle)) ?? 0
     styleOverride = stylesheet.resolveStyle(baseIndex, edit.style)
   }
   if (edit.writeValue) {
     if (cellXml !== '') {
-      return patchCellKeepingStyle(cellXml, address, edit.cell, styleOverride, edit.rich)
+      const styleIndex =
+        styleOverride !== undefined ? String(styleOverride) : readSingleCellStyleAttr(cellXml)
+      return serializeStyledCell(address, edit.cell, styleIndex, edit.rich, existingArrayRef(cellXml))
     }
-    const styleIndex = styleOverride ?? (cellXml === '' ? inherited : undefined)
+    const styleIndex = styleOverride ?? inherited
     return serializeStyledCell(address, edit.cell, styleIndex?.toString(), edit.rich)
   }
   if (styleOverride === undefined) return cellXml
