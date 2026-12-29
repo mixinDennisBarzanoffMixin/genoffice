@@ -73,6 +73,7 @@ fn formulas(model: &Model) -> Vec<Formula> {
             let mut walk = Walk {
                 model,
                 at: (row, column),
+                array: false,
                 shape: Shape::default(),
             };
             let mut kind = walk.node(node);

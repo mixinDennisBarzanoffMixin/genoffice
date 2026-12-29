@@ -61,3 +61,40 @@ fn refuses_array_returns_scalar_ranges_lookup_keys_and_zero_index_cells() {
     assert!((1..=6).all(held));
     assert!((7..=10).all(|row| !held(row)));
 }
+
+#[test]
+fn keeps_scalar_cell_implicit_intersection_and_refuses_array_context_intersection() {
+    let mut model = Model::new_empty("book", "en", "UTC", "en").unwrap();
+    let cells = [
+        (1, 1, "-1"),
+        (2, 1, "-2.345"),
+        (3, 1, "-3"),
+        (1, 3, "10"),
+        (2, 3, "20"),
+        (3, 3, "30"),
+        (1, 4, "-1"),
+        (2, 4, "-2.345"),
+        (3, 4, "-3"),
+        (1, 5, "100"),
+        (2, 5, "200"),
+        (3, 5, "300"),
+        // kept: plain scalar cell implicit intersection (@)
+        (2, 7, "=ABS(@A:A)"),
+        (2, 8, "=@A1:A10*2"),
+        (2, 9, "=IF(ISNUMBER(@A:A),1,0)"),
+        (2, 10, "=ROUND(@A:A,2)"),
+        (2, 11, "=VLOOKUP(@A:A,D:E,2,FALSE)"),
+        (2, 12, "=INDEX(E:E,MATCH(@A:A,D:D,0))"),
+        // refused: importer's @ inside an array-taking argument
+        (2, 13, "=SUMPRODUCT(--ISNUMBER(@A1:A3))"),
+        (2, 14, "=COUNT(INDEX(C1:D3,@A1:A3,2))"),
+    ];
+    for (row, column, input) in cells {
+        model.set_user_input(0, row, column, input.into()).unwrap();
+    }
+    model.evaluate();
+    let wrong = find(&model);
+    let held = |col| wrong.contains(&(0, 2, col));
+    assert!((7..=12).all(|col| !held(col)));
+    assert!(held(13) && held(14));
+}

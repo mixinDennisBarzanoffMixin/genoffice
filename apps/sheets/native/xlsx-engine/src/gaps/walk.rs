@@ -73,6 +73,7 @@ pub(super) struct Shape {
 pub(super) struct Walk<'a> {
     pub(super) model: &'a Model<'a>,
     pub(super) at: (i32, i32),
+    pub(super) array: bool,
     pub(super) shape: Shape,
 }
 
@@ -173,14 +174,25 @@ impl Walk<'_> {
     }
 
     fn call(&mut self, node: &Node, name: &str, args: &[Node]) -> Kind {
+        let scalar = scalars(node);
+        let outer = self.array;
         let (kinds, raw): (Vec<Kind>, Vec<Kind>) = args
             .iter()
-            .map(|arg| match arg {
-                Node::ImplicitIntersection { child, .. } => (Kind::One, self.node(child)),
-                _ => {
-                    let kind = self.node(arg);
-                    (kind, kind)
-                }
+            .enumerate()
+            .map(|(at, arg)| {
+                self.array = outer || !scalar.get(at).copied().unwrap_or(true);
+                let pair = match arg {
+                    Node::ImplicitIntersection { child, .. } => {
+                        let inner = self.node(child);
+                        (Kind::One, if outer { inner } else { Kind::One })
+                    }
+                    _ => {
+                        let kind = self.node(arg);
+                        (kind, kind)
+                    }
+                };
+                self.array = outer;
+                pair
             })
             .unzip();
         let makes = makes(node, name);
@@ -192,17 +204,14 @@ impl Walk<'_> {
             name,
             "MATCH" | "LOOKUP" | "XLOOKUP" | "XMATCH" | "VLOOKUP" | "HLOOKUP"
         );
-        let scalar = if takes || name == "REDUCE" {
-            Vec::new()
-        } else {
-            scalars(node)
-        };
         self.shape.refused |= (name == "INDEX" && raw.iter().skip(1).any(|&k| k != Kind::One))
             || (lookup && raw.first().is_some_and(|&k| k != Kind::One))
             || (!takes
                 && kinds.iter().enumerate().any(|(at, &k)| {
                     (k == Kind::Array && !(searches && at == 1))
-                        || (raw[at] != Kind::One && scalar.get(at).copied().unwrap_or(false))
+                        || (name != "REDUCE"
+                            && raw[at] != Kind::One
+                            && scalar.get(at).copied().unwrap_or(false))
                 }));
         // `a` in LET(a, value, …) and the row BYROW hands its lambda stand for several values
         self.shape.bound |= matches!(name, "BYROW" | "BYCOL")
