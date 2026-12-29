@@ -71,7 +71,7 @@ fn formulas(model: &Model) -> Vec<Formula> {
                 continue;
             };
             let mut walk = Walk {
-                sheets: &model.workbook.worksheets,
+                model,
                 at: (row, column),
                 shape: Shape::default(),
             };

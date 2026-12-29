@@ -9,7 +9,7 @@
 //! problem (including panics from IronCalc's strict importer) surfaces as a
 //! normal sidecar error and the renderer keeps showing cached values.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -387,8 +387,8 @@ fn run(
         entry.model.evaluate();
     }
 
-    let refused = if reads.is_empty() {
-        Default::default()
+    let refused = if reads.is_empty() && !report_stale {
+        HashSet::new()
     } else {
         gaps::find(&entry.model)
     };
@@ -441,21 +441,13 @@ fn run(
                 };
                 if refused.contains(&(sheet, row_1, column_1)) {
                     // Read like a function the engine lacks: the grid keeps what it shows.
-                    cell = RecalcCell {
-                        formatted: "#NAME?".into(),
-                        number: None,
-                        boolean: None,
-                        is_error: true,
-                        value: None,
-                        reason: Some("engine_gap"),
-                        ..cell
-                    };
+                    cell = refuse(cell);
                 }
                 cells.push(cell);
             }
         }
     }
-    let stale = cached_values.map(|cached| stale_cached_values(&entry.model, cached));
+    let stale = cached_values.map(|cached| stale_cached_values(&entry.model, cached, &refused));
     Ok((entry, cells, stale))
 }
 
@@ -908,13 +900,39 @@ fn stale_cell(model: &Model, sheet: usize, row: i32, column: i32, is_formula: bo
     }
 }
 
+fn refuse(cell: RecalcCell) -> RecalcCell {
+    RecalcCell {
+        formatted: "#NAME?".into(),
+        number: None,
+        boolean: None,
+        is_error: true,
+        value: None,
+        reason: Some("engine_gap"),
+        ..cell
+    }
+}
+
 /// The cells whose evaluated value disagrees with the cached `<v>` the file
 /// carried. Cells pinned to their cache (external-workbook references) are
 /// value cells by the time this runs, so they are left alone.
-fn stale_cached_values(model: &Model, cached: CachedValues) -> StaleAudit {
+fn stale_cached_values(
+    model: &Model,
+    cached: CachedValues,
+    refused: &HashSet<gaps::Key>,
+) -> StaleAudit {
     let mut cells = Vec::new();
     let mut unrefreshed = Vec::new();
     for entry in cached.formulas {
+        if refused.contains(&(entry.sheet as u32, entry.row, entry.column)) {
+            unrefreshed.push(refuse(stale_cell(
+                model,
+                entry.sheet,
+                entry.row,
+                entry.column,
+                true,
+            )));
+            continue;
+        }
         let Some(cell) = worksheet_cell(model, entry.sheet, entry.row, entry.column) else {
             continue;
         };
@@ -2386,6 +2404,33 @@ mod tests {
             .expect("D1 must be reported unrefreshed");
         assert_eq!(cell.formatted, "#DIV/0!");
         assert!(cell.is_error);
+    }
+
+    /// The stale-value audit consults `gaps::find`: a formula the engine gets
+    /// wrong (like `COUNT(TRANSPOSE(A1:A3))`, which evaluates to 0) keeps its
+    /// cached value and is listed under `stale_unrefreshed`, never `stale`.
+    #[test]
+    fn stale_audit_lists_refused_formulas_as_unrefreshed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("refused-stale.xlsx");
+        let rows = concat!(
+            r#"<row r="1"><c r="A1"><v>1</v></c><c r="B1"><f>COUNT(TRANSPOSE(A1:A3))</f><v>3</v></c><c r="C1"><f>SUM(A1:A3)</f><v>5</v></c></row>"#,
+            r#"<row r="2"><c r="A2"><v>2</v></c></row>"#,
+            r#"<row r="3"><c r="A3"><v>3</v></c></row>"#,
+        );
+        write_sheet_package(&path, false, &worksheet("A1:C3", rows));
+
+        let mut cache = RecalcCache::new();
+        let result = recalc_cells_reporting(&mut cache, &path, &[], &[], true).unwrap();
+        assert!(find_stale(&result, 0, 1).is_none());
+        let unrefreshed = result.stale_unrefreshed.as_ref().unwrap();
+        let refused = unrefreshed
+            .iter()
+            .find(|cell| cell.row == 0 && cell.column == 1)
+            .expect("B1 must be reported unrefreshed");
+        assert_eq!(refused.reason, Some("engine_gap"));
+        assert!(refused.is_error);
+        assert_eq!(find_stale(&result, 0, 2).and_then(|cell| cell.number), Some(6.0));
     }
 
     /// Excel caches a boolean formula result as `t="b"` with the numeric 0/1;
