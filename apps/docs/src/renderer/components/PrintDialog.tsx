@@ -188,7 +188,9 @@ export function PrintDialog({
       el.classList.toggle('pv-print-skip', !sel.has(i))
       el.classList.toggle('pv-print-tail', i === last)
     })
-    const scale = setPrintZoom('printer')
+    // Browser window.print() has no Electron scaleFactor to invert --pv-print-zoom,
+    // so HiDPI screens must keep zoom at 1 to match @page dimensions.
+    const scale = browserHost ? 1 : setPrintZoom('printer')
     try {
       const r = await window.desktop.print(
         scale,
