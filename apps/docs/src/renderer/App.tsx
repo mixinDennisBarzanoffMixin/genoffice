@@ -233,6 +233,7 @@ import {
   insertHfInstrField,
   insertHfPicture,
   hfStoryDoc,
+  mountGapHfEditor,
   mountHfEditor,
   type HfEditorHandle,
 } from './editor/hf-editor'
@@ -9786,12 +9787,8 @@ export function App({
     const page = el.dataset.hfPage ?? '1'
     const resolved = hfResolveAt(si, kind, variant)
     const value = resolved.value ?? { text: '' }
-    let host = el
-    let saved = Array.from(el.childNodes)
-    el.replaceChildren()
-    el.classList.add('page-hf-editing')
-    let committed = false
-    const handle = mountHfEditor(el, {
+    const handle = mountGapHfEditor(el, {
+      selector: `.page-gap-hf.page-hf-${kind}[data-hf-page-idx="${pageIdx}"]`,
       value,
       pageNo: page,
       pageTotal: el.dataset.hfTotal ?? '1',
@@ -9800,40 +9797,16 @@ export function App({
       storyKey: hfCommitTarget(hfState, si, kind, variant)?.key,
       blank: hfBlankPara(kind, fileCtxRef.current.doc?.parsed.styles),
       onCommit: (next) => {
-        committed = true
         // the ribbon may have unlinked the section since the editor opened
         commitHfAtRef.current(si, kind, variant, next, resolved.owner)
       },
       onExit: () => {
-        host.classList.remove('page-hf-editing')
-        if (!committed) host.replaceChildren(...saved)
         if (hfEditorRef.current === handle) hfEditorRef.current = null
         setHfEditing(null)
       },
     })
     hfEditorRef.current = handle
     setHfEditing({ kind, section: si, variant, pageIdx, owner: resolved.owner })
-    // a re-pagination (Link to Previous, distance, another strip's commit) rebuilds the
-    // gap widgets: the open editor moves into the strip's new element instead of dying
-    const selector = `.page-gap-hf.page-hf-${kind}[data-hf-page-idx="${pageIdx}"]`
-    const watch = () => {
-      if (hfEditorRef.current !== handle) return
-      if (!host.isConnected) {
-        const next = document.querySelector<HTMLElement>(selector)
-        if (!next) {
-          handle.exit()
-          return
-        }
-        saved = Array.from(next.childNodes)
-        next.replaceChildren(handle.editor.view.dom)
-        next.classList.add('page-hf-editing')
-        host = next
-        // detaching dropped the focus with the old widget
-        handle.editor.view.focus()
-      }
-      requestAnimationFrame(watch)
-    }
-    requestAnimationFrame(watch)
   }
   const startGapHfEditRef = useRef(startGapHfEdit)
   startGapHfEditRef.current = startGapHfEdit

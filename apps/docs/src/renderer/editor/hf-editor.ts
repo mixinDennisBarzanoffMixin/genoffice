@@ -818,4 +818,49 @@ export function mountHfEditor(
   return { editor, changed, exit, discard: () => close(false) }
 }
 
+/**
+ * Mount a header/footer editor inside a page-gap strip. Re-pagination while the editor is open
+ * replaces the gap widget; `watch` moves the editor into the new widget (capturing its freshly
+ * rendered children), and exiting restores them so a strip whose live commit already paginated
+ * does not stay blank.
+ */
+export function mountGapHfEditor(
+  el: HTMLElement,
+  opts: Parameters<typeof mountHfEditor>[1] & { selector: string },
+): HfEditorHandle {
+  let host = el
+  let saved = Array.from(el.childNodes)
+  el.replaceChildren()
+  el.classList.add('page-hf-editing')
+  let active = true
+  const handle = mountHfEditor(el, {
+    ...opts,
+    onExit: () => {
+      active = false
+      host.classList.remove('page-hf-editing')
+      host.replaceChildren(...saved)
+      opts.onExit()
+    },
+  })
+  const watch = () => {
+    if (!active) return
+    if (!host.isConnected) {
+      const next = document.querySelector<HTMLElement>(opts.selector)
+      if (!next) {
+        handle.exit()
+        return
+      }
+      saved = Array.from(next.childNodes)
+      next.replaceChildren(handle.editor.view.dom)
+      next.classList.add('page-hf-editing')
+      host = next
+      // detaching dropped the focus with the old widget
+      handle.editor.view.focus()
+    }
+    requestAnimationFrame(watch)
+  }
+  requestAnimationFrame(watch)
+  return handle
+}
+
 export { liveHfFieldOf, type HfFieldKind }
