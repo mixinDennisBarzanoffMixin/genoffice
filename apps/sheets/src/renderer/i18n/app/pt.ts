@@ -634,6 +634,8 @@ export const pt = {
   appSheetOrderReadFailed: 'Não foi possível ler a ordem das planilhas — tente novamente.',
   appUndoSheetBeingDeleted:
     'A planilha excluída já está sendo salva, então Desfazer não pode recuperá-la.',
+  appUndoCellsUnloaded:
+    'Esta alteração inclui células que ainda não tinham sido carregadas, então não pode ser desfeita enquanto a pasta de trabalho é carregada.',
   appSavingEdits: 'Salvando {count} edição(ões)…',
   appSaveCanceled: 'Salvamento cancelado.',
   appSaved: 'Salvo.',

@@ -35,6 +35,7 @@
  */
 import { IUndoRedoService } from '@univerjs/core'
 
+import { wroteUnloaded } from './undo-unloaded'
 import type { UniverRuntime } from './univer-state'
 
 /// Custom mutation id used by pushVisualUndo (univer-sync.ts) for chart /
@@ -58,21 +59,22 @@ export interface UndoCarry {
   redoItems: readonly unknown[]
 }
 
-/// Entries at or below the newest visual-edit step are not replayable after
-/// the session swap (closure-based); keep only the newer, pure suffix.
-/// Applies to both stacks: they pop from the end, so entries below a visual
+/// Entries at or below the newest visual-edit step (closure-based) or write to
+/// unloaded rows (undo-unloaded.ts) are not replayable after the session swap;
+/// keep only the newer, pure suffix.
+/// Applies to both stacks: they pop from the end, so entries below such a
 /// step are unreachable without replaying it first.
-export function carriableSuffix<T extends CarriedUndoItem>(items: readonly T[]): T[] {
-  let cut = 0
-  for (let index = 0; index < items.length; index += 1) {
-    const item = items[index]!
-    const visual = [...item.undoMutations, ...item.redoMutations].some(
-      (mutation) => mutation.id === VISUAL_UNDO_COMMAND_ID,
-    )
-    if (visual) cut = index + 1
-  }
-  return items.slice(cut)
+export function carriableSuffix<T extends CarriedUndoItem>(
+  items: readonly T[],
+  ends: (item: T) => boolean = (item) => drawn(item) || wroteUnloaded(item),
+): T[] {
+  return items.slice(items.map(ends).lastIndexOf(true) + 1)
 }
+
+const drawn = (item: CarriedUndoItem) =>
+  [...item.undoMutations, ...item.redoMutations].some(
+    (mutation) => mutation.id === VISUAL_UNDO_COMMAND_ID,
+  )
 
 /// Deep plain-data clone that (a) rewrites every string equal to the old
 /// unitId, and (b) inlines cell style references: a property named `s`
@@ -135,6 +137,8 @@ interface UndoRedoServiceInternals {
   _undoStacks?: Map<string, CarriedUndoItem[]>
   _redoStacks?: Map<string, CarriedUndoItem[]>
   _updateStatus?: () => void
+  pitchTopUndoElement(): CarriedUndoItem | null | undefined | void
+  pitchTopRedoElement(): CarriedUndoItem | null | undefined | void
   clearUndoRedo(unitId: string): void
   pushUndoRedo(item: unknown): void
 }
@@ -154,15 +158,28 @@ export function undoStackDepth(runtime: UniverRuntime | null): number {
   }
 }
 
-/// Forgets the history at and below the newest closure-based step, keeping what
-/// a reopen would carry.
-export function dropClosureUndo(runtime: UniverRuntime | null): void {
+/// The step the next undo takes back.
+export function topUndo(runtime: UniverRuntime): CarriedUndoItem | null {
+  return undoRedoService(runtime).pitchTopUndoElement() || null
+}
+
+/// The step undone last.
+export function topRedo(runtime: UniverRuntime): CarriedUndoItem | null {
+  return undoRedoService(runtime).pitchTopRedoElement() || null
+}
+
+/// Forgets the history at and below the newest step that `ends` it, by default
+/// keeping what a reopen would carry.
+export function dropClosureUndo(
+  runtime: UniverRuntime | null,
+  ends?: (item: CarriedUndoItem) => boolean,
+): void {
   const unitId = runtime?.univerAPI.getActiveWorkbook()?.getId()
   if (!runtime || !unitId) return
   const service = undoRedoService(runtime)
   for (const stacks of [service._undoStacks, service._redoStacks]) {
     const stack = stacks?.get(unitId)
-    if (stack) stack.splice(0, stack.length - carriableSuffix(stack).length)
+    if (stack) stack.splice(0, stack.length - carriableSuffix(stack, ends).length)
   }
   service._updateStatus?.()
 }

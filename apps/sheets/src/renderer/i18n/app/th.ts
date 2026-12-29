@@ -563,6 +563,8 @@ export const th = {
   appNoEditsToSave: 'ยังไม่มีการแก้ไขให้บันทึก',
   appSheetOrderReadFailed: 'อ่านลำดับแผ่นงานไม่ได้ — ลองอีกครั้ง',
   appUndoSheetBeingDeleted: 'กำลังบันทึกการลบแผ่นงานอยู่แล้ว จึงเลิกทำเพื่อนำกลับมาไม่ได้',
+  appUndoCellsUnloaded:
+    'การเปลี่ยนแปลงนี้รวมถึงเซลล์ที่ยังไม่ได้โหลด จึงเลิกทำไม่ได้ในขณะที่กำลังโหลดเวิร์กบุ๊ก',
   appSavingEdits: 'กำลังบันทึกการแก้ไข {count} รายการ…',
   appSaveCanceled: 'ยกเลิกการบันทึกแล้ว',
   appSaved: 'บันทึกแล้ว',
