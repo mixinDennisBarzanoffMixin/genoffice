@@ -626,6 +626,7 @@ export const ja = {
   appNoEditsToSave: '保存できる編集はまだありません。',
   appSheetOrderReadFailed: 'シートの順序を読み取れません — もう一度お試しください。',
   appUndoSheetBeingDeleted: 'シートの削除はすでに保存中のため、「元に戻す」では復元できません。',
+  appUndoCellsUnloaded: 'この変更にはまだ読み込まれていないセルが含まれるため、ブックの読み込み中は元に戻せません。',
   appSavingEdits: '{count} 件の編集を保存中…',
   appSaveCanceled: '保存をキャンセルしました。',
   appSaved: '保存しました。',

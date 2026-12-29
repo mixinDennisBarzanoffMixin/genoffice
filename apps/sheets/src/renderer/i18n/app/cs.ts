@@ -594,6 +594,8 @@ export const cs = {
   appNoEditsToSave: 'Zatím žádné úpravy k uložení.',
   appSheetOrderReadFailed: 'Nelze načíst pořadí listů — zkuste to znovu.',
   appUndoSheetBeingDeleted: 'Odstranění listu se už ukládá, takže ho příkaz Zpět nemůže obnovit.',
+  appUndoCellsUnloaded:
+    'Tato změna zahrnuje buňky, které ještě nebyly načtené, takže ji během načítání sešitu nelze vrátit zpět.',
   appSavingEdits: 'Ukládá se {count} úprav…',
   appSaveCanceled: 'Ukládání zrušeno.',
   appSaved: 'Uloženo.',

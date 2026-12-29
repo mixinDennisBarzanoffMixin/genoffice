@@ -629,6 +629,8 @@ export const nl = {
   appSheetOrderReadFailed: 'Kan de werkbladvolgorde niet lezen — probeer het opnieuw.',
   appUndoSheetBeingDeleted:
     'Het verwijderde blad wordt al opgeslagen, dus Ongedaan maken kan het niet terughalen.',
+  appUndoCellsUnloaded:
+    'Deze wijziging omvat cellen die nog niet geladen waren en kan dus niet ongedaan worden gemaakt terwijl de werkmap wordt geladen.',
   appSavingEdits: '{count} bewerking(en) opslaan…',
   appSaveCanceled: 'Opslaan geannuleerd.',
   appSaved: 'Opgeslagen.',

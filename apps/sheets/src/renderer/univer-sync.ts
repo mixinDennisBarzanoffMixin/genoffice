@@ -186,7 +186,8 @@ import {
   type ShapeEditChanges,
   type SparklineGroupState,
 } from './WorkbookVisuals'
-import { VISUAL_UNDO_COMMAND_ID } from './undo-carry'
+import { dropClosureUndo, VISUAL_UNDO_COMMAND_ID } from './undo-carry'
+import { wroteUnloaded } from './undo-unloaded'
 import { applyLargeFilter, isLargeFilterSheet } from './large-filter'
 import { largeFilterHiddenRows, largeFilterOwnsSpan, largeFilterSheet } from './large-filter-state'
 import {
@@ -7269,6 +7270,8 @@ async function preloadEntireWorkbookInner(
   }
   if (lazyWorkbookRef.current === state) {
     state.flags.preloadComplete = true
+    // Undoing these would now blank rows that are not read again.
+    dropClosureUndo(runtime, wroteUnloaded)
     if (state.formulaMode) {
       state.closure.pinned.clear()
       state.recalc.overlay.clear()
