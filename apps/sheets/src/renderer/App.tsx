@@ -705,10 +705,13 @@ function dateTextKind(value: string): 'date-like' | 'text' {
 export function App({
   queuedWorkbookAtBoot = false,
   readonly = false,
+  browserHost = false,
   retire = (dispose) => dispose(),
 }: {
   queuedWorkbookAtBoot?: boolean
   readonly?: boolean
+  /** Hosted inside a browser shell rather than the Electron desktop app. */
+  browserHost?: boolean
   /**
    * Takes Univer's disposal from a host that unmounts this editor, to run it once the unmount has returned:
    * Univer draws its own React root, which cannot be unmounted while this one is (opencode-veritly#1376).
@@ -6816,6 +6819,7 @@ export function App({
       )}
       <ExcelShell
         readonly={readonly}
+        browserHost={browserHost}
         openingWorkbook={openingWorkbook}
         prompt={prompt}
         preview={preview}
