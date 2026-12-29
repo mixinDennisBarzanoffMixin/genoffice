@@ -13821,7 +13821,12 @@ body.docs-crop-active
   }
   html,
   body,
-  #root,
+  #root {
+    height: auto !important;
+    min-width: 0 !important;
+    overflow: visible !important;
+    background: var(--docs-paper) !important;
+  }
   body > div {
     height: auto !important;
     min-width: 0 !important;
