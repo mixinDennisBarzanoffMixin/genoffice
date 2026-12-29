@@ -249,6 +249,12 @@ describe('sections sharing one part (pending breaks, copied sectPr)', () => {
     const linked = apply(broken, withHfLink(broken, 2, 'header', 'default', true))
     expect(resolveHf(linked, 1, 'header', 'default').value?.text).toBe('second')
     expect(resolveHf(linked, 2, 'header', 'default').value?.text).toBe('second')
+    // unlinking the second half again gives it a distinct placeholder ref from the first half
+    const unlinked = apply(linked, withHfLink(linked, 2, 'header', 'default', false))
+    const retyped = apply(unlinked, withHfEdit(unlinked, 2, 'header', 'default', hf('third')))
+    const saved = hfSaveOptions(retyped)
+    expect(saved.sectionHf?.[0]?.hf.ref).toBe('aidocs-new-hf-40-header-default')
+    expect(saved.header?.ref).toBe('aidocs-new-hf-40-header-default-2')
   })
 
   it('pending break, then Link to Previous on the last section drops only its own reference', () => {

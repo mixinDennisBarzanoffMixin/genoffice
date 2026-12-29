@@ -234,7 +234,6 @@ import {
   insertHfPicture,
   hfStoryDoc,
   mountGapHfEditor,
-  mountHfEditor,
   type HfEditorHandle,
 } from './editor/hf-editor'
 import { misspellingAfterCaret, type ProofStory } from './editor/proof-stories'

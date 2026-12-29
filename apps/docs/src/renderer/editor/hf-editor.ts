@@ -833,10 +833,12 @@ export function mountGapHfEditor(
   el.replaceChildren()
   el.classList.add('page-hf-editing')
   let active = true
+  let frame = 0
   const handle = mountHfEditor(el, {
     ...opts,
     onExit: () => {
       active = false
+      cancelAnimationFrame(frame)
       host.classList.remove('page-hf-editing')
       host.replaceChildren(...saved)
       opts.onExit()
@@ -857,9 +859,9 @@ export function mountGapHfEditor(
       // detaching dropped the focus with the old widget
       handle.editor.view.focus()
     }
-    requestAnimationFrame(watch)
+    frame = requestAnimationFrame(watch)
   }
-  requestAnimationFrame(watch)
+  frame = requestAnimationFrame(watch)
   return handle
 }
 

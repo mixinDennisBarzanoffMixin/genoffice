@@ -494,31 +494,34 @@ describe('mountGapHfEditor', () => {
     let current = strip('South')
     let rendered = 'South'
     document.body.append(current)
-    const handle = mountGapHfEditor(current, {
-      selector,
-      value: { text: 'South' },
-      pageNo: '3',
-      pageTotal: '3',
-      spellcheck: false,
-      onCommit: (next) => {
-        // pagination replaces the gap widget only when the strip text changes
-        if (next.text === rendered) return
-        rendered = next.text
-        const rebuilt = strip(next.text)
-        current.replaceWith(rebuilt)
-        current = rebuilt
-      },
-      onExit: () => {},
-    })
-    handles.push(handle)
-    handle.editor.commands.focus('end')
-    handle.editor.commands.insertContent(' two')
-    await new Promise((resolve) => setTimeout(resolve, HF_LIVE_COMMIT_MS + 60))
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    expect(current.classList.contains('page-hf-editing')).toBe(true)
-    handle.exit()
-    expect(current.classList.contains('page-hf-editing')).toBe(false)
-    expect(current.textContent).toBe('South two')
-    current.remove()
+    try {
+      const handle = mountGapHfEditor(current, {
+        selector,
+        value: { text: 'South' },
+        pageNo: '3',
+        pageTotal: '3',
+        spellcheck: false,
+        onCommit: (next) => {
+          // pagination replaces the gap widget only when the strip text changes
+          if (next.text === rendered) return
+          rendered = next.text
+          const rebuilt = strip(next.text)
+          current.replaceWith(rebuilt)
+          current = rebuilt
+        },
+        onExit: () => {},
+      })
+      handles.push(handle)
+      handle.editor.commands.focus('end')
+      handle.editor.commands.insertContent(' two')
+      await new Promise((resolve) => setTimeout(resolve, HF_LIVE_COMMIT_MS + 60))
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      expect(current.classList.contains('page-hf-editing')).toBe(true)
+      handle.exit()
+      expect(current.classList.contains('page-hf-editing')).toBe(false)
+      expect(current.textContent).toBe('South two')
+    } finally {
+      current.remove()
+    }
   })
 })

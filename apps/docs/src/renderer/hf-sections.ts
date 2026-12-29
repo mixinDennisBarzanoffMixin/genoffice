@@ -722,7 +722,17 @@ const newPartRef = (id: number, kind: HfKind, variant: HfView): string =>
 /** the name the section's part of a slot goes by: its reference, or a new part's placeholder */
 export function partRef(state: HfSectionState, sec: SectionInfo, kind: HfKind, variant: HfView) {
   const key = linkKey(sectionId(sec), kind, variant)
-  if (state.links[key] === false) return newPartRef(sectionId(sec), kind, variant)
+  if (state.links[key] === false) {
+    const base = newPartRef(sectionId(sec), kind, variant)
+    const used = new Set(
+      (state.saved ?? state.sections).map((s) => refOf(s, kind, variant)).filter(Boolean),
+    )
+    if (!used.has(base)) return base
+    for (let n = 2; ; n++) {
+      const ref = `${base}-${n}`
+      if (!used.has(ref)) return ref
+    }
+  }
   const rId = refOf(sec, kind, variant)
   if (rId) return rId
   return state.edits[key] ? newPartRef(sectionId(sec), kind, variant) : undefined
