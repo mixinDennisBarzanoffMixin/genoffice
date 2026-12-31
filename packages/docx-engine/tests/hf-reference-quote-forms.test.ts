@@ -1,7 +1,9 @@
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import {
+  applyPageNumType,
   applySectionSettings,
+  applyTitlePg,
   PAGE_MARK,
   parseDocx,
   readSections,
@@ -304,5 +306,21 @@ describe('header/footer reference quote styles and element forms', () => {
       marginLeft: 1800,
     })
     expect(liveOnly).toBe(trackedSetup.replace('w:left="1440"', 'w:left="1800"'))
+
+    // applyTitlePg / applyPageNumType on a self-closing <w:sectPr/> expand it into a pair
+    expect(applyTitlePg('<w:sectPr/>', true)).toBe('<w:sectPr><w:titlePg/></w:sectPr>')
+    expect(applyPageNumType('<w:sectPr/>', 'upperRoman', 3)).toBe(
+      '<w:sectPr><w:pgNumType w:fmt="upperRoman" w:start="3"/></w:sectPr>',
+    )
+
+    // applyTitlePg / applyPageNumType on a sectPr with w:sectPrChange insert into the live part only
+    const trackedTitle =
+      '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:titlePg/>' +
+      '<w:sectPrChange w:id="3" w:author="a"><w:sectPr><w:titlePg/><w:docGrid w:linePitch="360"/></w:sectPr></w:sectPrChange></w:sectPr>'
+    expect(applyTitlePg(trackedTitle, true)).toBe(trackedTitle)
+    const withPgNum = applyPageNumType(trackedTitle, 'lowerRoman', 2)
+    expect(withPgNum).toContain(
+      '<w:pgNumType w:fmt="lowerRoman" w:start="2"/><w:titlePg/><w:sectPrChange',
+    )
   })
 })

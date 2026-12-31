@@ -247,6 +247,11 @@ function liveSectPr(xml: string): string {
   return at >= 0 ? xml.slice(0, at) : xml
 }
 
+function editLiveSectPr(sectPrXml: string, edit: (live: string) => string): string {
+  const live = liveSectPr(sectPrXml)
+  return edit(live) + sectPrXml.slice(live.length)
+}
+
 /**
  * Fields declared by a w:footnotePr / w:endnotePr element (sectPr or settings.xml);
  * undefined when the element is absent or declares none of them.
@@ -452,8 +457,9 @@ export function sectionFromSectPr(
   lastBlockIndex: number,
   gutterAtTop?: boolean,
 ): SectionInfo {
-  const pgNumTag = /<w:pgNumType[^>]*\/?>/.exec(sectPrXml)?.[0] ?? ''
-  const type = strAttr(/<w:type[^>]*\/?>/.exec(sectPrXml)?.[0] ?? '', 'w:val')
+  const live = liveSectPr(sectPrXml)
+  const pgNumTag = /<w:pgNumType[^>]*\/?>/.exec(live)?.[0] ?? ''
+  const type = strAttr(/<w:type[^>]*\/?>/.exec(live)?.[0] ?? '', 'w:val')
   const startType =
     type === 'continuous' ||
     type === 'evenPage' ||
@@ -472,7 +478,7 @@ export function sectionFromSectPr(
     firstBlockIndex,
     lastBlockIndex,
     sectPrXml,
-    titlePg: xmlFlagOn(sectPrXml, 'w:titlePg'),
+    titlePg: xmlFlagOn(live, 'w:titlePg'),
     ...(pgNumStart !== undefined ? { pageNumberStart: parseInt(pgNumStart, 10) } : {}),
     ...(pgNumFmt !== undefined ? { pageNumberFmt: pgNumFmt } : {}),
     ...(chapStyle !== undefined
@@ -506,16 +512,18 @@ export function applyPageNumType(
   start: number | undefined,
   chapter?: PageNumberChapter | null,
 ): string {
-  const kept =
-    chapter === undefined
-      ? (/<w:pgNumType\b[^>]*>/.exec(sectPrXml)?.[0].match(/\sw:chap\w+="[^"]*"/g) ?? []).join('')
-      : chapter === null
-        ? ''
-        : ` w:chapStyle="${chapter.style}"${chapter.sep === 'hyphen' ? '' : ` w:chapSep="${chapter.sep}"`}`
-  const xml = stripElement(sectPrXml, 'w:pgNumType')
-  if (fmt === undefined && start === undefined && !kept) return xml
-  const tag = `<w:pgNumType${fmt !== undefined ? ` w:fmt="${fmt}"` : ''}${start !== undefined ? ` w:start="${start}"` : ''}${kept}/>`
-  return insertBefore(xml, tag, PG_NUM_TYPE_FOLLOWERS)
+  return editLiveSectPr(sectPrXml, (live) => {
+    const kept =
+      chapter === undefined
+        ? (/<w:pgNumType\b[^>]*>/.exec(live)?.[0].match(/\sw:chap\w+="[^"]*"/g) ?? []).join('')
+        : chapter === null
+          ? ''
+          : ` w:chapStyle="${chapter.style}"${chapter.sep === 'hyphen' ? '' : ` w:chapSep="${chapter.sep}"`}`
+    const xml = stripElement(live, 'w:pgNumType')
+    if (fmt === undefined && start === undefined && !kept) return xml
+    const tag = `<w:pgNumType${fmt !== undefined ? ` w:fmt="${fmt}"` : ''}${start !== undefined ? ` w:start="${start}"` : ''}${kept}/>`
+    return insertBefore(xml, tag, PG_NUM_TYPE_FOLLOWERS)
+  })
 }
 
 /**
@@ -553,6 +561,8 @@ const FOOTNOTE_COLUMN_COUNTS = new Set([1, 2, 3, 4])
 function appendToSectPr(sectPrXml: string, tag: string): string {
   const last = /<w15:footnoteColumns\b|<\/w:sectPr>/.exec(sectPrXml)
   if (last) return `${sectPrXml.slice(0, last.index)}${tag}${sectPrXml.slice(last.index)}`
+  if (/^<w:sectPr(?:\s[^>]*?)?\/>$/.test(sectPrXml))
+    return `${sectPrXml.slice(0, -2)}>${tag}</w:sectPr>`
   return sectPrXml.includes('<w:sectPr') ? `${sectPrXml}${tag}` : sectPrXml
 }
 
@@ -940,18 +950,21 @@ export function applySectionStartType(
   sectPrXml: string,
   type: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage' | 'nextColumn',
 ): string {
-  let xml = stripElement(sectPrXml, 'w:type')
-  if (type === 'nextPage') return xml
-  const tag = `<w:type w:val="${type}"/>`
-  if (/<w:pgSz/.test(xml)) xml = xml.replace(/(<w:pgSz)/, `${tag}$1`)
-  else xml = injectIntoSectPr(xml, tag)
-  return xml
+  return editLiveSectPr(sectPrXml, (live) => {
+    const xml = stripElement(live, 'w:type')
+    if (type === 'nextPage') return xml
+    const tag = `<w:type w:val="${type}"/>`
+    if (/<w:pgSz/.test(xml)) return xml.replace(/(<w:pgSz)/, `${tag}$1`)
+    return injectIntoSectPr(xml, tag)
+  })
 }
 
 /** set or remove w:titlePg (different first page) at its CT_SectPr position */
 export function applyTitlePg(sectPrXml: string, on: boolean): string {
-  const xml = stripElement(sectPrXml, 'w:titlePg')
-  return on ? insertBefore(xml, '<w:titlePg/>', TITLE_PG_FOLLOWERS) : xml
+  return editLiveSectPr(sectPrXml, (live) => {
+    const xml = stripElement(live, 'w:titlePg')
+    return on ? insertBefore(xml, '<w:titlePg/>', TITLE_PG_FOLLOWERS) : xml
+  })
 }
 
 /** Read the page color (w:background) from document.xml; null when unset. */
