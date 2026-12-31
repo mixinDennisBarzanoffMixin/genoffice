@@ -52,6 +52,7 @@ test.beforeAll(async ({ browserName }, info) => {
         if (app !== 'system') document.documentElement.dataset.theme = app;
         document.documentElement.dataset.docTheme = doc;
         const runtime = createUniver({
+          mode: 'editor',
           theme: greenTheme, darkMode: doc === 'dark', locale: LocaleType.EN_US,
           locales: { [LocaleType.EN_US]: enUS },
           presets: [UniverSheetsCorePreset({ container: 'univer-container',
