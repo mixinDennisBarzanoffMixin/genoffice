@@ -415,9 +415,19 @@ describe('ensureLazyRangeLoaded', () => {
     const capturingWorksheet = {
       getSheetId: () => 'sheet-1',
       getSheet: () => ({ getRowManager: () => ({ getRow: () => undefined }) }),
-      getRange: (row: number, column: number) => ({
-        setValues: (values: unknown[][]) => written.push({ row, column, data: values[0]?.[0] }),
-        clearContent: () => written.push({ row, column, data: null }),
+      // One cell's write, or a sparse matrix over a range as the journal replay sends it.
+      getRange: (row: number | object, column: number) => ({
+        setValues: (values: unknown[][] | Record<string, Record<string, unknown>>) => {
+          if (typeof row === 'number') {
+            written.push({ row, column, data: (values as unknown[][])[0]?.[0] })
+            return
+          }
+          for (const [at, cells] of Object.entries(values)) {
+            for (const [key, data] of Object.entries(cells)) {
+              written.push({ row: Number(at), column: Number(key), data })
+            }
+          }
+        },
         clearFormat: () => undefined,
       }),
     }
