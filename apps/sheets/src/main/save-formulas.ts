@@ -7,11 +7,12 @@ import { z } from 'zod'
 import { workbookFormulaCellsResultSchema, type WorkbookSaveRequest } from '../shared/desktop-api'
 import type { XlsxSidecarClient } from './xlsx-sidecar-client'
 
+const ERRORS = ['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A'] as const
 const value = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('number'), value: z.number().finite() }).strict(),
   z.object({ kind: z.literal('string'), value: z.string() }).strict(),
   z.object({ kind: z.literal('boolean'), value: z.boolean() }).strict(),
-  z.object({ kind: z.literal('error'), value: z.enum(['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A']) }).strict(),
+  z.object({ kind: z.literal('error'), value: z.enum(ERRORS) }).strict(),
 ])
 export const recalculated = z.object({
   cells: z.array(z.object({
@@ -288,8 +289,14 @@ export async function refresh(
   // What a written cell held before: a spill it anchored changes with it.
   const cleared: Area[] = []
   const spilling: Cell[] = []
+  // The file's result of a formula an undo gave back after a save: it stands where nothing calculates the formula.
+  const shown = new Map<string, Value>()
   const edit = (sheet: string, row: number, column: number, value: string | number | boolean | null, formula?: string) => {
     edits.push({ sheet, row, column, input: input(value, formula) })
+    if (formula && value !== null) {
+      const error = ERRORS.find(name => name === value)
+      shown.set(key(sheet, row, column), { sheet, row, column, value: error ? { error } : value })
+    }
     const old = formulas.get(key(sheet, row, column))
     if (old) cleared.push(...spilled(old))
     if (formula !== undefined && spills(formula)) spilling.push({ sheet, row, column })
@@ -323,12 +330,15 @@ export async function refresh(
   // What was not calculated keeps the file's result, which only a change it reads makes wrong. A result the editor
   // sent is stored as shown, so it is wrong only through one of those.
   const settle = (reason: Status['reason'], failed: Formula[], found: Value[] = []) => {
-    const kept = [...failed.filter(cell => !held.has(key(cell.sheet, cell.row, cell.column))), ...loose]
+    const missed = failed.filter(cell => !held.has(key(cell.sheet, cell.row, cell.column)))
+    const kept = [...missed, ...loose]
+    const absent = new Set(missed.map(cell => key(cell.sheet, cell.row, cell.column)))
+    const values = [...found, ...[...shown].flatMap(([id, cell]) => absent.has(id) ? [cell] : [])]
     const changed = () => cleared.reduce((total, found) => total + extent(found), 0) > SPILLED ||
       outdated([...followers, ...formulas.values()], [...edits, ...cleared.flatMap(members)], kept, spilling,
         edits.filter(cell => cell.input === ''))
     const stale = kept.length > 0 && (reshaped || changed())
-    return stale ? save(reason, failed.length + loose.length, found) : save('complete', 0, found)
+    return stale ? save(reason, failed.length + loose.length, values) : save('complete', 0, values)
   }
   if (!missing.size) return settle('unsupported', [])
   // Shared, array and data-table formulas need coverage beyond ordinary formula coordinates.

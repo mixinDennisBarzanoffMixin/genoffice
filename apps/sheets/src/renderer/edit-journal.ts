@@ -25,9 +25,11 @@ import { fillDisplayColor, resolveStyleColor } from '@genoffice/xlsx-gateway/dom
 import { splitSheetRef } from '@genoffice/xlsx-gateway/domain/chart-visual'
 import { CHART_CATEGORY_WIRE_MAX, CHART_TEXT_WIRE_MAX } from '../shared/desktop-api'
 import { ADDABLE_SHAPE_TYPES } from '@genoffice/xlsx-gateway/shared/shape-types'
+import { restoredFormula } from './formula-kept'
 import { INDENT_STEP_PX } from './selection-format'
 import type { SharedFormulaResolver } from './shared-formula-journal'
 import type { SheetProtectionInfo } from './sheet-protection'
+import { screenToFile } from './view-transform'
 
 /// Tracks the user's cell edits on a streamed external workbook. Streaming
 /// evicts and re-installs viewport cells, so the journal is both the save
@@ -45,6 +47,8 @@ export interface JournalEntry {
   /// Clear Formats / Clear All: the cell returns to the default style before
   /// any remaining `style` delta applies.
   readonly styleReset?: boolean
+  /// An earlier save this session wrote this cell's content.
+  readonly written?: boolean
 }
 
 interface JournalBulkConstantFill extends WorkbookBulkConstantFill {
@@ -244,6 +248,13 @@ export interface EditJournal {
   }
   /// The defined-name set changed; the save snapshots the full model.
   readonly definedNames: { dirty: boolean }
+  /// What happened since the file was opened, saved or not. `shifts` are the row
+  /// and column ops; `renamed` a sheet; `lost` an edit that is no longer listed.
+  readonly opened: {
+    readonly shifts: Map<string, StructuralJournalOp[]>
+    renamed: boolean
+    lost: boolean
+  }
   /// sheetId → "row:column" → link target ('#Sheet!A1' internal, URL
   /// external), or null for a removed link. Coordinates live in the same
   /// post-operation space as cell entries.
@@ -371,6 +382,7 @@ export function createEditJournal(): EditJournal {
     protectedRangesDirty: new Set(),
     theme: {},
     definedNames: { dirty: false },
+    opened: { shifts: new Map(), renamed: false, lost: false },
     hyperlinks: new Map(),
     pageSetup: new Map(),
     noteDirty: new Set(),
@@ -615,6 +627,7 @@ export function recordSheetRename(
     journal.sheets.added.set(sheetId, { ...added, name })
     return
   }
+  journal.opened.renamed = true
   if (name === originalName) journal.sheets.renamed.delete(sheetId)
   else journal.sheets.renamed.set(sheetId, name)
 }
@@ -1664,6 +1677,8 @@ export function recordStructuralOp(
   // Merges don't move cells; covered-cell clears arrive as value mutations.
   // (`in` narrowing: TS doesn't compose `||` checks on multi-literal kinds.)
   if (!('index' in op)) return
+  const shifts = journal.opened.shifts.get(sheetId) ?? []
+  journal.opened.shifts.set(sheetId, cancels ? shifts.slice(0, -1) : [...shifts, op])
   if (op.kind !== 'move-rows') {
     shiftPending(journal, sheetId, {
       axis: op.kind === 'insert-cols' || op.kind === 'remove-cols' ? 'column' : 'row',
@@ -1690,7 +1705,10 @@ export function recordStructuralOp(
     const shifted = new Map<string, JournalEntry>()
     for (const entry of sheetEntries.values()) {
       const moved = movePosition(axis === 'row' ? entry.row : entry.column)
-      if (moved === null) continue
+      if (moved === null) {
+        if (isWritten(journal, entry)) journal.opened.lost = true
+        continue
+      }
       const next = axis === 'row' ? { ...entry, row: moved } : { ...entry, column: moved }
       if (journal.saved.has(entry)) journal.saved.add(next)
       journal.origins.set(next, originOf(journal, entry))
@@ -1837,6 +1855,7 @@ export function recordBulkConstantFill(
   const fills = journal.bulkConstantFills.get(fill.sheetId) ?? []
   fills.push(entry)
   journal.bulkConstantFills.set(fill.sheetId, fills)
+  journal.opened.lost = true
   // Earlier per-cell value entries under the fill (a clear_range that emptied
   // the column, a stale write) must not outlive it: reads give cell entries
   // priority and the save planner applies them after fills, so leaving them
@@ -2104,14 +2123,62 @@ function mergeIntoJournal(
 ): JournalEntry | null {
   let sheetEntries = journal.cells.get(sheetId)
   const previous = sheetEntries?.get(`${row}:${column}`)
-  const entry = mergeCellIntoEntry(previous, row, column, cell)
-  if (!entry) return null
+  const merged = mergeCellIntoEntry(previous, row, column, cell)
+  if (!merged) return null
+  const written = previous !== undefined && isWritten(journal, previous)
+  const entry = restoreKept(journal, sheetId, written ? { ...merged, written } : merged, cell)
   if (!sheetEntries) {
     sheetEntries = new Map()
     journal.cells.set(sheetId, sheetEntries)
   }
   sheetEntries.set(`${row}:${column}`, entry)
   return entry
+}
+
+function isWritten(journal: EditJournal, entry: JournalEntry): boolean {
+  return entry.written === true || (entry.hasValue && journal.saved.has(entry))
+}
+
+/// Whether rows or columns ended up elsewhere: a removal that was undone, an
+/// insert at the same place, leaves every other one where it was.
+function shifted(ops: readonly StructuralJournalOp[]): boolean {
+  const left = ops.reduce<StructuralJournalOp[]>((open, op) => {
+    const last = open.at(-1)
+    const back =
+      last !== undefined &&
+      'index' in last &&
+      'index' in op &&
+      last.index === op.index &&
+      last.count === op.count &&
+      ['insert-rows remove-rows', 'insert-cols remove-cols'].includes(
+        [last.kind, op.kind].sort().join(' '),
+      )
+    return back ? open.slice(0, -1) : [...open, op]
+  }, [])
+  return left.length > 0
+}
+
+/// An undo gave a cell the stored result of the file's formula back. While the
+/// file still has that cell as it was, nothing is written; after a save replaced
+/// it, both are written again, unless the formula may name the wrong cells now.
+function restoreKept(
+  journal: EditJournal,
+  sheetId: string,
+  entry: JournalEntry,
+  cell: unknown,
+): JournalEntry {
+  if (typeof cell !== 'object' || cell === null) return entry
+  const restored = restoredFormula(cell, [sheetId, entry.row, entry.column])
+  if (!restored || journal.opened.lost || journal.sheets.added.has(sheetId)) return entry
+  const { formula: _formula, rich: _rich, ...kept } = entry
+  const shifts = journal.opened.shifts.get(sheetId) ?? []
+  const stored =
+    !entry.written &&
+    screenToFile(shifts, 'row', entry.row) !== null &&
+    screenToFile(shifts, 'column', entry.column) !== null
+  if (stored) return { ...kept, hasValue: false, value: null }
+  const moved = [...journal.opened.shifts.values()].some(shifted)
+  return moved || journal.opened.renamed ? entry : { ...kept, ...restored }
 }
 
 function mergeCellIntoEntry(

@@ -49,7 +49,8 @@ export function applyShowFormulasView(
 
 /// Formula text for a cell whose model carries no `f`: the harvested
 /// per-sheet index, unless the coordinates are unreliable (structural
-/// edits shifted them) or the user overwrote the cell this session.
+/// edits shifted them) or the user overwrote the cell this session. An undo
+/// after a save leaves the formula with the journal.
 export function indexedFormulaText(
   state: LazyWorkbookState | null,
   sheetId: string,
@@ -58,7 +59,8 @@ export function indexedFormulaText(
 ): string | undefined {
   if (!state) return undefined
   if ((state.editJournal.structuralOps.get(sheetId)?.length ?? 0) > 0) return undefined
-  if (state.editJournal.cells.get(sheetId)?.has(`${row}:${column}`)) return undefined
+  const entry = state.editJournal.cells.get(sheetId)?.get(`${row}:${column}`)
+  if (entry?.hasValue) return entry.formula
   return (
     state.formulaText.get(sheetId)?.get(`${row}:${column}`) ??
     state.sharedFormulaGroups.get(sheetId)?.textAt(row, column)
