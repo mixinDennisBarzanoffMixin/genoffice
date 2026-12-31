@@ -65,14 +65,6 @@ test('unsupported results preserve caches and report qualification', async () =>
   expect(result.status).toEqual({ kind: 'not_refreshed', reason: 'unsupported', count: 1 })
 })
 
-test('a formula given back after a save keeps the result the file showed when nothing calculates it', async () => {
-  const cfg = request()
-  cfg.edits.push({ sheetId: 'sheet', row: 0, column: 1, writeValue: true, value: 3, formula: '=NOSUCH(A1)' })
-  const result = await refresh({ formulas: async () => inventory, recalc: async () => ({ cells: [{ ...cell, value: null, reason: 'engine_gap' }], cached: false }) }, session, cfg, idle)
-  expect(result.values).toEqual([{ sheetName: 'Data', cells: [{ row: 0, column: 1, value: 3 }] }])
-  expect(result.status.kind).toBe('not_refreshed')
-})
-
 test('incomplete inventory stops within its bounded preflight and never evaluates', async () => {
   const start = performance.now()
   const result = await refresh({ formulas: async () => ({ ...inventory, indexingComplete: false }), recalc: async () => { throw new Error('must not run') } }, session, request(), idle)

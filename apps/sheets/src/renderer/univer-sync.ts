@@ -6256,11 +6256,12 @@ export function patchWorksheetRangeInner(
           effectiveStyle,
           cell.formula && (!useFormulas || keepsCache)
             ? {
-                ...keptFormula(cell.formula, cell.value, [
-                  worksheet.getSheetId(),
-                  cell.row,
-                  cell.column,
-                ]),
+                ...keptFormula({
+                  formula: cell.formula,
+                  value: cell.value,
+                  array: cell.arrayRef !== undefined,
+                  home: [worksheet.getSheetId(), cell.row, cell.column],
+                }),
                 ...(useFormulas ? keptSpill(cell, ops) : {}),
               }
             : {},

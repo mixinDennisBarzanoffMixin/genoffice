@@ -25,6 +25,7 @@ import {
   toSaveVisualAdds,
   toSaveVisualEdits,
   toSaveCellImageAdds,
+  markSending,
 } from './edit-journal'
 import {
   activeCsvSheet,
@@ -373,11 +374,7 @@ async function save(
   const edits = underSavedIds(toSaveEdits(state.editJournal), aliases)
   const cellsAtSave = snapshotSent(state.editJournal)
   // From here an undo is a change of its own: the request already holds the op it takes back.
-  if (mode !== 'recovery') {
-    for (const ops of cellsAtSave.structuralOps.values()) {
-      for (const op of ops) state.editJournal.sending.add(op)
-    }
-  }
+  if (mode !== 'recovery') markSending(state.editJournal, cellsAtSave)
   // A copy: the journal changes its objects in place, also while they are being written.
   let sent: Changes
   try {

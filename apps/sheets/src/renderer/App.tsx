@@ -5737,7 +5737,9 @@ export function App({
         selected.sheets.filter((sheet) => sheet.showFormulas).map((sheet) => sheet.id),
       ),
       formulaMode: !readonly && !progressive && opensInFormulaMode(cellCounts),
-      editJournal: createEditJournal(),
+      editJournal: createEditJournal(
+        opts.reason === 'saved' ? lazyWorkbookRef.current?.editJournal : undefined,
+      ),
       flags: {
         preloadComplete: false,
         preloadRunning: false,

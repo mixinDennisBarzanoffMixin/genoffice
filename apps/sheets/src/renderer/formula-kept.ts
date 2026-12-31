@@ -22,18 +22,23 @@ import {
 
 import type { UniverRuntime } from './univer-state'
 
-export const KEPT_KEY = 'kept'
+const KEPT_KEY = 'kept'
 
 type Stored = string | number | boolean | null
-export type Home = readonly [sheet: string, row: number, column: number]
-type Kept = readonly [formula: string, value: Stored, ...home: Home]
+type Home = readonly [sheet: string, row: number, column: number]
+interface Kept {
+  readonly formula: string
+  readonly value: Stored
+  /** An array formula in the file: it means something else as an ordinary one. */
+  readonly array: boolean
+  readonly home: Home
+}
 
-export function keptFormula(
-  formula: string,
-  value: Stored | undefined,
-  home: Home,
-): { [KEPT_KEY]: Kept } {
-  return { [KEPT_KEY]: [formula, value === undefined ? null : value, ...home] }
+export function keptFormula({
+  value,
+  ...kept
+}: Omit<Kept, 'value'> & { value: Stored | undefined }): { [KEPT_KEY]: Kept } {
+  return { [KEPT_KEY]: { ...kept, value: value === undefined ? null : value } }
 }
 
 function keptIn(cell: Nullable<Partial<ICellData>>): Kept | undefined {
@@ -45,8 +50,8 @@ function without(cell: Partial<ICellData>): ICellData['custom'] {
   return Object.keys(custom).length > 0 ? custom : null
 }
 
-function at([, , ...own]: Kept, home: Home): boolean {
-  return own.every((part, index) => part === home[index])
+function at(kept: Kept, home: Home): boolean {
+  return kept.home.every((part, index) => part === home[index])
 }
 
 /** `custom` for a kept formula whose shown result another engine calculated anew. */
@@ -56,8 +61,7 @@ export function recalculated(
 ): Pick<ICellData, 'custom'> {
   const kept = keptIn(cell)
   if (!kept) return {}
-  const [formula, , ...home] = kept
-  return { custom: { ...cell?.custom, ...keptFormula(formula, value, home) } }
+  return { custom: { ...cell?.custom, ...keptFormula({ ...kept, value }) } }
 }
 
 /** Whether a cell shows `value`: booleans are held as 0 and 1, a text with line breaks as a document. */
@@ -74,10 +78,11 @@ function shows(cell: Partial<ICellData>, value: Stored): boolean {
 export function restoredFormula(
   cell: Partial<ICellData>,
   home: Home,
-): { formula: string; value: Stored } | undefined {
+): Pick<Kept, 'formula' | 'value' | 'array'> | undefined {
   const kept = keptIn(cell)
-  if (!kept || !at(kept, home) || cell.f || cell.si || !shows(cell, kept[1])) return undefined
-  return { formula: `=${kept[0].replace(/^=/, '')}`, value: kept[1] }
+  if (!kept || !at(kept, home) || cell.f || cell.si || !shows(cell, kept.value)) return undefined
+  const { value, array } = kept
+  return { formula: `=${kept.formula.replace(/^=/, '')}`, value, array }
 }
 
 const SHIFTS = [
@@ -113,7 +118,7 @@ export function installKeptFormulas(runtime: UniverRuntime): { dispose(): void }
   )
   const after = commands.onCommandExecuted((command) =>
     each(command, (cell, kept, home) => {
-      cell.custom = { ...cell.custom, ...keptFormula(kept[0], kept[1], home) }
+      cell.custom = { ...cell.custom, ...keptFormula({ ...kept, home }) }
     }),
   )
   // The cell editor commits a copy of the cell with the typed text in it: that replaces the formula.

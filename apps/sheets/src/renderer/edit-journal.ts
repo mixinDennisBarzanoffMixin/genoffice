@@ -192,6 +192,8 @@ export interface EditJournal {
   /// Ops a save in progress is writing. Their undo is recorded as an inverse
   /// op instead of taking them back out: the file is about to hold them.
   readonly sending: Set<StructuralJournalOp>
+  /// Cells a save has sent, whether or not the file has them yet.
+  readonly sent: WeakSet<JournalEntry>
   /// Sheets a save in progress is removing. The file is about to lose their
   /// cells, so Undo cannot bring them back.
   readonly deleting: Set<string>
@@ -249,7 +251,7 @@ export interface EditJournal {
   /// The defined-name set changed; the save snapshots the full model.
   readonly definedNames: { dirty: boolean }
   /// What happened since the file was opened, saved or not. `shifts` are the row
-  /// and column ops; `renamed` a sheet; `lost` an edit that is no longer listed.
+  /// and column ops; `renamed` a sheet; `lost` edits that are not listed here.
   readonly opened: {
     readonly shifts: Map<string, StructuralJournalOp[]>
     renamed: boolean
@@ -347,7 +349,9 @@ interface CellRange {
   readonly endColumn: number
 }
 
-export function createEditJournal(): EditJournal {
+/// `before` is the journal of the same workbook when a save installs it anew: the
+/// undo steps it leaves reach back past that save.
+export function createEditJournal(before?: EditJournal): EditJournal {
   return {
     cells: new Map(),
     saved: new WeakSet(),
@@ -355,6 +359,7 @@ export function createEditJournal(): EditJournal {
     structuralOps: new Map(),
     origins: new WeakMap(),
     sending: new Set(),
+    sent: new WeakSet(),
     deleting: new Set(),
     aliases: new Map(),
     chartEdits: new Map(),
@@ -382,7 +387,9 @@ export function createEditJournal(): EditJournal {
     protectedRangesDirty: new Set(),
     theme: {},
     definedNames: { dirty: false },
-    opened: { shifts: new Map(), renamed: false, lost: false },
+    opened: before
+      ? { ...before.opened, lost: true }
+      : { shifts: new Map(), renamed: false, lost: false },
     hyperlinks: new Map(),
     pageSetup: new Map(),
     noteDirty: new Set(),
@@ -2136,7 +2143,8 @@ function mergeIntoJournal(
 }
 
 function isWritten(journal: EditJournal, entry: JournalEntry): boolean {
-  return entry.written === true || (entry.hasValue && journal.saved.has(entry))
+  if (entry.written) return true
+  return entry.hasValue && (journal.saved.has(entry) || journal.sent.has(originOf(journal, entry)))
 }
 
 /// Whether rows or columns ended up elsewhere: a removal that was undone, an
@@ -2159,8 +2167,9 @@ function shifted(ops: readonly StructuralJournalOp[]): boolean {
 }
 
 /// An undo gave a cell the stored result of the file's formula back. While the
-/// file still has that cell as it was, nothing is written; after a save replaced
-/// it, both are written again, unless the formula may name the wrong cells now.
+/// file still has that cell as it was, nothing is written; once a save may have
+/// replaced it, both are written again. An array formula, or one that may name
+/// the wrong cells now, is not: the cell keeps its result alone.
 function restoreKept(
   journal: EditJournal,
   sheetId: string,
@@ -2169,16 +2178,18 @@ function restoreKept(
 ): JournalEntry {
   if (typeof cell !== 'object' || cell === null) return entry
   const restored = restoredFormula(cell, [sheetId, entry.row, entry.column])
-  if (!restored || journal.opened.lost || journal.sheets.added.has(sheetId)) return entry
+  if (!restored || journal.sheets.added.has(sheetId)) return entry
   const { formula: _formula, rich: _rich, ...kept } = entry
-  const shifts = journal.opened.shifts.get(sheetId) ?? []
+  const { shifts, renamed, lost } = journal.opened
+  const ops = shifts.get(sheetId) ?? []
   const stored =
     !entry.written &&
-    screenToFile(shifts, 'row', entry.row) !== null &&
-    screenToFile(shifts, 'column', entry.column) !== null
+    !lost &&
+    screenToFile(ops, 'row', entry.row) !== null &&
+    screenToFile(ops, 'column', entry.column) !== null
   if (stored) return { ...kept, hasValue: false, value: null }
-  const moved = [...journal.opened.shifts.values()].some(shifted)
-  return moved || journal.opened.renamed ? entry : { ...kept, ...restored }
+  if (restored.array || renamed || [...shifts.values()].some(shifted)) return entry
+  return { ...kept, formula: restored.formula, value: restored.value }
 }
 
 function mergeCellIntoEntry(
@@ -2671,6 +2682,16 @@ export function snapshotJournalCells(journal: EditJournal): JournalCellSnapshot 
         .map(([sheetId, ops]) => [sheetId, [...ops]]),
     ),
     sheetOps: JSON.stringify(toSaveSheetOps(journal)),
+  }
+}
+
+/// A save has put `snapshot` in its request.
+export function markSending(journal: EditJournal, snapshot: JournalCellSnapshot): void {
+  for (const ops of snapshot.structuralOps.values()) {
+    for (const op of ops) journal.sending.add(op)
+  }
+  for (const entries of snapshot.cells.values()) {
+    for (const entry of entries.values()) journal.sent.add(originOf(journal, entry))
   }
 }
 

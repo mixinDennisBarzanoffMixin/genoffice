@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createEditJournal,
   markSaved,
+  markSending,
   recordStructuralOp,
   recordSetRangeValues,
   recordSheetRename,
@@ -22,7 +23,7 @@ const SHIFTS: Record<string, 'insert-rows' | 'remove-rows'> = {
 }
 
 /** A grid as the installer leaves it: A1 shows the file's result of a formula and does not hold it. */
-function open(cell: ICellData = { v: 13 }, stored: string | number | boolean = 13) {
+function open(cell: ICellData = { v: 13 }, stored: string | number | boolean = 13, array = false) {
   const book = workbook({
     id: 'wb',
     sheetOrder: ['s1'],
@@ -32,11 +33,18 @@ function open(cell: ICellData = { v: 13 }, stored: string | number | boolean = 1
         name: 'Sheet1',
         rowCount: 5,
         columnCount: 5,
-        cellData: { 0: { 0: { ...cell, custom: keptFormula(FORMULA, stored, ['s1', 0, 0]) } } },
+        cellData: {
+          0: {
+            0: {
+              ...cell,
+              custom: keptFormula({ formula: FORMULA, value: stored, array, home: ['s1', 0, 0] }),
+            },
+          },
+        },
       },
     },
   })
-  const journal = createEditJournal()
+  let journal = createEditJournal()
   const watch = book.api.addEvent(book.api.Event.CommandExecuted, ({ id, params }) => {
     const { range } = params as { range?: { startRow: number; endRow: number } }
     const kind = SHIFTS[id]
@@ -51,7 +59,7 @@ function open(cell: ICellData = { v: 13 }, stored: string | number | boolean = 1
   const kept = installKeptFormulas({ univer: book.univer } as unknown as UniverRuntime)
   const sheet = book.univer.__getInjector().get(IUniverInstanceService).getUnit<Workbook>('wb')!
   return {
-    journal,
+    rename: () => recordSheetRename(journal, 's1', 'Data', 'Sheet1'),
     // as the cell editor commits: the cell it found with the typed text in it
     type: (typed: Partial<ICellData>) => {
       const grid = sheet.getActiveSheet()
@@ -78,7 +86,14 @@ function open(cell: ICellData = { v: 13 }, stored: string | number | boolean = 1
         value,
         formula,
       })),
-    save: () => markSaved(journal, snapshotJournalCells(journal)),
+    save: () => {
+      const sent = snapshotJournalCells(journal)
+      markSending(journal, sent)
+      return () => markSaved(journal, sent)
+    },
+    reinstall: () => {
+      journal = createEditJournal(journal)
+    },
     close: () => {
       watch.dispose()
       kept.dispose()
@@ -106,20 +121,51 @@ describe('undoing an edit of a formula that shows its stored result', () => {
     })
   }
 
+  const written = { writeValue: true, value: 13, formula: `=${FORMULA}` }
+
   it('writes the formula and its result again once a save has replaced them', () => {
     const book = open()
     book.range.setValue(5)
-    book.save()
+    book.save()()
     book.undo()
-    expect(book.edits()).toEqual([{ writeValue: true, value: 13, formula: `=${FORMULA}` }])
+    expect(book.edits()).toEqual([written])
+    book.close()
+  })
+
+  it('writes them again when the undo comes while the save runs', () => {
+    const book = open()
+    book.range.setValue(5)
+    const done = book.save()
+    book.undo()
+    done()
+    expect(book.edits()).toEqual([written])
+    book.close()
+  })
+
+  it('writes them again when the save has installed the workbook anew', () => {
+    const book = open()
+    book.range.setValue(5)
+    book.save()()
+    book.reinstall()
+    book.undo()
+    expect(book.edits()).toEqual([written])
+    book.close()
+  })
+
+  it('writes the result alone where a save replaced an array formula', () => {
+    const book = open({ v: 13 }, 13, true)
+    book.range.setValue(5)
+    book.save()()
+    book.undo()
+    expect(book.edits()).toEqual([{ ...written, formula: undefined }])
     book.close()
   })
 
   it('does not write a formula whose sheet was renamed since', () => {
     const book = open()
     book.range.setValue(5)
-    book.save()
-    recordSheetRename(book.journal, 's1', 'Data', 'Sheet1')
+    book.save()()
+    book.rename()
     book.undo()
     expect(book.edits()).toEqual([{ writeValue: true, value: 13, formula: undefined }])
     book.close()
@@ -145,9 +191,9 @@ describe('undoing an edit of a formula that shows its stored result', () => {
     for (const saved of [false, true]) {
       const book = open()
       book.sheet.deleteRow(0)
-      if (saved) book.save()
+      if (saved) book.save()()
       book.undo()
-      expect(book.edits()).toContainEqual({ writeValue: true, value: 13, formula: `=${FORMULA}` })
+      expect(book.edits()).toContainEqual(written)
       book.close()
     }
   })
