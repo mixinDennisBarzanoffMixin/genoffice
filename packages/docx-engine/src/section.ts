@@ -8,7 +8,16 @@ import type {
   LineNumbering,
 } from './types'
 import { onOffTagIn } from './parse-xml-text'
-import { escapeXmlAttr } from './xml-utils'
+import { replaceElements, scanElements } from './scan'
+import { childrenOf, escapeXmlAttr, nameOf, parseElement, xmlAttrs } from './xml-utils'
+
+const SECT_SKIP = new Set(['w:sectPrChange'])
+const PG_SZ_TAG = new Set(['w:pgSz'])
+const PG_MAR_TAG = new Set(['w:pgMar'])
+const COLS_TAG = new Set(['w:cols'])
+const COLS_BEFORE_TAGS = new Set(['w:pgBorders', 'w:pgMar', 'w:lnNumType', 'w:pgNumType'])
+const DOC_GRID_TAG = new Set(['w:docGrid'])
+const BIDI_TAG = new Set(['w:bidi'])
 
 /** US Letter, portrait, 1-inch margins */
 export const DEFAULT_SECTION: SectionSettings = {
@@ -148,12 +157,13 @@ export function sectionSettingsFromXml(
   xml: string,
   opts: { gutterAtTop?: boolean } = {},
 ): SectionSettings {
-  const pgSz = /<w:pgSz[^>]*\/?>/.exec(xml)?.[0] ?? ''
-  const pgMar = /<w:pgMar[^>]*\/?>/.exec(xml)?.[0] ?? ''
+  const live = liveSectPr(xml)
+  const pgSz = /<w:pgSz[^>]*\/?>/.exec(live)?.[0] ?? ''
+  const pgMar = /<w:pgMar[^>]*\/?>/.exec(live)?.[0] ?? ''
 
   // Parse docGrid (w:docGrid)
   let docGrid: DocGrid | undefined
-  const docGridTag = /<w:docGrid[^>]*\/?>/.exec(xml)?.[0]
+  const docGridTag = /<w:docGrid[^>]*\/?>/.exec(live)?.[0]
   if (docGridTag) {
     const gridType = (strAttr(docGridTag, 'w:type') ?? 'default') as DocGrid['type']
     const validTypes: DocGrid['type'][] = ['default', 'lines', 'linesAndChars', 'snapToChars']
@@ -169,18 +179,18 @@ export function sectionSettingsFromXml(
   // explicit unequal column widths (w:cols > w:col children). w:col is an empty
   // element, so matching its start tag covers both the self-closing and the paired
   // spelling, and either attribute quote style
-  const colsElement = /<w:cols[^>]*>[\s\S]*?<\/w:cols>/.exec(xml)?.[0]
+  const colsElement = /<w:cols[^>]*>[\s\S]*?<\/w:cols>/.exec(live)?.[0]
   const colTags = (colsElement?.match(/<w:col [^>]*w:w=["'][\d.]+["'][^>]*>/g) ?? []).filter(
     (tag) => intAttr(tag, 'w:w', 0) > 0,
   )
   const colWidths = colTags.map((tag) => intAttr(tag, 'w:w', 0))
   const colSpaces = colTags.slice(0, -1).map((tag) => intAttr(tag, 'w:space', 0))
 
-  const colsTag = /<w:cols\b[^>]*>/.exec(xml)?.[0] ?? ''
-  const pageBorderProps = pageBorderPropsOf(xml)
-  const footnotePr = notePropsFromXml(liveSectPr(xml), 'w:footnotePr')
-  const endnotePr = notePropsFromXml(liveSectPr(xml), 'w:endnotePr')
-  const lineNumbers = lineNumberingOf(xml)
+  const colsTag = /<w:cols\b[^>]*>/.exec(live)?.[0] ?? ''
+  const pageBorderProps = pageBorderPropsOf(live)
+  const footnotePr = notePropsFromXml(live, 'w:footnotePr')
+  const endnotePr = notePropsFromXml(live, 'w:endnotePr')
+  const lineNumbers = lineNumberingOf(live)
   const marginTop = intAttr(pgMar, 'w:top', DEFAULT_SECTION.marginTop)
   const marginBottom = intAttr(pgMar, 'w:bottom', DEFAULT_SECTION.marginBottom)
   // Word widens the binding-side margin by the gutter (left, or top with gutterAtTop;
@@ -202,23 +212,23 @@ export function sectionSettingsFromXml(
     ...(gutterAtTop ? { gutterAtTop: true } : {}),
     headerDist: intAttr(pgMar, 'w:header', 720),
     footerDist: intAttr(pgMar, 'w:footer', 720),
-    ...(vAlignOf(xml) ? { vAlign: vAlignOf(xml) } : {}),
-    pageBorder: hasVisiblePageBorder(xml),
+    ...(vAlignOf(live) ? { vAlign: vAlignOf(live) } : {}),
+    pageBorder: hasVisiblePageBorder(live),
     ...(pageBorderProps ? { pageBorderProps } : {}),
-    columns: intAttr(/<w:cols[^>]*\/?>/.exec(xml)?.[0] ?? '', 'w:num', 1),
-    colSpace: intAttr(/<w:cols[^>]*\/?>/.exec(xml)?.[0] ?? '', 'w:space', 720),
+    columns: intAttr(/<w:cols[^>]*\/?>/.exec(live)?.[0] ?? '', 'w:num', 1),
+    colSpace: intAttr(/<w:cols[^>]*\/?>/.exec(live)?.[0] ?? '', 'w:space', 720),
     ...(colWidths.length >= 2 ? { colWidths, colSpaces } : {}),
     ...(colsUnequal(colsTag) ? { colEqualWidth: false } : {}),
     ...(onOffAttr(colsTag, 'w:sep') ? { colSep: true } : {}),
     ...(lineNumbers ? { lineNumbers } : {}),
-    ...(onOffTagIn(xml, 'w:bidi') ? { bidi: true } : {}),
+    ...(onOffTagIn(live, 'w:bidi') ? { bidi: true } : {}),
     ...(docGrid ? { docGrid } : {}),
-    ...(textDirectionOf(xml) ? { textDirection: textDirectionOf(xml) } : {}),
-    ...(onOffTagIn(xml, 'w:noEndnote') ? { noEndnote: true } : {}),
-    ...(onOffTagIn(xml, 'w:formProt') === false ? { formProt: false as const } : {}),
+    ...(textDirectionOf(live) ? { textDirection: textDirectionOf(live) } : {}),
+    ...(onOffTagIn(live, 'w:noEndnote') ? { noEndnote: true } : {}),
+    ...(onOffTagIn(live, 'w:formProt') === false ? { formProt: false as const } : {}),
     ...(footnotePr ? { footnotePr } : {}),
     ...(endnotePr ? { endnotePr } : {}),
-    ...(footnoteColumnsOf(xml) ? { footnoteColumns: footnoteColumnsOf(xml) } : {}),
+    ...(footnoteColumnsOf(live) ? { footnoteColumns: footnoteColumnsOf(live) } : {}),
   }
 }
 
@@ -235,6 +245,11 @@ function footnoteColumnsOf(xml: string): number | undefined {
 function liveSectPr(xml: string): string {
   const at = xml.indexOf('<w:sectPrChange')
   return at >= 0 ? xml.slice(0, at) : xml
+}
+
+function editLiveSectPr(sectPrXml: string, edit: (live: string) => string): string {
+  const live = liveSectPr(sectPrXml)
+  return edit(live) + sectPrXml.slice(live.length)
 }
 
 /**
@@ -400,21 +415,26 @@ export function xmlFlagOn(xml: string, tag: string): boolean {
  * plan and the section info at once.
  */
 export function hfReferenceTags(xml: string, kind: 'header' | 'footer'): string[] {
-  return (
-    xml.match(
-      new RegExp(`<w:${kind}Reference\\b[^>]*(?:\\/>|>\\s*<\\/w:${kind}Reference>)`, 'g'),
-    ) ?? []
+  const tag = `w:${kind}Reference`
+  if (!xml.includes(`<${tag}`)) return []
+  const target = new Set([tag])
+  const slices = xml.trimStart().startsWith('<w:sectPr')
+    ? [xml]
+    : [...xml.matchAll(/<w:sectPr\b[^>]*>[\s\S]*?<\/w:sectPr>/g)].map((m) => m[0])
+  const parts = slices.length > 0 ? slices : [xml]
+  return parts.flatMap((part) =>
+    scanElements(part, target, SECT_SKIP).map((span) => part.slice(span.start, span.end)),
   )
 }
 
 /** w:type of a header/footer reference element (undefined when undeclared) */
 export function hfReferenceType(tag: string): string | undefined {
-  return /\bw:type\s*=\s*["']([^"']*)["']/.exec(tag)?.[1]
+  return xmlAttrs(tag)['w:type']
 }
 
 /** r:id of a header/footer reference element (undefined when undeclared) */
 export function hfReferenceRId(tag: string): string | undefined {
-  return /\br:id\s*=\s*["']([^"']+)["']/.exec(tag)?.[1]
+  return xmlAttrs(tag)['r:id']
 }
 
 function hfRefs(
@@ -437,8 +457,9 @@ export function sectionFromSectPr(
   lastBlockIndex: number,
   gutterAtTop?: boolean,
 ): SectionInfo {
-  const pgNumTag = /<w:pgNumType[^>]*\/?>/.exec(sectPrXml)?.[0] ?? ''
-  const type = strAttr(/<w:type[^>]*\/?>/.exec(sectPrXml)?.[0] ?? '', 'w:val')
+  const live = liveSectPr(sectPrXml)
+  const pgNumTag = /<w:pgNumType[^>]*\/?>/.exec(live)?.[0] ?? ''
+  const type = strAttr(/<w:type[^>]*\/?>/.exec(live)?.[0] ?? '', 'w:val')
   const startType =
     type === 'continuous' ||
     type === 'evenPage' ||
@@ -457,7 +478,7 @@ export function sectionFromSectPr(
     firstBlockIndex,
     lastBlockIndex,
     sectPrXml,
-    titlePg: xmlFlagOn(sectPrXml, 'w:titlePg'),
+    titlePg: xmlFlagOn(live, 'w:titlePg'),
     ...(pgNumStart !== undefined ? { pageNumberStart: parseInt(pgNumStart, 10) } : {}),
     ...(pgNumFmt !== undefined ? { pageNumberFmt: pgNumFmt } : {}),
     ...(chapStyle !== undefined
@@ -475,7 +496,7 @@ export function sectionFromSectPr(
  * paired copy behind, so the tag got written twice into a single sectPr.
  */
 function stripElement(xml: string, tag: string): string {
-  return xml.replace(new RegExp(`<${tag}[^>]*\\/>|<${tag}[^>]*>[\\s\\S]*?<\\/${tag}>`, 'g'), '')
+  return replaceElements(xml, new Set([tag]), () => '', SECT_SKIP)
 }
 
 /**
@@ -491,16 +512,18 @@ export function applyPageNumType(
   start: number | undefined,
   chapter?: PageNumberChapter | null,
 ): string {
-  const kept =
-    chapter === undefined
-      ? (/<w:pgNumType\b[^>]*>/.exec(sectPrXml)?.[0].match(/\sw:chap\w+="[^"]*"/g) ?? []).join('')
-      : chapter === null
-        ? ''
-        : ` w:chapStyle="${chapter.style}"${chapter.sep === 'hyphen' ? '' : ` w:chapSep="${chapter.sep}"`}`
-  const xml = stripElement(sectPrXml, 'w:pgNumType')
-  if (fmt === undefined && start === undefined && !kept) return xml
-  const tag = `<w:pgNumType${fmt !== undefined ? ` w:fmt="${fmt}"` : ''}${start !== undefined ? ` w:start="${start}"` : ''}${kept}/>`
-  return insertBefore(xml, tag, PG_NUM_TYPE_FOLLOWERS)
+  return editLiveSectPr(sectPrXml, (live) => {
+    const kept =
+      chapter === undefined
+        ? (/<w:pgNumType\b[^>]*>/.exec(live)?.[0].match(/\sw:chap\w+="[^"]*"/g) ?? []).join('')
+        : chapter === null
+          ? ''
+          : ` w:chapStyle="${chapter.style}"${chapter.sep === 'hyphen' ? '' : ` w:chapSep="${chapter.sep}"`}`
+    const xml = stripElement(live, 'w:pgNumType')
+    if (fmt === undefined && start === undefined && !kept) return xml
+    const tag = `<w:pgNumType${fmt !== undefined ? ` w:fmt="${fmt}"` : ''}${start !== undefined ? ` w:start="${start}"` : ''}${kept}/>`
+    return insertBefore(xml, tag, PG_NUM_TYPE_FOLLOWERS)
+  })
 }
 
 /**
@@ -528,8 +551,6 @@ const NO_ENDNOTE_FOLLOWERS =
   /<w:(?:titlePg|textDirection|bidi|rtlGutter|docGrid|printerSettings|sectPrChange)[\s/>]/
 const TITLE_PG_FOLLOWERS = /<w:(?:textDirection|bidi|rtlGutter|docGrid|printerSettings)[\s/>]/
 const TEXT_DIRECTION_FOLLOWERS = /<w:(?:bidi|rtlGutter|docGrid|printerSettings|sectPrChange)[\s/>]/
-/** w:docGrid as a file may spell it: self-closing or paired */
-const DOC_GRID_ELEMENT = /<w:docGrid\b[^>]*(?:\/>|>\s*<\/w:docGrid>)/
 const DOC_GRID_FOLLOWERS = /<w:(?:printerSettings|sectPrChange)[\s/>]/
 /** the line pitch Word writes for a new Latin document */
 export const DEFAULT_LINE_PITCH_TWIPS = 360
@@ -539,8 +560,10 @@ const FOOTNOTE_COLUMN_COUNTS = new Set([1, 2, 3, 4])
 /** `tag` as the last child Word's own order allows: w15:footnoteColumns stays behind it */
 function appendToSectPr(sectPrXml: string, tag: string): string {
   const last = /<w15:footnoteColumns\b|<\/w:sectPr>/.exec(sectPrXml)
-  if (!last) return sectPrXml
-  return `${sectPrXml.slice(0, last.index)}${tag}${sectPrXml.slice(last.index)}`
+  if (last) return `${sectPrXml.slice(0, last.index)}${tag}${sectPrXml.slice(last.index)}`
+  if (/^<w:sectPr(?:\s[^>]*?)?\/>$/.test(sectPrXml))
+    return `${sectPrXml.slice(0, -2)}>${tag}</w:sectPr>`
+  return sectPrXml.includes('<w:sectPr') ? `${sectPrXml}${tag}` : sectPrXml
 }
 
 function insertBefore(sectPrXml: string, tag: string, followers: RegExp): string {
@@ -626,21 +649,21 @@ export function pageBordersXml(props: SectionSettings['pageBorderProps']): strin
 export function applySectionSettings(sectPrXml: string, settings: SectionSettings): string {
   const orient = settings.orientation === 'landscape' ? ' w:orient="landscape"' : ''
   const pgSz = `<w:pgSz w:w="${settings.pageWidth}" w:h="${settings.pageHeight}"${orient}/>`
-  let xml = sectPrXml
-  if (/<w:pgSz[^>]*\/?>/.test(xml)) {
-    xml = xml.replace(/<w:pgSz[^>]*\/?>/, pgSz)
-  } else {
-    xml = injectIntoSectPr(xml, pgSz)
-  }
+  let xml = liveSectPr(sectPrXml)
+  const tail = sectPrXml.slice(xml.length)
+  const size = scanElements(xml, PG_SZ_TAG, SECT_SKIP)[0]
+  xml = size
+    ? `${xml.slice(0, size.start)}${pgSz}${xml.slice(size.end)}`
+    : injectIntoSectPr(xml, pgSz)
   const replaceMarAttr = (tag: string, name: string, value: number): string => {
-    if (new RegExp(`${name}="`).test(tag)) {
-      return tag.replace(new RegExp(`${name}="-?[\\d.]+"`), `${name}="${value}"`)
-    }
+    const attr = new RegExp(`${name}\\s*=\\s*["']-?[\\d.]+["']`)
+    if (attr.test(tag)) return tag.replace(attr, `${name}="${value}"`)
     return tag.replace(/\/>$/, ` ${name}="${value}"/>`)
   }
-  const marMatch = /<w:pgMar[^>]*\/>/.exec(xml)
-  if (marMatch) {
-    let tag = marMatch[0]
+  const mar = scanElements(xml, PG_MAR_TAG, SECT_SKIP)[0]
+  if (mar) {
+    const raw = xml.slice(mar.start, mar.end)
+    let tag = raw.endsWith('/>') ? raw : raw.replace(/>[\s\S]*<\/w:pgMar>$/, '/>')
     // the gutter was folded into the parsed margin; a user-set margin below it writes 0, not a negative value
     const gutter = settings.gutter ?? 0
     const top = Math.max(0, settings.marginTop - (settings.gutterAtTop ? gutter : 0))
@@ -661,7 +684,7 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
     if (settings.footerDist !== undefined)
       tag = replaceMarAttr(tag, 'w:footer', settings.footerDist)
     if (settings.gutter !== undefined) tag = replaceMarAttr(tag, 'w:gutter', gutter)
-    xml = xml.replace(marMatch[0], tag)
+    xml = `${xml.slice(0, mar.start)}${tag}${xml.slice(mar.end)}`
   } else {
     const gutter = settings.gutter ?? 0
     const pgMar =
@@ -672,10 +695,13 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
   }
 
   // page border (pgBorders sits between pgMar and cols in CT_SectPr)
-  xml = xml.replace(/<w:pgBorders[^>]*\/>|<w:pgBorders[\s\S]*?<\/w:pgBorders>/, '')
+  xml = stripElement(xml, 'w:pgBorders')
   if (settings.pageBorder) {
-    const pgBorders = pageBordersXml(settings.pageBorderProps)
-    if (pgBorders) xml = xml.replace(/(<w:pgMar[^>]*\/>)/, `$1${pgBorders}`)
+    const borders = pageBordersXml(settings.pageBorderProps)
+    const anchor = scanElements(xml, PG_MAR_TAG, SECT_SKIP)[0]
+    if (borders && anchor) {
+      xml = `${xml.slice(0, anchor.end)}${borders}${xml.slice(anchor.end)}`
+    }
   }
 
   // line numbering (w:lnNumType, between pgBorders and pgNumType): rewritten
@@ -689,7 +715,7 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
       x.restart === y.restart &&
       x.distance === y.distance)
   if (!sameNumbering(settings.lineNumbers, lineNumberingOf(xml))) {
-    xml = xml.replace(/<w:lnNumType\b[^>]*(?:\/>|>\s*<\/w:lnNumType>)/, '')
+    xml = stripElement(xml, 'w:lnNumType')
     const ln = settings.lineNumbers
     if (ln) {
       const attrs =
@@ -702,29 +728,27 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
   }
 
   // columns (w:cols may be self-closing or carry explicit <w:col> children)
-  const COLS_ELEMENT = /<w:cols[^>]*\/>|<w:cols[^>]*>[\s\S]*?<\/w:cols>/
-  const equalCols = settings.colEqualWidth === true
-  const declared = COLS_ELEMENT.exec(xml)
-  if (equalCols && declared && (!declared[0].endsWith('/>') || colsUnequal(declared[0]))) {
-    const open = /^<w:cols[^>]*>/.exec(declared[0])![0]
-    xml = xml.replace(
-      declared[0],
-      open.replace(/ w:equalWidth=["'][^"']*["']/, '').replace(/\/?>$/, '/>'),
-    )
+  const hasCols = (raw: string): boolean => {
+    const node = parseElement(raw)
+    return node ? childrenOf(node).some((child) => nameOf(child) === 'w:col') : false
   }
-  const colsMatch = COLS_ELEMENT.exec(xml)
+  const equalCols = settings.colEqualWidth === true
+  const declared = scanElements(xml, COLS_TAG, SECT_SKIP)[0]
+  if (declared) {
+    const raw = xml.slice(declared.start, declared.end)
+    if (equalCols && (hasCols(raw) || !raw.endsWith('/>') || colsUnequal(raw))) {
+      const open = /^<w:cols[^>]*>/.exec(raw)![0]
+      const normalized = open.replace(/ w:equalWidth=["'][^"']*["']/, '').replace(/\/?>$/, '/>')
+      xml = `${xml.slice(0, declared.start)}${normalized}${xml.slice(declared.end)}`
+    }
+  }
+  const colsSpan = scanElements(xml, COLS_TAG, SECT_SKIP)[0]
+  const colsRaw = colsSpan ? xml.slice(colsSpan.start, colsSpan.end) : null
   const numAttr = settings.columns > 1 ? ` w:num="${settings.columns}"` : ''
   const colsAnchor = (tag: string): string => {
     // w:cols follows whichever of these the section has last (CT_SectPr order)
-    const before = [
-      ...xml.matchAll(
-        /<w:pgBorders[\s\S]*?<\/w:pgBorders>|<w:(pgMar|lnNumType|pgNumType)\b[^>]*(?:\/>|>\s*<\/w:\1>)/g,
-      ),
-    ].at(-1)
-    if (before) {
-      const at = before.index + before[0].length
-      return `${xml.slice(0, at)}${tag}${xml.slice(at)}`
-    }
+    const before = scanElements(xml, COLS_BEFORE_TAGS, SECT_SKIP).at(-1)
+    if (before) return `${xml.slice(0, before.end)}${tag}${xml.slice(before.end)}`
     return appendToSectPr(xml, tag)
   }
   if (
@@ -735,13 +759,13 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
   ) {
     // explicit unequal widths: rebuild the element (opt-in via colWidths) —
     // unless the document already carries exactly these values (round-trip)
-    const currentTags = colsMatch?.[0].match(/<w:col [^>]*w:w=["'][\d.]+["'][^>]*>/g) ?? []
+    const currentTags = colsRaw?.match(/<w:col [^>]*w:w=["'][\d.]+["'][^>]*>/g) ?? []
     const currentWidths = currentTags.map((t) => intAttr(t, 'w:w', 0))
     const space = settings.colSpace ?? 720
     const spaces = settings.colSpaces
     const unchanged =
-      colsMatch !== null &&
-      intAttr(colsMatch[0], 'w:num', 1) === settings.columns &&
+      colsRaw !== null &&
+      intAttr(colsRaw, 'w:num', 1) === settings.columns &&
       currentWidths.length === settings.colWidths.length &&
       currentWidths.every((w, i) => w === settings.colWidths![i]) &&
       (spaces === undefined ||
@@ -755,15 +779,17 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
         )
         .join('')
       const tag = `<w:cols${numAttr} w:space="${space}" w:equalWidth="0">${children}</w:cols>`
-      xml = colsMatch ? xml.replace(colsMatch[0], tag) : colsAnchor(tag)
-    } else if (colsMatch) {
-      xml = roundColsInPlace(xml, colsMatch[0])
+      xml = colsSpan
+        ? `${xml.slice(0, colsSpan.start)}${tag}${xml.slice(colsSpan.end)}`
+        : colsAnchor(tag)
+    } else if (colsRaw) {
+      xml = roundColsInPlace(xml, colsRaw)
     }
-  } else if (colsMatch) {
-    const openTag = /^<w:cols[^>]*>/.exec(colsMatch[0])?.[0] ?? colsMatch[0]
-    const selfClosing = colsMatch[0].endsWith('/>')
+  } else if (colsSpan && colsRaw) {
+    const openTag = /^<w:cols[^>]*>/.exec(colsRaw)?.[0] ?? colsRaw
+    const empty = !hasCols(colsRaw)
     const currentNum = String(intAttr(openTag, 'w:num', 1))
-    if (selfClosing || currentNum !== String(settings.columns)) {
+    if (empty || currentNum !== String(settings.columns)) {
       // explicit per-column widths only stay valid while the count is unchanged
       let tag = openTag
         .replace(/ w:num="[\d.]+"/, '')
@@ -777,9 +803,9 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
           ? tag.replace(/ w:space="[\d.]+"/, ` w:space="${settings.colSpace}"`)
           : tag.replace(/\/>$/, ` w:space="${settings.colSpace}"/>`)
       }
-      xml = xml.replace(colsMatch[0], tag)
+      xml = `${xml.slice(0, colsSpan.start)}${tag}${xml.slice(colsSpan.end)}`
     } else {
-      xml = roundColsInPlace(xml, colsMatch[0])
+      xml = roundColsInPlace(xml, colsRaw)
     }
   } else if (numAttr) {
     xml = colsAnchor(`<w:cols${numAttr} w:space="${settings.colSpace ?? 425}"/>`)
@@ -796,7 +822,7 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
   // written by leaving the tag out; an unchanged one stays as the file has it
   const vAlign = settings.vAlign === 'top' ? undefined : settings.vAlign
   if (vAlign !== vAlignOf(xml)) {
-    xml = xml.replace(/<w:vAlign\b[^>]*(?:\/>|>\s*<\/w:vAlign>)/, '')
+    xml = stripElement(xml, 'w:vAlign')
     if (vAlign) xml = insertBefore(xml, `<w:vAlign w:val="${vAlign}"/>`, V_ALIGN_FOLLOWERS)
   }
 
@@ -815,7 +841,7 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
 
   // the section's own note properties: the fields it states that the sectPr does not have yet
   const noteDelta = (tag: 'w:footnotePr' | 'w:endnotePr', own?: NoteProps): NoteProps => {
-    const has = notePropsFromXml(liveSectPr(xml), tag)
+    const has = notePropsFromXml(xml, tag)
     return Object.fromEntries(
       NOTE_PR_FIELDS.filter((f) => own?.[f] !== undefined && own[f] !== has?.[f]).map((f) => [
         f,
@@ -825,8 +851,6 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
   }
   const footnote = noteDelta('w:footnotePr', settings.footnotePr)
   const endnote = noteDelta('w:endnotePr', settings.endnotePr)
-  if (Object.keys(footnote).length + Object.keys(endnote).length > 0)
-    xml = applySectionNoteProps(xml, { footnote, endnote })
 
   // footnote columns (w15:footnoteColumns, where Word writes it: last, before a tracked
   // change): absent means the section's own column count, so it is written by leaving it out
@@ -835,8 +859,7 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
     noteCols !== footnoteColumnsOf(xml) &&
     (noteCols === undefined || FOOTNOTE_COLUMN_COUNTS.has(noteCols))
   ) {
-    const live = liveSectPr(xml)
-    xml = live.replace(new RegExp(FOOTNOTE_COLUMNS, 'g'), '') + xml.slice(live.length)
+    xml = xml.replace(new RegExp(FOOTNOTE_COLUMNS, 'g'), '')
     if (noteCols)
       xml = insertBefore(xml, `<w15:footnoteColumns w:val="${noteCols}"/>`, /<w:sectPrChange[\s/>]/)
   }
@@ -852,57 +875,70 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
 
   // document grid type (w:docGrid w:type, default written by leaving the attribute
   // out): an unchanged one stays as the file has it, and so do its other attributes
-  const gridTag = DOC_GRID_ELEMENT.exec(xml)?.[0]
+  const grid = scanElements(xml, DOC_GRID_TAG, SECT_SKIP)[0]
+  const gridTag = grid ? xml.slice(grid.start, grid.end) : undefined
   const gridType = settings.docGrid?.type ?? 'default'
-  if (gridType !== ((gridTag && strAttr(gridTag, 'w:type')) || 'default')) {
+  if (gridType !== ((gridTag && xmlAttrs(gridTag)['w:type']) || 'default')) {
     const pitch = settings.docGrid?.linePitch ?? DEFAULT_LINE_PITCH_TWIPS
     let tag = (gridTag ?? '<w:docGrid/>')
-      .replace(/>\s*<\/w:docGrid>$/, '/>')
+      .replace(/>[\s\S]*<\/w:docGrid>$/, '/>')
       .replace(/ w:type=["'][^"']*["']/, '')
     if (gridType !== 'default') tag = tag.replace('<w:docGrid', `<w:docGrid w:type="${gridType}"`)
     if (!/ w:linePitch=/.test(tag)) tag = tag.replace(/\/>$/, ` w:linePitch="${pitch}"/>`)
-    xml = gridTag ? xml.replace(gridTag, tag) : insertBefore(xml, tag, DOC_GRID_FOLLOWERS)
+    xml = grid
+      ? `${xml.slice(0, grid.start)}${tag}${xml.slice(grid.end)}`
+      : insertBefore(xml, tag, DOC_GRID_FOLLOWERS)
   }
   // the line pitch of a grid the section states: an unchanged one stays as the file has it
-  const pitchTag = DOC_GRID_ELEMENT.exec(xml)?.[0]
+  const pitch = scanElements(xml, DOC_GRID_TAG, SECT_SKIP)[0]
+  const pitchTag = pitch ? xml.slice(pitch.start, pitch.end) : undefined
   const linePitch = settings.docGrid?.linePitch
-  if (pitchTag && linePitch !== undefined && linePitch !== intAttr(pitchTag, 'w:linePitch', -1)) {
+  if (
+    pitch &&
+    pitchTag &&
+    linePitch !== undefined &&
+    linePitch !== intAttr(pitchTag, 'w:linePitch', -1)
+  ) {
     const bare = pitchTag
-      .replace(/>\s*<\/w:docGrid>$/, '/>')
+      .replace(/>[\s\S]*<\/w:docGrid>$/, '/>')
       .replace(/ w:linePitch=["'][^"']*["']/, '')
-    xml = xml.replace(pitchTag, bare.replace(/\/>$/, ` w:linePitch="${linePitch}"/>`))
+    xml = `${xml.slice(0, pitch.start)}${bare.replace(/\/>$/, ` w:linePitch="${linePitch}"/>`)}${xml.slice(pitch.end)}`
   }
   // the character pitch of a grid the section states (w:charSpace, 0 written by leaving it out)
-  const spaceTag = DOC_GRID_ELEMENT.exec(xml)?.[0]
+  const space = scanElements(xml, DOC_GRID_TAG, SECT_SKIP)[0]
+  const spaceTag = space ? xml.slice(space.start, space.end) : undefined
   const charSpace = settings.docGrid?.charSpace
-  if (spaceTag && charSpace !== undefined && charSpace !== intAttr(spaceTag, 'w:charSpace', 0)) {
+  if (
+    space &&
+    spaceTag &&
+    charSpace !== undefined &&
+    charSpace !== intAttr(spaceTag, 'w:charSpace', 0)
+  ) {
     const bare = spaceTag
-      .replace(/>\s*<\/w:docGrid>$/, '/>')
+      .replace(/>[\s\S]*<\/w:docGrid>$/, '/>')
       .replace(/ w:charSpace=["'][^"']*["']/, '')
-    xml = xml.replace(
-      spaceTag,
-      charSpace === 0 ? bare : bare.replace(/\/>$/, ` w:charSpace="${Math.round(charSpace)}"/>`),
-    )
+    const next =
+      charSpace === 0 ? bare : bare.replace(/\/>$/, ` w:charSpace="${Math.round(charSpace)}"/>`)
+    xml = `${xml.slice(0, space.start)}${next}${xml.slice(space.end)}`
   }
 
   // section direction (w:bidi, after cols in CT_SectPr): undefined = keep the
   // document's tag untouched; true/false = ensure present/absent
-  // w:bidi as Word may write it: self-closing, paired, or carrying an explicit w:val.
-  // The reader sees all three spellings, so the writer has to match and remove all
-  // three or a round-trip over a paired element leaves a second w:bidi behind.
-  const BIDI_ELEMENT = /<w:bidi(?=[\s/>])[^>]*(?:\/>|>[\s\S]*?<\/w:bidi>)/i
   if (settings.bidi !== undefined) {
-    const hasBidi = BIDI_ELEMENT.test(xml)
-    if (settings.bidi && hasBidi && !onOffTagIn(xml, 'w:bidi')) {
-      xml = xml.replace(BIDI_ELEMENT, '<w:bidi/>')
-    } else if (settings.bidi && !hasBidi) {
+    const bidi = scanElements(xml, BIDI_TAG, SECT_SKIP)[0]
+    if (settings.bidi && bidi && !onOffTagIn(xml, 'w:bidi')) {
+      xml = `${xml.slice(0, bidi.start)}<w:bidi/>${xml.slice(bidi.end)}`
+    } else if (settings.bidi && !bidi) {
       if (/<w:docGrid/.test(xml)) xml = xml.replace(/(<w:docGrid)/, '<w:bidi/>$1')
       else xml = appendToSectPr(xml, '<w:bidi/>')
-    } else if (!settings.bidi && hasBidi) {
-      xml = xml.replace(BIDI_ELEMENT, '')
+    } else if (!settings.bidi && bidi) {
+      xml = stripElement(xml, 'w:bidi')
     }
   }
-  return xml
+  const out = xml + tail
+  return Object.keys(footnote).length + Object.keys(endnote).length > 0
+    ? applySectionNoteProps(out, { footnote, endnote })
+    : out
 }
 
 /**
@@ -914,18 +950,21 @@ export function applySectionStartType(
   sectPrXml: string,
   type: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage' | 'nextColumn',
 ): string {
-  let xml = stripElement(sectPrXml, 'w:type')
-  if (type === 'nextPage') return xml
-  const tag = `<w:type w:val="${type}"/>`
-  if (/<w:pgSz/.test(xml)) xml = xml.replace(/(<w:pgSz)/, `${tag}$1`)
-  else xml = injectIntoSectPr(xml, tag)
-  return xml
+  return editLiveSectPr(sectPrXml, (live) => {
+    const xml = stripElement(live, 'w:type')
+    if (type === 'nextPage') return xml
+    const tag = `<w:type w:val="${type}"/>`
+    if (/<w:pgSz/.test(xml)) return xml.replace(/(<w:pgSz)/, `${tag}$1`)
+    return injectIntoSectPr(xml, tag)
+  })
 }
 
 /** set or remove w:titlePg (different first page) at its CT_SectPr position */
 export function applyTitlePg(sectPrXml: string, on: boolean): string {
-  const xml = stripElement(sectPrXml, 'w:titlePg')
-  return on ? insertBefore(xml, '<w:titlePg/>', TITLE_PG_FOLLOWERS) : xml
+  return editLiveSectPr(sectPrXml, (live) => {
+    const xml = stripElement(live, 'w:titlePg')
+    return on ? insertBefore(xml, '<w:titlePg/>', TITLE_PG_FOLLOWERS) : xml
+  })
 }
 
 /** Read the page color (w:background) from document.xml; null when unset. */

@@ -194,3 +194,81 @@ export function scanBody(documentXml: string): BodyScan {
     bodyContentEnd,
   }
 }
+
+/**
+ * Byte-exact [start, end) spans of every element in `xml` whose tag name is in `names`.
+ * Handles self-closing (<tag .../>) and paired (<tag ...>...</tag>) spellings, quotes,
+ * comments, CDATA and nested same-name elements in one pass. Elements inside `skip`
+ * (e.g. w:sectPrChange) are ignored.
+ */
+export function scanElements(
+  xml: string,
+  names: ReadonlySet<string>,
+  skip?: ReadonlySet<string>,
+): BodyElement[] {
+  const spans: BodyElement[] = []
+  const stack: Array<{ name: string; start: number; wanted: boolean }> = []
+  let cursor = 0
+  let skipping = 0
+
+  while (cursor < xml.length) {
+    const start = xml.indexOf('<', cursor)
+    if (start === -1) break
+    const opaque = opaqueEnd(xml, start)
+    if (opaque !== null) {
+      cursor = opaque
+      continue
+    }
+    const tag = tagAt(xml, start)
+    cursor = tag.end
+    if (!tag.name) continue
+
+    if (skipping > 0) {
+      if (!tag.closing && !tag.selfClosing && skip?.has(tag.name)) skipping += 1
+      else if (tag.closing && skip?.has(tag.name)) skipping -= 1
+      continue
+    }
+    if (!tag.closing && !tag.selfClosing && skip?.has(tag.name)) {
+      skipping = 1
+      continue
+    }
+    if (tag.selfClosing) {
+      if (names.has(tag.name) && !stack.some((item) => item.wanted))
+        spans.push({ name: tag.name, start: tag.start, end: tag.end })
+      continue
+    }
+    if (tag.closing) {
+      let at = stack.length - 1
+      while (at >= 0 && stack[at]?.name !== tag.name) at -= 1
+      if (at < 0) continue
+      const frame = stack[at]
+      stack.length = at
+      if (frame?.wanted && !stack.some((item) => item.wanted))
+        spans.push({ name: frame.name, start: frame.start, end: tag.end })
+      continue
+    }
+    stack.push({ name: tag.name, start: tag.start, wanted: names.has(tag.name) })
+  }
+  return spans
+}
+
+/**
+ * Rewrite every element in `xml` whose tag name is in `names`, leaving all other bytes untouched.
+ */
+export function replaceElements(
+  xml: string,
+  names: ReadonlySet<string>,
+  rewrite: (raw: string, span: BodyElement) => string,
+  skip?: ReadonlySet<string>,
+): string {
+  const spans = scanElements(xml, names, skip)
+  if (spans.length === 0) return xml
+  let out = ''
+  let pos = 0
+  for (const span of spans) {
+    out += xml.slice(pos, span.start)
+    out += rewrite(xml.slice(span.start, span.end), span)
+    pos = span.end
+  }
+  return out + xml.slice(pos)
+}
