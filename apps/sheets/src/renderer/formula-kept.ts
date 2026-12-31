@@ -65,7 +65,7 @@ export function recalculated(
 }
 
 /** Whether a cell shows `value`: booleans are held as 0 and 1, a text with line breaks as a document. */
-function shows(cell: Partial<ICellData>, value: Stored): boolean {
+export function shows(cell: Partial<ICellData>, value: Stored): boolean {
   if (cell.v === undefined || cell.v === null) {
     const text = cell.p?.body?.dataStream
     if (text === undefined) return value === null
