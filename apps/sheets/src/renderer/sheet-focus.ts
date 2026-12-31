@@ -20,10 +20,14 @@ export function settleFocus(): void {
   queued.clear()
 }
 
-// pointerdown, and click too: a load can patch a sheet between the two.
-if (typeof window !== 'undefined') {
-  for (const type of ['pointerdown', 'click', 'keydown']) {
-    window.addEventListener(type, settleFocus, true)
+export function installFocusSettling(): { dispose(): void } {
+  // pointerdown, and click too: a load can patch a sheet between the two.
+  const types = ['pointerdown', 'click', 'keydown']
+  types.forEach((type) => window.addEventListener(type, settleFocus, true))
+  return {
+    dispose() {
+      types.forEach((type) => window.removeEventListener(type, settleFocus, true))
+    },
   }
 }
 
