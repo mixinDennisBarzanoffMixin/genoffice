@@ -12,6 +12,7 @@ import {
 import type { WorkbookSaveRequest, projectTargetSchema } from '../shared/desktop-api'
 import { recordProjectQuery, type EditJournal } from './edit-journal'
 import { MAX_SHEET_ROWS } from './formula-cost'
+import { finishOpenLoad } from './full-load'
 import { growGridTo } from './grid-growth'
 import { ensureRowsLoaded } from './table-design-actions'
 import { effectiveSheetProtection } from './sheet-protection'
@@ -62,7 +63,10 @@ export async function addQuery(
   if (found.headers.length === 0) return { phase: 'failed', reason: 'empty' }
   return queriesStore.write(async () => {
     const runtime = ctx.tables.univerRef.current
-    if (runtime) await queryNames(runtime, ctx.tables.lazyWorkbookRef)
+    if (runtime) {
+      await finishOpenLoad(runtime, ctx.tables.lazyWorkbookRef, ctx.tables.setMessage)
+      await queryNames(runtime, ctx.tables.lazyWorkbookRef)
+    }
     const state = ctx.tables.lazyWorkbookRef.current
     const at = input.destination()
     const worksheet = at && runtime?.univerAPI.getActiveWorkbook()?.getSheetByName(at.sheet)

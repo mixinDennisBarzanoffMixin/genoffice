@@ -11,6 +11,25 @@ interface SheetTarget extends Sheet {
 }
 
 const focusVersions = new WeakMap<object, number>()
+const queued = new Set<() => void>()
+
+/// Runs the restores still queued, before a person's input is handled. Input goes ahead of queued timers, so a
+/// restore left for later would take the person back from the sheet they just went to.
+export function settleFocus(): void {
+  queued.forEach((restore) => restore())
+  queued.clear()
+}
+
+export function installFocusSettling(): { dispose(): void } {
+  // pointerdown, and click too: a load can patch a sheet between the two.
+  const types = ['pointerdown', 'click', 'keydown']
+  types.forEach((type) => window.addEventListener(type, settleFocus, true))
+  return {
+    dispose() {
+      types.forEach((type) => window.removeEventListener(type, settleFocus, true))
+    },
+  }
+}
 
 /// Row/col property commands and SetRangeValuesCommand tail a selection op
 /// onto the written sheet, and Univer's ActiveWorksheetController then
@@ -46,9 +65,16 @@ export function keepActiveSheet<T>(worksheet: Sheet, run: () => T): T {
     return run()
   } finally {
     restore()
-    queueMicrotask(restore)
-    setTimeout(restore, 0)
-    setTimeout(restore, 60)
+    queued.add(restore)
+    const later = (): void => {
+      if (queued.has(restore)) restore()
+    }
+    queueMicrotask(later)
+    setTimeout(later, 0)
+    setTimeout(() => {
+      later()
+      queued.delete(restore)
+    }, 60)
   }
 }
 

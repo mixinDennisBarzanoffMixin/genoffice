@@ -1,4 +1,4 @@
-import { focusWorksheet } from './sheet-focus'
+import { focusWorksheet, installFocusSettling } from './sheet-focus'
 import { hostAi } from '@genoffice/ui'
 import { navigation, viewing } from './readonly'
 import {
@@ -2809,6 +2809,7 @@ export function App({
       })
     const streamedColumnWidthDisposable = installStreamedColumnWidth(runtime, lazyWorkbookRef)
     const ctrlDragFillDisposable = installCtrlDragFill(runtime)
+    const focusSettlingDisposable = installFocusSettling()
     // The grid's right-click item that withholds the selected cells from the
     // AI. Contributed to Univer's own menu rather than replacing it, so every
     // built-in item keeps working.
@@ -4409,6 +4410,7 @@ export function App({
       }
       streamedColumnWidthDisposable.dispose()
       ctrlDragFillDisposable.dispose()
+      focusSettlingDisposable.dispose()
       redactMenuDisposable.dispose()
       contextSubmenuReopenDisposable.dispose()
       multiRowAutofitDisposable.dispose()

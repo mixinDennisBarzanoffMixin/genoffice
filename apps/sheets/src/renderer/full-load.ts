@@ -30,6 +30,18 @@ export function startFullLoad(
   return load
 }
 
+/// Until a workbook that loads whole has done so, as after each open and save, rows are refused to a read and an
+/// insert is cancelled: a query waits for the load before it writes.
+export function finishOpenLoad(
+  runtime: UniverRuntime,
+  lazyWorkbookRef: { current: LazyWorkbookState | null },
+  setMessage: (message: string) => void,
+): Promise<void> {
+  const state = lazyWorkbookRef.current
+  if (!state || !(state.formulaMode || state.flags.preloadRunning)) return Promise.resolve()
+  return startFullLoad(runtime, lazyWorkbookRef, setMessage)
+}
+
 export async function startProgressiveFullLoad(
   runtime: UniverRuntime,
   lazyWorkbookRef: { current: LazyWorkbookState | null },
