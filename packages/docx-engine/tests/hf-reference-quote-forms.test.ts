@@ -1,6 +1,14 @@
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
-import { PAGE_MARK, parseDocx, readSections, saveDocx } from '../src/index'
+import {
+  applySectionSettings,
+  PAGE_MARK,
+  parseDocx,
+  readSections,
+  removeHfReference,
+  saveDocx,
+  sectionSettingsFromXml,
+} from '../src/index'
 import { buildDocx } from './helpers/build-docx'
 
 const BODY = '<w:p><w:r><w:t>body</w:t></w:r></w:p>'
@@ -155,5 +163,132 @@ describe('header/footer reference quote styles and element forms', () => {
     const reparsed = await parseDocx(saved)
     expect(reparsed.headerText).toBeNull()
     expect(reparsed.headerFirst?.text).toBe('FIRST')
+  })
+
+  it('saves a two-section document with paired headerReference, footerReference, section and Relationship tags without doubling or corrupting XML', async () => {
+    const breakSectPr =
+      '<w:sectPr>' +
+      '<w:headerReference w:type="default" r:id="rId80"></w:headerReference>' +
+      '<w:footerReference w:type="default" r:id="rId81"></w:footerReference>' +
+      '<w:pgSz w:w="11906" w:h="16838"></w:pgSz>' +
+      '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"></w:pgMar>' +
+      '<w:cols w:space="720"></w:cols>' +
+      '<w:docGrid w:linePitch="360"></w:docGrid>' +
+      '</w:sectPr>'
+    const raw = await buildDocx({
+      bodyXml:
+        `<w:p><w:pPr>${breakSectPr}</w:pPr><w:r><w:t>Section 1</w:t></w:r></w:p>` +
+        '<w:p><w:r><w:t>Section 2</w:t></w:r></w:p>',
+      extraRels:
+        REL('rId80', 'header', 'header1.xml') +
+        REL('rId81', 'footer', 'footer1.xml') +
+        REL('rId82', 'header', 'header2.xml') +
+        REL('rId83', 'footer', 'footer2.xml'),
+      extraParts: [
+        { path: 'word/header1.xml', xml: hdrPart('NORTH'), contentType: HEADER_TYPE },
+        { path: 'word/footer1.xml', xml: ftrPart('NORTH_FTR'), contentType: FOOTER_TYPE },
+        { path: 'word/header2.xml', xml: hdrPart('SOUTH'), contentType: HEADER_TYPE },
+        { path: 'word/footer2.xml', xml: ftrPart('SOUTH_FTR'), contentType: FOOTER_TYPE },
+      ],
+      sectPrExtra:
+        '<w:headerReference w:type="default" r:id="rId82"></w:headerReference>' +
+        '<w:footerReference w:type="default" r:id="rId83"></w:footerReference>',
+    })
+    // Convert all Relationship, pgSz, and pgMar tags to paired form
+    const zip = await JSZip.loadAsync(raw)
+    const rels = (await zip.file('word/_rels/document.xml.rels')!.async('string')).replace(
+      /<Relationship\b([^>]*?)\/>/g,
+      '<Relationship$1></Relationship>',
+    )
+    const doc = (await zip.file('word/document.xml')!.async('string'))
+      .replace(/<w:pgSz\b([^>]*?)\/>/g, '<w:pgSz$1></w:pgSz>')
+      .replace(/<w:pgMar\b([^>]*?)\/>/g, '<w:pgMar$1></w:pgMar>')
+    zip.file('word/_rels/document.xml.rels', rels)
+    zip.file('word/document.xml', doc)
+    const bytes = await zip.generateAsync({ type: 'uint8array' })
+
+    const parsed = await parseDocx(bytes)
+    const sections = readSections(parsed)
+    expect(sections).toHaveLength(2)
+
+    const saved = await saveDocx(
+      parsed,
+      [
+        { kind: 'original', docxIndex: 0 },
+        { kind: 'original', docxIndex: 1 },
+      ],
+      {
+        sectionHf: [
+          {
+            lastBlockIndex: sections[0].lastBlockIndex,
+            kind: 'header',
+            variant: 'default',
+            hf: { text: 'NORTH EDITED' },
+          },
+        ],
+        sectionHfUnlink: [
+          {
+            lastBlockIndex: sections[1].lastBlockIndex,
+            kind: 'header',
+            variant: 'default',
+          },
+          {
+            lastBlockIndex: sections[1].lastBlockIndex,
+            kind: 'footer',
+            variant: 'default',
+          },
+        ],
+        section: {
+          ...sections[1].settings,
+          marginLeft: 1800,
+          pageBorder: true,
+        },
+      },
+    )
+
+    const savedDoc = await zipText(saved, 'word/document.xml')
+    expect(savedDoc).not.toBeNull()
+    // Section 1 keeps exactly one headerReference (updated in place on header1.xml) and one footerReference
+    // Section 2 had both default references unlinked, so neither remains
+    expect(savedDoc!.match(/<w:headerReference\b/g)).toHaveLength(1)
+    expect(savedDoc!.match(/<w:footerReference\b/g)).toHaveLength(1)
+    // Section 1 keeps its untouched original paired pgSz; Section 2 (edited via options.section)
+    // rewrites pgSz without leaving a stray </w:pgSz> or doubling w:pgMar.
+    expect(savedDoc!).not.toContain('/><\/w:pgSz>')
+    expect(savedDoc!.match(/<w:pgSz\b/g)).toHaveLength(2)
+    expect(savedDoc!.match(/<w:pgMar\b/g)).toHaveLength(2)
+    expect(savedDoc!).toContain('<w:pgBorders')
+    expect(await zipText(saved, 'word/header1.xml')).toContain('NORTH EDITED')
+    expect(await zipText(saved, 'word/header3.xml')).toBeNull()
+
+    const reparsed = await parseDocx(saved)
+    const reparsedSections = readSections(reparsed)
+    expect(reparsedSections[0].headerRefs.default).toBe('rId80')
+    expect(reparsedSections[1].headerRefs.default).toBeUndefined()
+    expect(reparsedSections[1].footerRefs.default).toBeUndefined()
+    expect(reparsedSections[1].settings.marginLeft).toBe(1800)
+    expect(reparsedSections[1].settings.pageBorder).toBe(true)
+
+    // Paired w:pgSz / w:pgMar / w:cols inside applySectionSettings directly
+    const editedSect = applySectionSettings(breakSectPr, {
+      ...sectionSettingsFromXml(breakSectPr),
+      pageWidth: 12240,
+      marginTop: 1080,
+      colSpace: 540,
+    })
+    expect(editedSect).not.toContain('</w:pgSz>')
+    expect(editedSect).not.toContain('</w:pgMar>')
+    expect(editedSect.match(/<w:pgMar\b/g)).toHaveLength(1)
+    expect(editedSect).toContain('w:space="540"')
+
+    // Paired reference inside w:sectPrChange is preserved when removing the live reference
+    const tracked =
+      '<w:sectPr><w:headerReference w:type="default" r:id="rId80"></w:headerReference>' +
+      '<w:sectPrChange w:id="1" w:author="a"><w:sectPr>' +
+      '<w:headerReference w:type="default" r:id="rId79"></w:headerReference>' +
+      '</w:sectPr></w:sectPrChange></w:sectPr>'
+    const unlinked = removeHfReference(tracked, 'header', 'default')
+    expect(unlinked).not.toContain('rId80')
+    expect(unlinked).toContain('rId79')
   })
 })

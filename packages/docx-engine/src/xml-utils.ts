@@ -39,6 +39,18 @@ export function attrsOf(node: XNode): Record<string, string> {
   return (node[':@'] as Record<string, string>) ?? {}
 }
 
+/** Parse a single XML element snippet into its XNode via the shared XML reader. */
+export function parseElement(xml: string): XNode | undefined {
+  const nodes = xmlParser.parse(xml) as XNode[]
+  return nodes.find((node) => nameOf(node) !== undefined)
+}
+
+/** Read attributes of a single XML element snippet via the shared XML reader. */
+export function elementAttrs(xml: string): Record<string, string> {
+  const node = parseElement(xml)
+  return node ? attrsOf(node) : {}
+}
+
 export function textOf(node: XNode): string {
   // Iterative on purpose: deepXmlParser legitimately builds very deep trees
   // (POI stress files nest 5000 table levels — see deepXmlParser's note), and

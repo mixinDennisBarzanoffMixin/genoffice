@@ -41,7 +41,7 @@ import {
   injectInkRunsIntoParagraph,
   stripInkRuns,
 } from './ink'
-import { resolveRelationshipTargetPath } from './parse-package'
+import { parseRelsXml, resolveRelationshipTargetPath } from './parse-package'
 import {
   applyRemoveParts,
   planRemoveParts,
@@ -156,7 +156,8 @@ import {
   watermarkParagraphXml,
   type Watermark,
 } from './watermark'
-import { escapeXmlAttr, escapeXmlText } from './xml-utils'
+import { attrsOf, elementAttrs, escapeXmlAttr, escapeXmlText, findChild, parseElement } from './xml-utils'
+import { replaceElements } from './scan'
 import {
   buildContentControlXml,
   nextContentControlId,
@@ -185,12 +186,6 @@ import { saveMathPr, type MathPrEdit } from './math-pr'
  * duplicate Id into the same part. Same rule as the pptx engine's reader.
  */
 const RELATIONSHIP_ID_NUMBER = /\bId\s*=\s*(["'])rId(\d+)\1/g
-const RELATIONSHIP_ID = /\bId\s*=\s*(["'])([^"']*)\1/
-const RELATIONSHIP_TYPE = /\bType\s*=\s*(["'])([^"']*)\1/
-const RELATIONSHIP_TARGET = /\bTarget\s*=\s*(["'])([^"']*)\1/
-
-/** One <Relationship .../> empty tag, either quote style. */
-const RELATIONSHIP_TAG = /<Relationship\b[^>]*\/>/g
 
 /**
  * wp:docPr/@id of a drawing, either quote style. Read to find the ids the
@@ -347,51 +342,44 @@ function insertSettingsChild(xml: string, localName: string, childXml: string): 
   return xml.replace(/(<([A-Za-z0-9._-]+:)?settings\b[^>]*>)/, `$1${childXml}`)
 }
 
-/**
- * The <Relationship> tag carrying a given Id, either quote style and with any
- * spacing around `=`. Used both to reclaim the relationship a superseded
- * watermark owned and to tell which ids the part already hands out, so the two
- * stay consistent: an id the reclaim failed to free is never the one reissued.
- */
-const relTagWithId = (id: string): RegExp =>
-  new RegExp(`<Relationship\\s[^>]*\\bId\\s*=\\s*(["'])${id}\\1[^>]*/>`)
+const REL_TAG = new Set(['Relationship'])
+const HF_REF_TAGS = new Set(['w:headerReference', 'w:footerReference'])
+const SECT_SKIP = new Set(['w:sectPrChange'])
 
-/** The `<Relationship ` half of relTagWithId's shape, which anchors a candidate tag. */
-const RELATIONSHIP_TAG_MARKER = /<Relationship\s/
+/** Drop the <Relationship> element with `id`, self-closing or paired, via the XML reader. */
+function removeRelById(relsXml: string, id: string): string {
+  return replaceElements(relsXml, REL_TAG, (raw) => (elementAttrs(raw)['Id'] === id ? '' : raw))
+}
 
 /**
  * An exact `Id="rIdN"` inside a candidate tag. The id text is captured
- * verbatim, so a zero-padded `rId02` is kept distinct from `rId2` exactly as
- * relTagWithId's literal comparison keeps them distinct.
+ * verbatim, so a zero-padded `rId02` is kept distinct from `rId2`.
  */
 const RELATIONSHIP_TAG_ID = /\bId\s*=\s*(["'])(rId\d+)\1/g
 
 /**
- * Every relationship id a .rels part already hands out. One pass over the part,
- * answering the same question as relTagWithId for every id at once: a tag only
- * counts when it opens with `<Relationship `, self-closes, and spells that id
- * inside itself, so the ids the allocator treats as taken stay exactly the ids
- * the reclaim can free. Testing one candidate id at a time instead costs a full
- * scan of the part per candidate, which is quadratic in the relationship count -
- * a few MB of relationships then takes minutes to allocate a single id.
+ * Every relationship id a .rels part already hands out. One O(n) pass over the
+ * part, covering both self-closing (<Relationship .../>) and paired
+ * (<Relationship ...></Relationship>) spellings so a large part allocates in
+ * milliseconds without reissuing an existing id.
  */
 const occupiedRelIds = (relsXml: string): Set<string> => {
   const taken = new Set<string>()
   let pos = 0
   while (pos < relsXml.length) {
-    const gt = relsXml.indexOf('>', pos)
-    if (gt === -1) break
-    // relTagWithId's `[^>]*` cannot cross a `>`, so one candidate tag is one
-    // `>`-delimited run, and it only matches when that run self-closes
-    if (relsXml[gt - 1] === '/') {
-      const chunk = relsXml.slice(pos, gt)
-      const marker = chunk.search(RELATIONSHIP_TAG_MARKER)
-      if (marker !== -1) {
-        RELATIONSHIP_TAG_ID.lastIndex = marker
-        let m: RegExpExecArray | null
-        while ((m = RELATIONSHIP_TAG_ID.exec(chunk)) !== null) taken.add(m[2])
-      }
+    const start = relsXml.indexOf('<Relationship', pos)
+    if (start === -1) break
+    const next = relsXml[start + 13]
+    if (next !== ' ' && next !== '\t' && next !== '\n' && next !== '\r') {
+      pos = start + 13
+      continue
     }
+    const gt = relsXml.indexOf('>', start + 13)
+    if (gt === -1) break
+    const chunk = relsXml.slice(start, gt)
+    RELATIONSHIP_TAG_ID.lastIndex = 0
+    let m: RegExpExecArray | null
+    while ((m = RELATIONSHIP_TAG_ID.exec(chunk)) !== null) taken.add(m[2])
     pos = gt + 1
   }
   return taken
@@ -883,13 +871,9 @@ export async function findChartWorkbookPath(
     const relsFile = zip.file(relsPath)
     if (!relsFile) return null
     const relsXml = await relsFile.async('text')
-    // find Relationship with Type ending in /package; attribute order is the
-    // producer's choice, so Type and Target are read off the tag separately
-    for (const tag of relsXml.match(RELATIONSHIP_TAG) ?? []) {
-      const type = RELATIONSHIP_TYPE.exec(tag)?.[2]
-      if (!type?.endsWith('/package')) continue
-      const target = RELATIONSHIP_TARGET.exec(tag)?.[2]
-      if (target) return resolveRelationshipTargetPath(chartPath, target)
+    for (const rel of parseRelsXml(relsXml).values()) {
+      if (!rel.type.endsWith('/package')) continue
+      if (rel.target) return resolveRelationshipTargetPath(chartPath, rel.target)
     }
     return null
   } catch {
@@ -1479,10 +1463,8 @@ export async function saveDocx(
   const trailingSectPr = sectBlock?.originalXml ?? ''
   const relTargets = new Map<string, string>()
   if (relsXml) {
-    for (const tag of relsXml.match(RELATIONSHIP_TAG) ?? []) {
-      const id = RELATIONSHIP_ID.exec(tag)?.[2]
-      const target = RELATIONSHIP_TARGET.exec(tag)?.[2]
-      if (id && target) relTargets.set(id, target)
+    for (const [id, rel] of parseRelsXml(relsXml)) {
+      if (rel.target) relTargets.set(id, rel.target)
     }
   }
   const hfParts: Array<{ path: string; xml: string }> = []
@@ -1494,25 +1476,26 @@ export async function saveDocx(
   const savedSectPr = options.section
     ? applySectionSettings(options.trailingSectPr ?? trailingSectPr, options.section)
     : (options.trailingSectPr ?? trailingSectPr)
-  const sectAttr = (tag: RegExp, key: string): number | null => {
-    const el = tag.exec(savedSectPr)?.[0]
-    const v = el ? new RegExp(`\\sw:${key}="(-?\\d+)"`).exec(el)?.[1] : undefined
-    return v ? parseInt(v, 10) : null
+  const sectNode = savedSectPr ? parseElement(savedSectPr) : undefined
+  const sectAttr = (child: string, key: string): number | null => {
+    const raw = sectNode ? attrsOf(findChild(sectNode, child) ?? {})[`w:${key}`] : undefined
+    const num = raw !== undefined ? parseInt(raw, 10) : NaN
+    return Number.isFinite(num) ? num : null
   }
-  const pgW = sectAttr(/<w:pgSz\b[^>]*>/, 'w')
-  const pgH = sectAttr(/<w:pgSz\b[^>]*>/, 'h')
+  const pgW = sectAttr('w:pgSz', 'w')
+  const pgH = sectAttr('w:pgSz', 'h')
   const marginBoxPt =
     pgW && pgH
       ? {
           widthPt:
             (pgW -
-              (sectAttr(/<w:pgMar\b[^>]*>/, 'left') ?? 1440) -
-              (sectAttr(/<w:pgMar\b[^>]*>/, 'right') ?? 1440)) /
+              (sectAttr('w:pgMar', 'left') ?? 1440) -
+              (sectAttr('w:pgMar', 'right') ?? 1440)) /
             20,
           heightPt:
             (pgH -
-              (sectAttr(/<w:pgMar\b[^>]*>/, 'top') ?? 1440) -
-              (sectAttr(/<w:pgMar\b[^>]*>/, 'bottom') ?? 1440)) /
+              (sectAttr('w:pgMar', 'top') ?? 1440) -
+              (sectAttr('w:pgMar', 'bottom') ?? 1440)) /
             20,
         }
       : null
@@ -1541,7 +1524,7 @@ export async function saveDocx(
       (originalXml!.match(new RegExp(`r:id\\s*=\\s*(["'])${old.rId}\\1`, 'g')) ?? []).length === 1
     ) {
       const before = relsXml
-      relsXml = relsXml.replace(relTagWithId(old.rId), '')
+      relsXml = removeRelById(relsXml, old.rId)
       relsChanged = relsXml !== before
     }
     let xml: string
@@ -1984,16 +1967,12 @@ export async function saveDocx(
     const originalCommentsXml = commentsFile ? await commentsFile.async('string') : null
     if (originalCommentsXml) {
       const origRelsFile = zip.file('word/_rels/comments.xml.rels')
-      const origRels = origRelsFile ? await origRelsFile.async('string') : null
+      const origRels = origRelsFile ? parseRelsXml(await origRelsFile.async('string')) : null
       for (const m of originalCommentsXml.match(/<w:comment\s[^>]*>[\s\S]*?<\/w:comment>/g) ?? []) {
         const id = /w:id="([^"]+)"/.exec(m)?.[1]
         if (!id) continue
         const blipRel = /r:embed="([^"]+)"/.exec(m)?.[1]
-        const rel =
-          blipRel && origRels
-            ? new RegExp(`<Relationship\\b[^>]*Id="${blipRel}"[^>]*/>`).exec(origRels)?.[0]
-            : undefined
-        const target = rel ? /Target="([^"]+)"/.exec(rel)?.[1] : undefined
+        const target = blipRel ? origRels?.get(blipRel)?.target : undefined
         const mediaFile = target ? zip.file(`word/${target.replace(/^\/?(?:word\/)?/, '')}`) : null
         originalImageBytesOf.set(id, mediaFile ? await mediaFile.async('base64') : null)
         const drawing = /<w:drawing>[\s\S]*?<\/w:drawing>/.exec(m)?.[0]
@@ -2525,16 +2504,14 @@ export async function saveDocx(
   }
 
   // a generated break paragraph names a new part by its placeholder; one nothing was made for goes
-  newDocumentXml = newDocumentXml.replace(
-    new RegExp(
-      `<w:(?:header|footer)Reference\\b[^>]*r:id="(${NEW_HF_REF_PREFIX}[^"]*)"[^>]*/>`,
-      'g',
-    ),
-    (tag, ref: string) => {
+  if (newDocumentXml.includes(NEW_HF_REF_PREFIX)) {
+    newDocumentXml = replaceElements(newDocumentXml, HF_REF_TAGS, (raw) => {
+      const ref = elementAttrs(raw)['r:id']
+      if (!ref?.startsWith(NEW_HF_REF_PREFIX)) return raw
       const rId = madeHfRefs.get(ref)
-      return rId ? tag.replace(ref, rId) : ''
-    },
-  )
+      return rId ? raw.replace(ref, rId) : ''
+    })
+  }
 
   if (options.watermark !== undefined) {
     // Missing references inherit the previous section's same variant, including
@@ -3975,15 +3952,16 @@ export function removeHfReference(
   kind: 'header' | 'footer',
   variant: 'default' | 'first' | 'even',
 ): string {
-  return sectXml.replace(new RegExp(`<w:${kind}Reference\\b[^>]*/>`, 'g'), (tag) => {
-    // Quote-agnostic, like hfReferenceType / onOffTagIn: a single-quoted
-    // w:type went unread here, so its undefined type matched isDefault and
-    // unlinking the default took the first/even references with it.
-    const m = /\bw:type=(?:"([^"]+)"|'([^']*)')/.exec(tag)
-    const type = m?.[1] ?? m?.[2]
-    const isDefault = type === undefined || type === 'default' || type === 'odd'
-    return (variant === 'default' ? isDefault : type === variant) ? '' : tag
-  })
+  return replaceElements(
+    sectXml,
+    new Set([`w:${kind}Reference`]),
+    (raw) => {
+      const type = elementAttrs(raw)['w:type']
+      const isDefault = type === undefined || type === 'default' || type === 'odd'
+      return (variant === 'default' ? isDefault : type === variant) ? '' : raw
+    },
+    SECT_SKIP,
+  )
 }
 
 /** set or remove an on/off settings flag at its CT_Settings position */

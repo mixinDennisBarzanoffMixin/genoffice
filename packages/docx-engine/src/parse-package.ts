@@ -65,22 +65,20 @@ export function resolveRelationshipTargetPath(sourcePath: string, target: string
   return parts.join('/') || null
 }
 
-export async function parseRels(zip: JSZip, path: string): Promise<Map<string, RelInfo>> {
+export function parseRelsXml(xml: string): Map<string, RelInfo> {
   const rels = new Map<string, RelInfo>()
-  const file = zip.file(path)
-  if (!file) return rels
   // fast-xml-parser rejects a DOCTYPE declaring external entities; drop the
   // prologue instead of failing the whole document (entities never resolve —
   // XXE-safe — and Relationship elements carry everything in attributes)
-  const relsXml = (await file.async('string')).replace(
+  const clean = xml.replace(
     /<!DOCTYPE(?:[^>"'\x5B\x5D]|\[[\s\S]*?\]|"[^"]*"|'[^']*')*>/i,
     '',
   )
-  const parsed = xmlParser.parse(relsXml) as XNode[]
+  const parsed = xmlParser.parse(clean) as XNode[]
   const root = parsed.find((n) => nameOf(n) === 'Relationships')
   if (!root) return rels
-  for (const relNode of findChildren(root, 'Relationship')) {
-    const attrs = attrsOf(relNode)
+  for (const node of findChildren(root, 'Relationship')) {
+    const attrs = attrsOf(node)
     if (!attrs['Id']) continue
     rels.set(attrs['Id'], {
       target: attrs['Target'] ?? '',
@@ -89,6 +87,12 @@ export async function parseRels(zip: JSZip, path: string): Promise<Map<string, R
     })
   }
   return rels
+}
+
+export async function parseRels(zip: JSZip, path: string): Promise<Map<string, RelInfo>> {
+  const file = zip.file(path)
+  if (!file) return new Map<string, RelInfo>()
+  return parseRelsXml(await file.async('string'))
 }
 
 /** w:t text only: field instructions (w:instrText) and deleted runs are not part of the display text */

@@ -131,12 +131,12 @@ describe('next relationship id in a .rels part', () => {
     expect(nextFreeRelId(withOverride)).toBe('rId1')
   })
 
-  it('ignores an id on a Relationship tag that does not self-close', () => {
-    const unclosed = relsOf(
+  it('treats an id on a paired Relationship element as taken', () => {
+    const paired = relsOf(
       `<Relationship Id="rId1" Type="${IMAGE_REL_TYPE}" Target="media/a.png"></Relationship>` +
         rel('rId2'),
     )
-    expect(nextFreeRelId(unclosed)).toBe('rId1')
+    expect(nextFreeRelId(paired)).toBe('rId3')
   })
 
   it('allocates the right id in a part with 50,000 relationships', () => {
