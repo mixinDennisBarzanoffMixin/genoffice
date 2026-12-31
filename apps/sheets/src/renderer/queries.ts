@@ -9,6 +9,7 @@ import {
 } from '@genoffice/xlsx-gateway/gateway/xlsx-connection-refresh'
 import type { WorkbookConnection } from '../shared/desktop-api'
 import { MAX_SHEET_ROWS } from './formula-cost'
+import { startFullLoad } from './full-load'
 import { growGridTo } from './grid-growth'
 import { ensureRowsLoaded, resizeTable } from './table-design-actions'
 import { effectiveSheetProtection } from './sheet-protection'
@@ -87,6 +88,11 @@ async function land(
   fetched: Fetched,
 ): Promise<QueryState> {
   const runtime = ctx.tables.univerRef.current
+  const opened = ctx.tables.lazyWorkbookRef.current
+  // Until a workbook that loads whole has done so, as after each open and save, rows are refused to a read and an
+  // insert is cancelled: the refresh waits for the load.
+  if (runtime && opened && (opened.formulaMode || opened.flags.preloadRunning))
+    await startFullLoad(runtime, ctx.tables.lazyWorkbookRef, ctx.tables.setMessage)
   // The workbook as it is now: a save during the fetch reopened it under a new session.
   if (connection.table === undefined && runtime)
     await queryNames(runtime, ctx.tables.lazyWorkbookRef)
