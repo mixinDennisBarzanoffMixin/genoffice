@@ -5329,19 +5329,8 @@ function writeCells(
   worksheet: UniverWorksheet,
   cells: IObjectMatrixPrimitiveType<ICellData>,
 ): void {
-  const rows = Object.keys(cells).map(Number)
-  if (rows.length === 0) return
-  const columns = Object.values(cells).flatMap((row) => Object.keys(row).map(Number))
-  const top = rows.reduce((a, b) => Math.min(a, b))
-  const left = columns.reduce((a, b) => Math.min(a, b))
-  worksheet
-    .getRange(
-      top,
-      left,
-      rows.reduce((a, b) => Math.max(a, b)) - top + 1,
-      columns.reduce((a, b) => Math.max(a, b)) - left + 1,
-    )
-    .setValues(cells)
+  const bounds = matrixBounds(cells)
+  if (bounds) worksheet.getRange(bounds).setValues(cells)
 }
 
 /// Formulas that use defined names (or external refs) recalculate as #NAME?
