@@ -1,14 +1,32 @@
-/** Fixed per-frame mode; disable execution without selecting an RPC worker. */
-export function configuration(name: string, options: unknown, readonly: boolean): unknown {
-  if (!readonly || !['UNIVER_ENGINE_FORMULA_PLUGIN', 'SHEET_PLUGIN', 'SHEETS_FORMULA_PLUGIN'].includes(name)) return options
-  return {
-    ...(typeof options === 'object' && options !== null ? options : {}),
-    // On the Sheets plugins this flag selects remote execution and requires RPC.
-    // Only the engine flag removes the interpreter and calculation service.
-    notExecuteFormula: name === 'UNIVER_ENGINE_FORMULA_PLUGIN',
-    // Pinned 0.25.1 CalculationMode.NO_CALCULATION; checked against the real enum.
-    initialFormulaComputing: 2,
-  }
+import type { Plugin, PluginCtor } from '@univerjs/core'
+import { UniverFormulaEnginePlugin } from '@univerjs/engine-formula'
+import { UniverSheetsPlugin } from '@univerjs/sheets'
+import { CalculationMode, UniverSheetsFormulaPlugin } from '@univerjs/sheets-formula'
+
+/** Fixed for the life of a frame. A viewer keeps the saved results and never calculates them here. */
+export type EditorMode = 'viewer' | 'editor'
+
+/** One plugin's forced options, checked against what its registration takes. */
+function forced<T extends PluginCtor<Plugin>>(plugin: T, options: NonNullable<ConstructorParameters<T>[0]>) {
+  return [plugin.pluginName, options] as const
+}
+
+const viewer = new Map<string, object>([
+  // Only the engine's flag removes the interpreter and the calculation service.
+  forced(UniverFormulaEnginePlugin, { notExecuteFormula: true }),
+  // On the Sheets plugins the same flag selects remote execution and requires RPC.
+  forced(UniverSheetsPlugin, { notExecuteFormula: false }),
+  forced(UniverSheetsFormulaPlugin, {
+    notExecuteFormula: false,
+    initialFormulaComputing: CalculationMode.NO_CALCULATION,
+  }),
+])
+
+/** The options a plugin is registered with in this mode, without selecting an RPC worker. */
+export function configuration(plugin: PluginCtor<Plugin>, options: object | undefined, mode: EditorMode) {
+  const override = viewer.get(plugin.pluginName)
+  if (mode === 'editor' || !override) return options
+  return { ...options, ...override }
 }
 
 /** The connected toolbar dispatches only existing session-local view actions. */

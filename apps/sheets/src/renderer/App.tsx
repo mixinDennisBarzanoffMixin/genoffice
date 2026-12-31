@@ -2508,7 +2508,7 @@ export function App({
     }
     const unwatchTypedKeys = watchTypedKeys()
     const runtime = createUniver({
-      readonly,
+      mode: readonly ? 'viewer' : 'editor',
       // green selection/highlight instead of Univer's default blue
       theme: greenTheme,
       darkMode: isDarkTheme(),

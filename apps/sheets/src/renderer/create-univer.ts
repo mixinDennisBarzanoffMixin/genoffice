@@ -1,4 +1,3 @@
-import { configuration } from "./readonly"
 /// Local replacement for the `createUniver` helper from `@univerjs/presets`.
 ///
 /// The `@univerjs/presets` meta-package bundles every preset — including the
@@ -7,6 +6,7 @@ import { configuration } from "./readonly"
 /// node_modules. We only ever use the free Apache-2.0 presets, so we depend
 /// on the individual `@univerjs/preset-sheets-*` packages and reproduce the
 /// small composition helper here (collaboration mode intentionally omitted).
+import { configuration, type EditorMode } from './readonly'
 import { LogLevel, Univer } from '@univerjs/core'
 import type { DependencyOverride, IUniverConfig, Plugin, PluginCtor } from '@univerjs/core'
 import { FUniver } from '@univerjs/core/lib/facade'
@@ -19,20 +19,20 @@ export interface IPreset {
 }
 
 export interface CreateUniverOptions extends Partial<IUniverConfig> {
-  readonly?: boolean
+  mode: EditorMode
   presets: Array<IPreset | [IPreset, { lazy?: boolean }]>
   plugins?: PluginEntry[]
   override?: DependencyOverride
 }
 
 export function createUniver(options: CreateUniverOptions): { univer: Univer; univerAPI: FUniver } {
-  const { presets, plugins, readonly = false, override = [], ...univerConfig } = options
+  const { presets, plugins, mode, override = [], ...univerConfig } = options
   const univer = new Univer({ logLevel: LogLevel.WARN, ...univerConfig, override })
 
   // Later registrations win across presets (same dedupe semantics as the
   // upstream helper); explicitly listed plugins must not collide with any
   // preset-provided plugin.
-  const registry = new Map<string, { plugin: PluginCtor<Plugin>; options: unknown }>()
+  const registry = new Map<string, { plugin: PluginCtor<Plugin>; options: object | undefined }>()
   for (const entry of presets) {
     const preset = Array.isArray(entry) ? entry[0] : entry
     for (const pluginEntry of preset.plugins) {
@@ -52,7 +52,7 @@ export function createUniver(options: CreateUniverOptions): { univer: Univer; un
     registry.set(plugin.pluginName, { plugin, options: pluginOptions })
   }
   for (const { plugin, options: pluginOptions } of registry.values()) {
-    univer.registerPlugin(plugin, configuration(plugin.pluginName, pluginOptions, readonly))
+    univer.registerPlugin(plugin, configuration(plugin, pluginOptions, mode))
   }
 
   return { univer, univerAPI: FUniver.newAPI(univer) }
