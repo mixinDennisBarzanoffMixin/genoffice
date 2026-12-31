@@ -46,7 +46,7 @@ export function parseElement(xml: string): XNode | undefined {
 }
 
 /** Read attributes of a single XML element snippet via the shared XML reader. */
-export function elementAttrs(xml: string): Record<string, string> {
+export function xmlAttrs(xml: string): Record<string, string> {
   const node = parseElement(xml)
   return node ? attrsOf(node) : {}
 }

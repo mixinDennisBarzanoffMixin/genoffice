@@ -290,5 +290,19 @@ describe('header/footer reference quote styles and element forms', () => {
     const unlinked = removeHfReference(tracked, 'header', 'default')
     expect(unlinked).not.toContain('rId80')
     expect(unlinked).toContain('rId79')
+
+    // Tracked-only w:bidi, w:cols w:num="2" and typed w:docGrid in w:sectPrChange
+    // must not leak into the live sectPr when a margin changes.
+    const trackedSetup =
+      '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
+      '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>' +
+      '<w:sectPrChange w:id="2" w:author="a"><w:sectPr>' +
+      '<w:cols w:num="2" w:space="720"/><w:bidi/><w:docGrid w:type="lines" w:linePitch="360"/>' +
+      '</w:sectPr></w:sectPrChange></w:sectPr>'
+    const liveOnly = applySectionSettings(trackedSetup, {
+      ...sectionSettingsFromXml(trackedSetup),
+      marginLeft: 1800,
+    })
+    expect(liveOnly).toBe(trackedSetup.replace('w:left="1440"', 'w:left="1800"'))
   })
 })

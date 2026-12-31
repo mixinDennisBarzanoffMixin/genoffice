@@ -16,12 +16,6 @@ export interface BodyElement {
   end: number
 }
 
-export interface XmlSpan {
-  name: string
-  start: number
-  end: number
-}
-
 export interface OpaqueRegion {
   start: number
   end: number
@@ -211,8 +205,8 @@ export function scanElements(
   xml: string,
   names: ReadonlySet<string>,
   skip?: ReadonlySet<string>,
-): XmlSpan[] {
-  const spans: XmlSpan[] = []
+): BodyElement[] {
+  const spans: BodyElement[] = []
   const stack: Array<{ name: string; start: number; wanted: boolean }> = []
   let cursor = 0
   let skipping = 0
@@ -264,7 +258,7 @@ export function scanElements(
 export function replaceElements(
   xml: string,
   names: ReadonlySet<string>,
-  rewrite: (raw: string, span: XmlSpan) => string,
+  rewrite: (raw: string, span: BodyElement) => string,
   skip?: ReadonlySet<string>,
 ): string {
   const spans = scanElements(xml, names, skip)

@@ -156,7 +156,14 @@ import {
   watermarkParagraphXml,
   type Watermark,
 } from './watermark'
-import { attrsOf, elementAttrs, escapeXmlAttr, escapeXmlText, findChild, parseElement } from './xml-utils'
+import {
+  attrsOf,
+  escapeXmlAttr,
+  escapeXmlText,
+  findChild,
+  parseElement,
+  xmlAttrs,
+} from './xml-utils'
 import { replaceElements } from './scan'
 import {
   buildContentControlXml,
@@ -348,7 +355,7 @@ const SECT_SKIP = new Set(['w:sectPrChange'])
 
 /** Drop the <Relationship> element with `id`, self-closing or paired, via the XML reader. */
 function removeRelById(relsXml: string, id: string): string {
-  return replaceElements(relsXml, REL_TAG, (raw) => (elementAttrs(raw)['Id'] === id ? '' : raw))
+  return replaceElements(relsXml, REL_TAG, (raw) => (xmlAttrs(raw)['Id'] === id ? '' : raw))
 }
 
 /**
@@ -1488,14 +1495,10 @@ export async function saveDocx(
     pgW && pgH
       ? {
           widthPt:
-            (pgW -
-              (sectAttr('w:pgMar', 'left') ?? 1440) -
-              (sectAttr('w:pgMar', 'right') ?? 1440)) /
+            (pgW - (sectAttr('w:pgMar', 'left') ?? 1440) - (sectAttr('w:pgMar', 'right') ?? 1440)) /
             20,
           heightPt:
-            (pgH -
-              (sectAttr('w:pgMar', 'top') ?? 1440) -
-              (sectAttr('w:pgMar', 'bottom') ?? 1440)) /
+            (pgH - (sectAttr('w:pgMar', 'top') ?? 1440) - (sectAttr('w:pgMar', 'bottom') ?? 1440)) /
             20,
         }
       : null
@@ -2506,7 +2509,7 @@ export async function saveDocx(
   // a generated break paragraph names a new part by its placeholder; one nothing was made for goes
   if (newDocumentXml.includes(NEW_HF_REF_PREFIX)) {
     newDocumentXml = replaceElements(newDocumentXml, HF_REF_TAGS, (raw) => {
-      const ref = elementAttrs(raw)['r:id']
+      const ref = xmlAttrs(raw)['r:id']
       if (!ref?.startsWith(NEW_HF_REF_PREFIX)) return raw
       const rId = madeHfRefs.get(ref)
       return rId ? raw.replace(ref, rId) : ''
@@ -3956,7 +3959,7 @@ export function removeHfReference(
     sectXml,
     new Set([`w:${kind}Reference`]),
     (raw) => {
-      const type = elementAttrs(raw)['w:type']
+      const type = xmlAttrs(raw)['w:type']
       const isDefault = type === undefined || type === 'default' || type === 'odd'
       return (variant === 'default' ? isDefault : type === variant) ? '' : raw
     },
