@@ -34,6 +34,7 @@ function patchedMatrix(
 ): ICellData[][] {
   let captured: ICellData[][] = []
   const worksheet = {
+    getSheetId: () => 'sheet-1',
     getRange: () => ({
       setValues: (matrix: ICellData[][]) => {
         captured = matrix

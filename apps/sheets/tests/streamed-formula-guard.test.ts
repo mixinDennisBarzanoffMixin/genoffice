@@ -535,7 +535,7 @@ describe('stored spills in streamed closure and precedent pinning', () => {
     const { grid: jGrid, runtime: jRuntime } = makeWorksheet('sheet-1')
     jGrid.set('9999:0', { v: 99 })
     expect(await pinStreamedPrecedents(jRuntime as never, { current: jState }, needs)).toBe(true)
-    expect(jGrid.get('9999:0')?.custom).toBeUndefined()
+    expect(jGrid.get('9999:0')?.custom).not.toHaveProperty('spill')
     expect(jState.closure.pinned.get('sheet-1')?.has('9999:0')).toBe(false)
 
     // Failure path: spill exceeding remaining budget fails closed without patching.

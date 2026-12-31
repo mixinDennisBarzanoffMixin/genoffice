@@ -402,6 +402,7 @@ import {
   installFormulaViewInterceptor,
 } from './formula-view'
 import { installCachedValueFallbackInterceptor } from './formula-cached-fallback'
+import { installKeptFormulas } from './formula-kept'
 import { readLiveFunctionInfos } from './function-catalog'
 import { installSupportedFunctionProbe } from './function-registry-probe'
 import { installCellFilenameFunction } from './cell-function'
@@ -2741,6 +2742,8 @@ export function App({
     // A file formula the engine re-computes into an error shows the file's
     // cached result instead; display-only.
     const cachedValueDisposable = installCachedValueFallbackInterceptor(runtime, lazyWorkbookRef)
+    // What is typed over a formula's stored result replaces the formula.
+    const keptFormulasDisposable = installKeptFormulas(runtime)
     // A wrapped formula result with CR/LF renders its line breaks.
     const formulaNewlineDisposable = installFormulaNewlineDisplay(runtime)
     // A file formula calling a function the engine lacks keeps its cached
@@ -4379,6 +4382,7 @@ export function App({
       tsvClipboardDisposable.dispose()
       formulaViewDisposable.dispose()
       formulaTextDisposable.dispose()
+      keptFormulasDisposable.dispose()
       numberSeparatorsDisposable.dispose()
       formulaBarAutosizeDisposable.dispose()
       fxButtonDisposable.dispose()
@@ -5735,7 +5739,9 @@ export function App({
         selected.sheets.filter((sheet) => sheet.showFormulas).map((sheet) => sheet.id),
       ),
       formulaMode: !readonly && !progressive && opensInFormulaMode(cellCounts),
-      editJournal: createEditJournal(),
+      editJournal: createEditJournal(
+        opts.reason === 'saved' ? lazyWorkbookRef.current?.editJournal : undefined,
+      ),
       flags: {
         preloadComplete: false,
         preloadRunning: false,

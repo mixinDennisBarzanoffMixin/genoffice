@@ -127,6 +127,13 @@ describe('legacy CSE array master on the streamed save path', () => {
     expect(worksheet).not.toContain('t="array"')
   })
 
+  it('writes the result a formula is given back with', async () => {
+    const source = await buildWorksheet('<row r="1"><c r="B1"><v>2</v></c></row>', 'A1:B1')
+    const cell = { value: '#N/A', formula: '=TWICE(B1)' }
+    const worksheet = await saveWorksheet(source, [{ ...editMaster(''), cell }])
+    expect(worksheet).toContain('<c r="A1" t="e"><f>TWICE(B1)</f><v>#N/A</v></c>')
+  })
+
   it('falls back to a plain formula when the stored extent is not a grid range', async () => {
     const source = await buildWorksheet(
       '<row r="1"><c r="A1"><f t="array" ref="not-a-range">SUM(B1:B3)</f><v>6</v></c></row>' +

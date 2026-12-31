@@ -129,6 +129,7 @@ import {
   type ClosureSheetInput,
 } from './formula-closure'
 import { containsUnresolvedNames } from '../shared/formula-references'
+import { keptFormula, recalculated } from './formula-kept'
 import { SPILL_KEY } from './formula-spill-ref'
 import { isPlainArithmeticFormula } from './formula-cached-fallback'
 import { degradeQuadraticFormulaCells } from './formula-cost'
@@ -5230,6 +5231,7 @@ function applyPinnedOverlay(
     if (!covers(range, row, column) && !(previousRange && covers(previousRange, row, column))) {
       continue
     }
+    const custom = recalculated(worksheet.getSheet().getCellRaw(row, column), cell.v)
     worksheet
       .getRange(row, column, 1, 1)
       .setValues([
@@ -5237,8 +5239,8 @@ function applyPinnedOverlay(
           cell.f !== undefined
             ? cachedFormulaCellData(cell.f, cell.v)
             : typeof cell.v === 'string' && cell.v !== ''
-              ? { v: cell.v, t: CellValueType.STRING }
-              : { v: cell.v ?? null },
+              ? { v: cell.v, t: CellValueType.STRING, ...custom }
+              : { v: cell.v ?? null, ...custom },
         ],
       ])
   }
@@ -6252,7 +6254,17 @@ export function patchWorksheetRangeInner(
         ...installCustom(
           shrinks && typeof displayValue === 'number',
           effectiveStyle,
-          useFormulas ? keptSpill(cell, ops) : {},
+          cell.formula && (!useFormulas || keepsCache)
+            ? {
+                ...keptFormula({
+                  formula: cell.formula,
+                  value: cell.value,
+                  array: cell.arrayRef !== undefined,
+                  home: [worksheet.getSheetId(), cell.row, cell.column],
+                }),
+                ...(useFormulas ? keptSpill(cell, ops) : {}),
+              }
+            : {},
         ),
       }
       // Only cells with their own xf override row/col defaults.
@@ -7984,12 +7996,13 @@ export function journalRangeSnapshot(
       rowValues[column] = {
         ...('v' in cell ? { v: cell.v } : {}),
         ...(cell.t != null ? { t: cell.t } : {}),
-        ...(typeof cell.f === 'string' && cell.f.length > 0 ? { f: cell.f } : {}),
+        f: typeof cell.f === 'string' && cell.f.length > 0 ? cell.f : null,
         // shared-formula followers carry si without f; the journal's
         // resolver materializes the real formula from the group master
         ...(typeof cell.si === 'string' && cell.si.length > 0 ? { si: cell.si } : {}),
         ...(cell.p !== undefined ? { p: cell.p } : {}),
         ...(styleOut !== undefined ? { s: styleOut } : {}),
+        ...(cell.custom ? { custom: cell.custom } : {}),
       }
     }
     cellValue[row] = rowValues
@@ -8989,10 +9002,10 @@ export function keptSpill(
 function installCustom(
   shrink: boolean,
   style: WorkbookCellStyle | undefined,
-  spill: ReturnType<typeof keptSpill>,
+  kept: Record<string, unknown>,
 ): { custom?: Record<string, unknown> } {
   const custom = {
-    ...spill,
+    ...kept,
     ...(shrink ? { [SHRINK_TO_FIT_KEY]: true } : {}),
     ...protectionCustom(style).custom,
   }
