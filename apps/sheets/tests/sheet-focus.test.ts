@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { focusWorksheet, keepActiveSheet } from '../src/renderer/sheet-focus'
+import { focusWorksheet, keepActiveSheet, settleFocus } from '../src/renderer/sheet-focus'
 
 afterEach(() => vi.useRealTimers())
 
@@ -38,6 +38,26 @@ describe('background sheet restoration', () => {
     })
     await vi.runAllTimersAsync()
     expect(workbook.getActiveSheet()).toBe(data)
+  })
+
+  it('lets a person go to the sheet a load has just patched', async () => {
+    vi.useFakeTimers()
+    const { data, workbook, target } = fixture()
+    keepActiveSheet(target, () => {})
+    // Their click is handled ahead of the queued restores.
+    settleFocus()
+    workbook.setActiveSheet(data)
+    await vi.runAllTimersAsync()
+    expect(workbook.getActiveSheet()).toBe(data)
+  })
+
+  it('takes back a theft that had happened when a person acted', async () => {
+    vi.useFakeTimers()
+    const { summary, data, workbook, target } = fixture()
+    keepActiveSheet(target, () => {})
+    workbook.setActiveSheet(data)
+    settleFocus()
+    expect(workbook.getActiveSheet()).toBe(summary)
   })
 
   it('does not undo an explicit focus on the sheet being loaded', async () => {
