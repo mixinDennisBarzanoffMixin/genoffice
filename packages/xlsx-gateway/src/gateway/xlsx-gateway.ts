@@ -7,6 +7,7 @@ import JSZip from 'jszip'
 import { assertZipInflatesWithinLimits } from '@genoffice/zip-gate'
 
 import type {
+  CellScalar,
   CellState,
   ChangePlan,
   WorkbookSnapshot,
@@ -3373,6 +3374,12 @@ function scanExplicitCellBounds(xml: string): { row: number; column: number } {
   return { row, column }
 }
 
+const ERROR_LITERALS = ['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A']
+
+function cachedResult(value: CellScalar): FormulaCachedValue {
+  return typeof value === 'string' && ERROR_LITERALS.includes(value) ? { error: value } : value
+}
+
 function serializeStyledCell(
   address: string,
   cell: CellState,
@@ -3382,7 +3389,11 @@ function serializeStyledCell(
 ): string {
   const style = styleIndex === undefined ? '' : ` s="${styleIndex}"`
   if (cell.formula) {
-    return `<c r="${address}"${style}>${formulaXml(address, cell.formula.replace(/^=/, ''), arrayRef)}</c>`
+    const xml = `<c r="${address}"${style}>${formulaXml(address, cell.formula.replace(/^=/, ''), arrayRef)}</c>`
+    // the result a formula had: it stands until something calculates the formula
+    return cell.value === null
+      ? xml
+      : patchFormulaCachedValue(xml, address, cachedResult(cell.value))
   }
   if (cell.value === null) {
     // A cleared cell keeps its formatting only if it keeps a style index.
