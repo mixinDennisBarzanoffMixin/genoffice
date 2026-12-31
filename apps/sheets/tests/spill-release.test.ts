@@ -1,24 +1,28 @@
 import type { ICellData } from '@univerjs/core'
+import { INTERCEPTOR_POINT, SheetInterceptorService } from '@univerjs/sheets'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createEditJournal, recordSetRangeValues, toSaveEdits } from '../src/renderer/edit-journal'
+import { installKeptFormulas, keptFormula } from '../src/renderer/formula-kept'
 import { SPILL_KEY } from '../src/renderer/formula-spill-ref'
-import { installSpillRelease } from '../src/renderer/spill-release'
-import {
-  journalSuppression,
-  type LazyWorkbookState,
-  type UniverRuntime,
-} from '../src/renderer/univer-state'
+import { installSpillRelease, markLists } from '../src/renderer/spill-release'
+import { journalSuppression, type UniverRuntime } from '../src/renderer/univer-state'
 import { workbook } from './formula-workbook'
 
 const NEW = '=UNIQUE(A1:A5)'
 
-/** C1 as the installer leaves the first cell of a list Excel spilled to C1:C3; A1:A5 is its input. */
+/** A list Excel spilled to C1:C3 as a loaded workbook holds it, over A1:A5; the second sheet has plain values there. */
 function open() {
-  const first: ICellData = { v: 3, custom: { [SPILL_KEY]: [2, 0, 3] } }
+  const first: ICellData = {
+    v: 3,
+    custom: {
+      ...keptFormula({ formula: 'UNIQUE(A1:A4)', value: 3, array: true, home: ['s1', 0, 2] }),
+      [SPILL_KEY]: [2, 0, 3],
+    },
+  }
   const book = workbook({
     id: 'wb',
-    sheetOrder: ['s1'],
+    sheetOrder: ['s1', 's2'],
     sheets: {
       s1: {
         id: 's1',
@@ -33,27 +37,53 @@ function open() {
           4: { 0: { v: 7 } },
         },
       },
+      s2: {
+        id: 's2',
+        name: 'Sheet2',
+        rowCount: 9,
+        columnCount: 5,
+        cellData: { 0: { 2: { v: 100 } }, 1: { 2: { v: 1 } }, 2: { 2: { v: 2 } } },
+      },
     },
   })
   const journal = createEditJournal()
   const watch = book.api.addEvent(book.api.Event.CommandExecuted, ({ id, params }) => {
     if (id !== 'sheet.mutation.set-range-values' || journalSuppression.active) return
-    recordSetRangeValues(journal, 's1', (params as { cellValue: unknown }).cellValue)
+    const { subUnitId, cellValue } = params as { subUnitId: string; cellValue: unknown }
+    recordSetRangeValues(journal, subUnitId, cellValue)
   })
   const runtime = { univer: book.univer, univerAPI: book.api } as unknown as UniverRuntime
-  const state = { current: { editJournal: journal } as LazyWorkbookState }
-  const release = installSpillRelease(runtime, state)
+  const kept = installKeptFormulas(runtime)
+  const release = installSpillRelease(runtime)
   const active = book.api.getActiveWorkbook()!
   const sheet = active.getActiveSheet()
+  const list = (name: string) =>
+    active.getSheetBySheetId(name)!.getRange('C1:C4').getValues().flat()
+  markLists(sheet.getSheet().getCellMatrix(), 's1', journal)
   return {
     range: (cell: string) => sheet.getRange(cell),
-    list: () => sheet.getRange('C1:C4').getValues().flat(),
+    list: () => list('s1'),
+    other: () => list('s2'),
+    // Insert Cells asks what else to do in the name of a write
+    insert: async (name: string) => {
+      active.setActiveSheet(active.getSheetBySheetId(name)!)
+      const range = { startRow: 7, endRow: 7, startColumn: 4, endColumn: 4 }
+      await book.api.executeCommand('sheet.command.insert-range-move-down', { range })
+    },
+    hide: (hidden: number) =>
+      book.univer
+        .__getInjector()
+        .get(SheetInterceptorService)
+        .intercept(INTERCEPTOR_POINT.ROW_FILTERED, {
+          handler: (filtered, { row }, next) => row === hidden || next(filtered),
+        }),
     undo: () => active.undo(),
     redo: () => active.redo(),
     edits: () =>
       toSaveEdits(journal).map(({ row, column, value, formula }) => [row, column, value, formula]),
     close: () => {
       release.dispose()
+      kept.dispose()
       watch.dispose()
       book.dispose()
     },
@@ -105,8 +135,35 @@ describe('writing over the first cell of a list Excel spilled', () => {
 
   it('leaves a cell of the list the person has typed in', () => {
     book.range('C2').setValue(40)
+    const body = { dataStream: 'two\rlines\r\n' }
+    book.range('C3').setValue({ v: null, p: { id: 'p', body, documentStyle: {} } })
     book.range('C1').setValue(9)
-    expect(book.list()).toEqual([9, 40, null, 'below'])
+    expect(book.list()[1]).toBe(40)
+    expect(book.range('C3').getCellData()?.p?.body?.dataStream).toBe(body.dataStream)
+  })
+
+  it('takes away a cell whose edit was undone', () => {
+    book.range('C2').setValue(40)
+    book.undo()
+    book.range('C1:C3').clearContent()
+    book.undo()
+    book.range('C1').setValue({ f: NEW })
+    expect(book.list().slice(1)).toEqual([null, null, 'below'])
+  })
+
+  it('leaves everything alone when cells are inserted later', async () => {
+    book.range('C1').setValue(9)
+    book.undo()
+    await book.insert('s1')
+    await book.insert('s2')
+    expect(book.list()).toEqual(listed)
+    expect(book.other().slice(0, 3)).toEqual([100, 1, 2])
+  })
+
+  it('leaves the list when a filter keeps its first cell from being cleared', () => {
+    book.hide(0)
+    book.range('C1:C2').clearContent()
+    expect(book.list()).toEqual([3, null, 2, 'below'])
   })
 
   it('leaves the list when another of its cells or only a format changes', () => {

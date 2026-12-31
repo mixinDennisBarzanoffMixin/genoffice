@@ -522,22 +522,30 @@ function markDynamicArrayAnchor(worksheetXml: string, address: string, cm: numbe
   )
 }
 
-/// A rewritten spill whose old values this save removes covers its own cell
-/// until something calculates it: with the old extent, a reader would take the
-/// removed values for its result.
+/// A rewritten spill covers its own cell only, until something calculates it, once
+/// this save has written every other cell that holds a value in its old extent:
+/// with the old extent, a reader would take them for its result. While one of the
+/// old values is left the extent stays, or that value would be in the formula's way.
 function releaseSpillExtent(
   worksheetXml: string,
   address: string,
-  emptied: readonly CellEdit[],
+  written: ReadonlySet<string>,
 ): string {
   const extent = new RegExp(`(<c\\b[^>]*\\br="${address}"[^>]*><f\\b[^>]*\\bref=")([^":]+:[^"]+)"`)
   return worksheetXml.replace(extent, (whole, before: string, ref: string) => {
     const { startRow, endRow, startColumn, endColumn } = parseRange(ref)
-    const removed = emptied.some(
-      ({ row, column }) =>
-        row >= startRow && row <= endRow && column >= startColumn && column <= endColumn,
+    const left = [...worksheetXml.matchAll(/<c\b[^>]*?\br="([^"]+)"[^>]*(?<!\/)><(?:v|is|f)\b/g)]
+      .map((cell) => cell[1]!)
+      .filter((cell) => cell !== address && !written.has(cell))
+      .map((cell) => parseRange(cell))
+    const covered = left.some(
+      (cell) =>
+        cell.startRow >= startRow &&
+        cell.startRow <= endRow &&
+        cell.startColumn >= startColumn &&
+        cell.startColumn <= endColumn,
     )
-    return removed ? `${before}${address}"` : whole
+    return covered ? whole : `${before}${address}"`
   })
 }
 
@@ -1525,16 +1533,14 @@ export async function planCellEditsToXlsx(
   if (dynamicArrayCm !== null) {
     for (const [sheetName, group] of groupBySheet(spillEdits)) {
       let worksheetXml = worksheetXmls.get(sheetName) ?? ''
-      const emptied = edits.filter(
-        (edit) =>
-          edit.sheetName === sheetName &&
-          edit.writeValue &&
-          edit.cell.value === null &&
-          !edit.cell.formula,
+      const written = new Set(
+        edits
+          .filter((edit) => edit.sheetName === sheetName && edit.writeValue)
+          .map((edit) => toA1Address(edit.row, edit.column)),
       )
       for (const edit of group) {
         const address = toA1Address(edit.row, edit.column)
-        worksheetXml = releaseSpillExtent(worksheetXml, address, emptied)
+        worksheetXml = releaseSpillExtent(worksheetXml, address, written)
         worksheetXml = markDynamicArrayAnchor(worksheetXml, address, dynamicArrayCm)
       }
       worksheetXmls.set(sheetName, worksheetXml)

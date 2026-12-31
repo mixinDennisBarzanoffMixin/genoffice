@@ -22,7 +22,7 @@ import {
 
 import type { UniverRuntime } from './univer-state'
 
-const KEPT_KEY = 'kept'
+export const KEPT_KEY = 'kept'
 
 type Stored = string | number | boolean | null
 type Home = readonly [sheet: string, row: number, column: number]
@@ -64,14 +64,16 @@ export function recalculated(
   return { custom: { ...cell?.custom, ...keptFormula({ ...kept, value }) } }
 }
 
-/** Whether a cell shows `value`: booleans are held as 0 and 1, a text with line breaks as a document. */
-export function shows(cell: Partial<ICellData>, value: Stored): boolean {
-  if (cell.v === undefined || cell.v === null) {
-    const text = cell.p?.body?.dataStream
-    if (text === undefined) return value === null
-    return text.replace(/\r\n$/, '').replace(/\r\n?/g, '\n') === value
-  }
-  return cell.v === (typeof value === 'boolean' ? Number(value) : value)
+/** What a cell shows: a text with line breaks is held as a document. */
+export function content(cell: Partial<ICellData>): Stored {
+  if (cell.v !== undefined && cell.v !== null) return cell.v
+  const text = cell.p?.body?.dataStream
+  return text === undefined ? null : text.replace(/\r\n$/, '').replace(/\r\n?/g, '\n')
+}
+
+/** Whether a cell shows `value`: booleans are held as 0 and 1. */
+function shows(cell: Partial<ICellData>, value: Stored): boolean {
+  return content(cell) === (typeof value === 'boolean' ? Number(value) : value)
 }
 
 /** The formula and stored result a write gives back to its cell. */
