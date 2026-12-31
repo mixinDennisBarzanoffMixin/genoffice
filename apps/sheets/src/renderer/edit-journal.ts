@@ -2112,7 +2112,7 @@ export function recordNeutralStyleEdit(
   let sheetEntries = journal.cells.get(sheetId)
   const previous = sheetEntries?.get(`${row}:${column}`)
   const entry: JournalEntry = previous
-    ? { ...previous, style: { ...previous.style, ...delta } }
+    ? after(journal, previous, { ...previous, style: { ...previous.style, ...delta } })
     : { row, column, hasValue: false, value: null, style: delta }
   if (!sheetEntries) {
     sheetEntries = new Map()
@@ -2132,14 +2132,22 @@ function mergeIntoJournal(
   const previous = sheetEntries?.get(`${row}:${column}`)
   const merged = mergeCellIntoEntry(previous, row, column, cell)
   if (!merged) return null
-  const written = previous !== undefined && isWritten(journal, previous)
-  const entry = restoreKept(journal, sheetId, written ? { ...merged, written } : merged, cell)
+  const entry = restoreKept(journal, sheetId, after(journal, previous, merged), cell)
   if (!sheetEntries) {
     sheetEntries = new Map()
     journal.cells.set(sheetId, sheetEntries)
   }
   sheetEntries.set(`${row}:${column}`, entry)
   return entry
+}
+
+/// `entry` knows, as `previous` did, that a save wrote the cell.
+function after(
+  journal: EditJournal,
+  previous: JournalEntry | undefined,
+  entry: JournalEntry,
+): JournalEntry {
+  return previous && isWritten(journal, previous) ? { ...entry, written: true } : entry
 }
 
 function isWritten(journal: EditJournal, entry: JournalEntry): boolean {
@@ -2243,7 +2251,9 @@ function mergeCellIntoEntry(
     // The formula engine writes calculation results as bare `{v}` mutations;
     // only an explicit `f: null` (editor overwrite) clears a journaled
     // formula — otherwise the value is just the formula's cached result.
-    const isCalculationResult = previous?.formula !== undefined && !('f' in data)
+    // A formula an undo gave back has its result here: nothing calculates it.
+    const isCalculationResult =
+      previous?.formula !== undefined && previous.value === null && !('f' in data)
     const raw = plainCellValue(data.v, data.t)
     if (isCalculationResult) {
       // keep the journaled formula; the file stores <f> and Excel recalcs

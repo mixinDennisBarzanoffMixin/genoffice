@@ -7,6 +7,7 @@ import {
   markSaved,
   markSending,
   recordStructuralOp,
+  recordNeutralStyleEdit,
   recordSetRangeValues,
   recordSheetRename,
   snapshotJournalCells,
@@ -86,6 +87,7 @@ function open(cell: ICellData = { v: 13 }, stored: string | number | boolean = 1
         value,
         formula,
       })),
+    lock: () => recordNeutralStyleEdit(journal, 's1', 0, 0, { protectionLocked: false }),
     save: () => {
       const sent = snapshotJournalCells(journal)
       markSending(journal, sent)
@@ -149,6 +151,26 @@ describe('undoing an edit of a formula that shows its stored result', () => {
     book.reinstall()
     book.undo()
     expect(book.edits()).toEqual([written])
+    book.close()
+  })
+
+  it('writes them again after a protection change in between', () => {
+    const book = open()
+    book.range.clearContent()
+    book.save()()
+    book.lock()
+    book.undo()
+    expect(book.edits()).toEqual([written])
+    book.close()
+  })
+
+  it('writes the number that then moves onto the cell', () => {
+    const book = open()
+    book.range.clearContent()
+    book.save()()
+    book.undo()
+    book.range.setValue({ v: 5 })
+    expect(book.edits()).toEqual([{ writeValue: true, value: 5, formula: undefined }])
     book.close()
   })
 

@@ -7996,7 +7996,7 @@ export function journalRangeSnapshot(
       rowValues[column] = {
         ...('v' in cell ? { v: cell.v } : {}),
         ...(cell.t != null ? { t: cell.t } : {}),
-        ...(typeof cell.f === 'string' && cell.f.length > 0 ? { f: cell.f } : {}),
+        f: typeof cell.f === 'string' && cell.f.length > 0 ? cell.f : null,
         // shared-formula followers carry si without f; the journal's
         // resolver materializes the real formula from the group master
         ...(typeof cell.si === 'string' && cell.si.length > 0 ? { si: cell.si } : {}),
