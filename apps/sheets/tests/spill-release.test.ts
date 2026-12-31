@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import type { ICellData } from '@univerjs/core'
 import { INTERCEPTOR_POINT, SheetInterceptorService } from '@univerjs/sheets'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -7,19 +8,20 @@ import { installKeptFormulas, keptFormula } from '../src/renderer/formula-kept'
 import { SPILL_KEY } from '../src/renderer/formula-spill-ref'
 import { installSpillRelease, markLists } from '../src/renderer/spill-release'
 import { journalSuppression, type UniverRuntime } from '../src/renderer/univer-state'
+import { applyJournalOverlay } from '../src/renderer/univer-sync'
 import { workbook } from './formula-workbook'
 
 const NEW = '=UNIQUE(A1:A5)'
 
 /** A list Excel spilled to C1:C3 as a loaded workbook holds it, over A1:A5; the second sheet has plain values there. */
 function open() {
-  const first: ICellData = {
+  const first = (): ICellData => ({
     v: 3,
     custom: {
       ...keptFormula({ formula: 'UNIQUE(A1:A4)', value: 3, array: true, home: ['s1', 0, 2] }),
       [SPILL_KEY]: [2, 0, 3],
     },
-  }
+  })
   const book = workbook({
     id: 'wb',
     sheetOrder: ['s1', 's2'],
@@ -30,7 +32,7 @@ function open() {
         rowCount: 9,
         columnCount: 5,
         cellData: {
-          0: { 0: { v: 3 }, 2: first },
+          0: { 0: { v: 3 }, 2: first() },
           1: { 0: { v: 1 }, 2: { v: 1 } },
           2: { 0: { v: 2 }, 2: { v: 2 } },
           3: { 0: { v: 5 }, 2: { v: 'below' } },
@@ -63,6 +65,17 @@ function open() {
   return {
     range: (cell: string) => sheet.getRange(cell),
     list: () => list('s1'),
+    marks: () =>
+      ['C1', 'C2', 'C3'].map((cell) => sheet.getRange(cell).getCellData()?.custom?.['listed']),
+    // the rows come in again: what the file has, the unsaved edits over it, then the marks
+    stream: () => {
+      const range = { startRow: 0, endRow: 8, startColumn: 0, endColumn: 4 }
+      journalSuppression.active = true
+      sheet.getRange('C1:C3').setValues([[first()], [{ v: 1 }], [{ v: 2 }]])
+      applyJournalOverlay(sheet, journal, range)
+      journalSuppression.active = false
+      markLists(sheet.getSheet().getCellMatrix(), 's1', journal)
+    },
     other: () => list('s2'),
     // Insert Cells asks what else to do in the name of a write
     insert: async (name: string) => {
@@ -115,6 +128,16 @@ describe('writing over the first cell of a list Excel spilled', () => {
       [1, 2, null, undefined],
       [2, 2, null, undefined],
     ])
+  })
+
+  it('keeps an unsaved retype when its rows are streamed in again', () => {
+    book.range('C1').setValue({ f: NEW })
+    const edits = book.edits()
+    book.stream()
+    expect(book.range('C1').getCellData()?.f).toBe(NEW)
+    expect(book.list().slice(1)).toEqual([null, null, 'below'])
+    expect(book.marks()).toEqual([undefined, undefined, undefined])
+    expect(book.edits()).toEqual(edits)
   })
 
   it('takes the list away again after an undo', () => {
