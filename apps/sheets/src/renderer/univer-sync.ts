@@ -26,6 +26,7 @@ import {
   VerticalAlign,
   WrapStrategy,
   type CustomData,
+  type IObjectMatrixPrimitiveType,
 } from '@univerjs/core'
 import { SetDefinedNameMutation } from '@univerjs/engine-formula'
 import { IFindReplaceService } from '@univerjs/preset-sheets-find-replace'
@@ -5274,42 +5275,64 @@ export function applyJournalOverlay(
     )
     worksheet.getRange(startRow, startColumn, rows, columns).setValues(matrix)
   }
-  for (const entry of journalEntriesInRange(journal, sheetId, range)) {
-    const cellRange = worksheet.getRange(entry.row, entry.column, 1, 1)
+  const entries = journalEntriesInRange(journal, sheetId, range)
+  // One write for each kind, not one per cell: every command rebuilds the sheet's formula data, which froze the
+  // window for minutes after a large unsaved refresh. Values, then style resets, styles and flags, as for one cell.
+  const values: IObjectMatrixPrimitiveType<ICellData> = {}
+  const resets: IObjectMatrixPrimitiveType<ICellData> = {}
+  const styles: IObjectMatrixPrimitiveType<ICellData> = {}
+  for (const entry of entries) {
+    const put = (matrix: IObjectMatrixPrimitiveType<ICellData>, cell: ICellData) =>
+      ((matrix[entry.row] ??= {})[entry.column] = cell)
     if (entry.hasValue) {
       // Replayed rich/multiline docs need the same cell-font base as the
       // load path; the cell's composed style is already installed here.
       const baseFont = (): IStyleData =>
         fontTextStyleOf(worksheet.getSheet().getComposedCellStyle(entry.row, entry.column))
-      if (entry.formula) cellRange.setValues([[{ f: entry.formula }]])
-      else if (entry.value === null) cellRange.clearContent()
+      if (entry.formula) put(values, { f: entry.formula })
+      // What clearContent writes.
+      else if (entry.value === null)
+        put(values, { v: null, p: null, f: null, si: null, custom: null })
       else if (entry.rich && typeof entry.value === 'string') {
-        cellRange.setValues([[{ p: toRichTextDocument(entry.value, [...entry.rich], baseFont()) }]])
+        put(values, { p: toRichTextDocument(entry.value, [...entry.rich], baseFont()) })
       } else if (typeof entry.value === 'string' && entry.value.includes('\n')) {
-        cellRange.setValues([[{ p: toRichTextDocument(entry.value, [], baseFont()) }]])
-      } else cellRange.setValues([[{ v: entry.value }]])
+        put(values, { p: toRichTextDocument(entry.value, [], baseFont()) })
+      } else put(values, { v: entry.value })
     }
     // The set-range-values mutation merges style patches, so re-applying the
     // delta over the just-installed original reproduces the edited look.
-    if (entry.styleReset) {
-      cellRange.setValues([[{ s: null } as unknown as ICellData]])
-    }
-    if (entry.style) {
-      cellRange.setValues([[{ s: fromNeutralStyle(entry.style) as IStyleData }]])
-      const flags = {
-        ...(entry.style.protectionLocked === undefined
-          ? {}
-          : { [CELL_LOCKED_KEY]: entry.style.protectionLocked }),
-        ...(entry.style.protectionHidden === undefined
-          ? {}
-          : { [CELL_HIDDEN_KEY]: entry.style.protectionHidden }),
-      }
-      if (Object.keys(flags).length > 0) {
-        const existing = worksheet.getSheet().getCellRaw(entry.row, entry.column)?.custom
-        cellRange.setValues([[{ custom: { ...existing, ...flags } }]])
-      }
-    }
+    if (entry.styleReset) put(resets, { s: null } as unknown as ICellData)
+    if (entry.style) put(styles, { s: fromNeutralStyle(entry.style) as IStyleData })
   }
+  writeCells(worksheet, values)
+  writeCells(worksheet, resets)
+  writeCells(worksheet, styles)
+  // Read after the writes above, which can clear a cell's custom data.
+  const flagged: IObjectMatrixPrimitiveType<ICellData> = {}
+  for (const entry of entries) {
+    if (!entry.style) continue
+    const flags = {
+      ...(entry.style.protectionLocked === undefined
+        ? {}
+        : { [CELL_LOCKED_KEY]: entry.style.protectionLocked }),
+      ...(entry.style.protectionHidden === undefined
+        ? {}
+        : { [CELL_HIDDEN_KEY]: entry.style.protectionHidden }),
+    }
+    if (Object.keys(flags).length === 0) continue
+    const existing = worksheet.getSheet().getCellRaw(entry.row, entry.column)?.custom
+    ;(flagged[entry.row] ??= {})[entry.column] = { custom: { ...existing, ...flags } }
+  }
+  writeCells(worksheet, flagged)
+}
+
+/// Writes the named cells and no others, in one command.
+function writeCells(
+  worksheet: UniverWorksheet,
+  cells: IObjectMatrixPrimitiveType<ICellData>,
+): void {
+  const bounds = matrixBounds(cells)
+  if (bounds) worksheet.getRange(bounds).setValues(cells)
 }
 
 /// Formulas that use defined names (or external refs) recalculate as #NAME?
