@@ -8494,7 +8494,7 @@ export function App({
         setShowFind(true)
         setFindFocusGoTo((n) => n + 1)
       }
-      // Word dialog shortcuts: Font ⌘D / Paragraph ⌥⌘M / Hyperlink ⌘K
+      // Word dialog shortcuts: Font ⌘D / Paragraph ⌥⌘M (Word for Mac only) / Hyperlink ⌘K
       if (
         (e.metaKey || e.ctrlKey) &&
         !e.shiftKey &&
@@ -8506,7 +8506,7 @@ export function App({
         e.preventDefault()
         setShowFontDialog(true)
       }
-      if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyM' && doc && canEdit) {
+      if (IS_MAC && (e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyM' && doc && canEdit) {
         e.preventDefault()
         setShowParaDialog(true)
       }
@@ -8693,9 +8693,9 @@ export function App({
         e.preventDefault()
         runCommand('word-count')
       }
-      // New comment ⌥⌘A (Word for Mac; Windows Word's Ctrl+Alt+M stays on the
-      // Paragraph dialog here)
-      if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyA' && doc && canEdit) {
+      // New comment: ⌥⌘A in Word for Mac, Ctrl+Alt+M in Word for Windows and on the web
+      const commentCode = IS_MAC ? 'KeyA' : 'KeyM'
+      if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === commentCode && doc && canEdit) {
         e.preventDefault()
         runCommand('insert-comment')
       }

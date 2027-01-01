@@ -61,6 +61,7 @@ const MAC_ONLY_CHORDS: Record<string, string> = {
   'View/Focus': 'Ctrl+Shift+Cmd+F',
   'View/Ribbon': 'Alt+Cmd+R',
   'Insert/Equation…': 'Ctrl+=',
+  'Format/Paragraph…': 'Alt+Cmd+M',
   'Format/Format Object…': 'Shift+Cmd+1',
   'Format/Selection Pane…': 'Alt+Cmd+U',
   'Tools/Thesaurus…': 'Ctrl+Alt+Cmd+R',
