@@ -356,13 +356,45 @@ export function installLongTextRender(): void {
  * so gate the handler behind a memoized "could this be numeric" check.
  */
 const NUMERIC_LIKE_MAX_CHARS = 64
+const NUMFMT_WORDS = new Set([
+  'jan', 'january', 'feb', 'february', 'mar', 'march', 'apr', 'april', 'may',
+  'jun', 'june', 'jul', 'july', 'aug', 'august', 'sep', 'sept', 'september',
+  'oct', 'october', 'nov', 'november', 'dec', 'december',
+  'mon', 'monday', 'tue', 'tues', 'tuesday', 'wed', 'wednesday',
+  'thu', 'thur', 'thurs', 'thursday', 'fri', 'friday', 'sat', 'saturday', 'sun', 'sunday',
+  'am', 'pm', 'st', 'nd', 'rd', 'th', 'gmt', 'utc',
+])
+const ASCII_ONLY = /^[\x20-\x7e]+$/
+const WORD_RUN = /[a-zA-Z]{2,}/g
+const numfmtCache = new Map<string, ReturnType<typeof getNumfmtParseValueFilter>>()
 const numericLikeCache = new Map<string, boolean>()
+
+function maybeNumfmt(value: string): boolean {
+  if (value.length === 0 || value.length > NUMERIC_LIKE_MAX_CHARS) return false
+  if (!/\d/.test(value)) return false
+  if (!ASCII_ONLY.test(value)) return true
+  WORD_RUN.lastIndex = 0
+  for (let match = WORD_RUN.exec(value); match !== null; match = WORD_RUN.exec(value)) {
+    if (!NUMFMT_WORDS.has(match[0].toLowerCase())) return false
+  }
+  return true
+}
+
+export function numfmtParsed(value: string): ReturnType<typeof getNumfmtParseValueFilter> {
+  if (!maybeNumfmt(value)) return null
+  const cached = numfmtCache.get(value)
+  if (cached !== undefined) return cached
+  const parsed = getNumfmtParseValueFilter(value)
+  if (numfmtCache.size >= 50_000) numfmtCache.clear()
+  numfmtCache.set(value, parsed)
+  return parsed
+}
 
 export function numericLike(value: string): boolean {
   if (value.length > NUMERIC_LIKE_MAX_CHARS) return false
   const cached = numericLikeCache.get(value)
   if (cached !== undefined) return cached
-  const result = isRealNum(value) || getNumfmtParseValueFilter(value) != null
+  const result = isRealNum(value) || numfmtParsed(value) !== null
   if (numericLikeCache.size >= 50_000) numericLikeCache.clear()
   numericLikeCache.set(value, result)
   return result
