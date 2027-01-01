@@ -5,7 +5,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { NoteInfo } from '@genoffice/docx-engine'
 import { PageEndnotes, PageFootnotes } from '../src/renderer/components/PageNoteAreas'
-import { endnotesAnchorY } from '../src/renderer/pagination'
+import { endnotesAnchorY, footnoteContinuationChunks } from '../src/renderer/pagination'
 
 function render(element: React.ReactElement): { container: HTMLElement; unmount: () => void } {
   const container = document.createElement('div')
@@ -129,6 +129,33 @@ describe('PageFootnotes — end-of-document footnote list', () => {
     )
     expect(container.querySelector('.page-notes')).toBeNull()
     unmount()
+  })
+
+  it('anchors above the bottom margin when print-layout box geometry is supplied', () => {
+    const { container, unmount } = render(
+      createElement(PageFootnotes, {
+        notes: [note('a', 'last page note')],
+        skipIds: new Set<string>(),
+        box: { left: 96, width: 600, bottom: 121 },
+        onEdit: () => {},
+        onDelete: () => {},
+      }),
+    )
+    const el = container.querySelector('.page-notes') as HTMLElement
+    expect(el.classList.contains('page-notes-anchored')).toBe(true)
+    expect(el.style.left).toBe('96px')
+    expect(el.style.width).toBe('600px')
+    expect(el.style.bottom).toBe('121px')
+    unmount()
+  })
+
+  it('splits oversize footnote areas into line-snapped continuation chunks and returns null when they fit', () => {
+    expect(footnoteContinuationChunks(120, 400, 930, 16, 17)).toBeNull()
+    const chunks = footnoteContinuationChunks(1571, 916, 930, 16, 17)
+    expect(chunks).toEqual([
+      { offset: 0, height: 884 },
+      { offset: 884, height: 901 },
+    ])
   })
 })
 

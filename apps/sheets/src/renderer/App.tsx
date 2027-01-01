@@ -517,7 +517,7 @@ import { installThreadedCommentAffordances, type ThreadHover } from './threaded-
 import { threadPane, threadStore } from './threaded-comments'
 import { ThreadHoverCard, ThreadedCommentsPane } from './ThreadedCommentsPane'
 import { QueriesPane } from './QueriesPane'
-import { queriesStore, type Query, type QueryState } from './queries-store'
+import { overWholeRows, queriesStore, type Query, type QueryState } from './queries-store'
 import { a1, presentRange, queryNames } from './query-place'
 import { addQuery } from './project-queries'
 import { refreshQuery } from './queries'
@@ -1494,7 +1494,9 @@ export function App({
       openLazyWorkbook,
       adoptSavedSession,
       setPendingEdits,
-      readCells: (addresses, sheetId) => readCellsImpl(readContext(), addresses, sheetId),
+      readCells: overWholeRows((addresses, sheetId) =>
+        readCellsImpl(readContext(), addresses, sheetId),
+      ),
       // null until the file's own part has been read: an empty array means
       // "clear the part" to the gateway, and a save that lands before the read
       // would wipe the withheld-cell marks the file already carries.
@@ -2460,7 +2462,9 @@ export function App({
   function sheetsSkillDeps(): SheetsSkillDeps {
     return {
       getActiveSheetInfo,
-      aggregateRange: (sheetId, bounds) => aggregateWorkbookRange(readContext(), sheetId, bounds),
+      aggregateRange: overWholeRows((sheetId, bounds) =>
+        aggregateWorkbookRange(readContext(), sheetId, bounds),
+      ),
       ensureRangeLoaded: async (range, sheetId) => {
         const state = lazyWorkbookRef.current
         if (!state) return true
@@ -2479,10 +2483,14 @@ export function App({
         if (rangeCellCount(range) > MAX_READ_RANGE_CELLS) return false
         return ensureLazyRangeLoaded(runtime, lazyWorkbookRef, worksheet, range, setMessage)
       },
-      readCells: (addresses, sheetId) => readCellsImpl(readContext(), addresses, sheetId),
-      readFormats: (addresses, sheetId) => readFormatsImpl(readContext(), addresses, sheetId),
+      readCells: overWholeRows((addresses, sheetId) =>
+        readCellsImpl(readContext(), addresses, sheetId),
+      ),
+      readFormats: overWholeRows((addresses, sheetId) =>
+        readFormatsImpl(readContext(), addresses, sheetId),
+      ),
       readSheetFeatures: (sheetId) => readSheetFeaturesImpl(readContext(), sheetId),
-      findCells: (options) => findWorkbookCells(readContext(), options),
+      findCells: overWholeRows((options) => findWorkbookCells(readContext(), options)),
       selectRange: (sheetId, bounds) =>
         selectWorkbookRange(readContext(), sheetId, bounds, setMessage),
       tracePrecedents: (sheetId, address) =>
@@ -5214,6 +5222,7 @@ export function App({
   ): Promise<string | null> {
     const runtime = univerRef.current
     if (!runtime) return t('dlgPasteSpecialNothing')
+    queriesStore.landRest()
     const result = await applyPasteSpecial(runtime, source, options)
     if (result.ok) return null
     return t(
@@ -5364,6 +5373,8 @@ export function App({
       void refreshConnection(`connection:${id}`, connection)
       return
     }
+    // Remove duplicates, flash fill and the like read the cells before their command runs.
+    if (!viewing(command)) queriesStore.landRest()
     if (command === 'workbook-change-password') {
       if (lazyWorkbookRef.current?.file.passwordProtected) {
         setChangeWorkbookPasswordOpen(true)
@@ -6485,6 +6496,7 @@ export function App({
     // text rides along as `display` when the two differ, so a caller can still
     // see what the user sees (see modelCellValue).
     readCells: (addresses, sheetId) => {
+      queriesStore.landRest()
       const cells = readCellsImpl(readContext(), addresses, sheetId)
       return Object.fromEntries(
         Object.entries(cells).map(([address, cell]) => {
@@ -6898,11 +6910,13 @@ export function App({
         queryConnections={queryConnections}
         showFormulas={activeShowFormulas}
         onGoalSeek={(setCell, toValue, byCell) => {
+          queriesStore.landRest()
           const runtime = univerRef.current
           if (!runtime) return Promise.reject(new Error(t('appWorkbookNotReady')))
           return solveGoalSeek(runtime, { setCell, toValue, byCell })
         }}
         onDataTable={(input) => {
+          queriesStore.landRest()
           const runtime = univerRef.current
           if (!runtime) return Promise.reject(new Error(t('appWorkbookNotReady')))
           return applyDataTable(runtime, input)
@@ -6914,6 +6928,7 @@ export function App({
           return range && range.getHeight() > 1 && range.getWidth() > 1 ? range.getA1Notation() : ''
         }}
         onFillSeries={(options) => {
+          queriesStore.landRest()
           const runtime = univerRef.current
           return runtime ? applyFillSeries(runtime, options, t) : t('appWorkbookNotReady')
         }}
@@ -7005,12 +7020,12 @@ export function App({
         onDefinedNameAction={handleDefinedNameAction}
         onGetPivotFields={(sourceRange) => pivotFieldOptionsImpl(pivotContext(), sourceRange)}
         onGetSourceRange={() => getSourceRangeImpl(pivotContext())}
-        onCreatePivot={(request) => handleCreatePivotImpl(pivotContext(), request)}
+        onCreatePivot={overWholeRows((request) => handleCreatePivotImpl(pivotContext(), request))}
         onGetPivotEditSeed={() => pivotEditInitialImpl(pivotContext())}
-        onEditPivot={(config) => handleEditPivotApplyImpl(pivotContext(), config)}
+        onEditPivot={overWholeRows((config) => handleEditPivotApplyImpl(pivotContext(), config))}
         onGetPivotFieldMembers={(fieldIndex) => pivotFieldMembersImpl(pivotContext(), fieldIndex)}
         pivotSelectionKey={pivotSelectionKey}
-        onRefreshPivot={() => handleRefreshPivotImpl(pivotContext())}
+        onRefreshPivot={overWholeRows(() => handleRefreshPivotImpl(pivotContext()))}
         onIsSelectionInPivot={() => isSelectionInPivotImpl(pivotContext())}
         onGetActiveCell={() => activeCellLabelImpl(dataToolsContext())}
         onGetAnchorValue={anchorCellValue}
@@ -7075,8 +7090,12 @@ export function App({
           const runtime = univerRef.current
           return runtime ? readLiveFunctionInfos(runtime) : []
         }}
-        onCreateSubtotal={(config) => handleCreateSubtotalImpl(dataToolsContext(), config)}
-        onCreateConsolidate={(config) => handleCreateConsolidateImpl(dataToolsContext(), config)}
+        onCreateSubtotal={overWholeRows((config) =>
+          handleCreateSubtotalImpl(dataToolsContext(), config),
+        )}
+        onCreateConsolidate={overWholeRows((config) =>
+          handleCreateConsolidateImpl(dataToolsContext(), config),
+        )}
         onGetConsolidateDefault={() => consolidateDefaultReferenceImpl(dataToolsContext())}
         onApplyHeaderFooter={(result) => handleApplyHeaderFooterImpl(pageLayoutContext(), result)}
       />
@@ -7195,13 +7214,15 @@ export function App({
       {advancedFilterColumns !== null && (
         <AdvancedFilterDialog
           columns={advancedFilterColumns}
-          onApply={(criteria) => handleApplyAdvancedFilterImpl(dataToolsContext(), criteria)}
+          onApply={overWholeRows((criteria) =>
+            handleApplyAdvancedFilterImpl(dataToolsContext(), criteria),
+          )}
           onClose={() => setAdvancedFilterColumns(null)}
         />
       )}
       {symbolDialogOpen && (
         <SymbolDialog
-          onInsert={(char) => handleInsertSymbolImpl(dataToolsContext(), char)}
+          onInsert={overWholeRows((char) => handleInsertSymbolImpl(dataToolsContext(), char))}
           onClose={() => setSymbolDialogOpen(false)}
         />
       )}

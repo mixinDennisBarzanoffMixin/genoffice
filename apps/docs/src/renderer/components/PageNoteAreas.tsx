@@ -1,6 +1,7 @@
 import type { NoteInfo } from '@genoffice/docx-engine'
 import { noteMarkText } from '../note-format'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { noteSeparatorPx, noteSeparatorRulePx } from '../line-metrics'
+import { type CSSProperties, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useI18n } from '../i18n/locale'
 import { docHyphenationSig, onDocHyphenationChange } from '../editor/hyphenation'
 import {
@@ -64,10 +65,19 @@ function NoteRow({
   )
 }
 
+/** Positioned footnote area on the last page of print layout (layout px inside .page-wrap) */
+export type FootnoteAreaBox = {
+  bottom: number
+  left: number
+  width: number
+  top?: number
+}
+
 /** End-of-document footnote list; entries already shown in canvas page gaps are skipped (numbering keeps full-list order) */
 export function PageFootnotes({
   notes,
   skipIds,
+  box,
   numberOf,
   fmtOf,
   onEdit,
@@ -75,6 +85,8 @@ export function PageFootnotes({
 }: {
   notes: NoteInfo[]
   skipIds: ReadonlySet<string>
+  /** anchored position on the last page in print layout; null/undefined flows after the editor */
+  box?: FootnoteAreaBox | null
   /** display number of a note (document reference order); default = list position */
   numberOf?: (note: NoteInfo, index: number) => number
   /** w:numFmt of a note's section */
@@ -85,8 +97,21 @@ export function PageFootnotes({
   const { t } = useI18n()
   const shown = notes.filter((n) => !skipIds.has(n.id))
   if (shown.length === 0) return null
+  const style: (CSSProperties & { '--note-sep-h': string; '--note-sep-rule': string }) | undefined =
+    box
+      ? {
+          left: box.left,
+          width: box.width,
+          ...(box.top !== undefined ? { top: box.top } : { bottom: box.bottom }),
+          '--note-sep-h': `${noteSeparatorPx('footnote')}px`,
+          '--note-sep-rule': `${noteSeparatorRulePx('footnote')}px`,
+        }
+      : undefined
   return (
-    <div className="page-notes">
+    <div
+      className={box ? 'page-notes page-notes-anchored' : 'page-notes'}
+      style={style}
+    >
       {shown.map((n) => (
         <NoteRow
           key={`f${n.id}`}

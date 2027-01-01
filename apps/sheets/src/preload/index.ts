@@ -86,6 +86,7 @@ import {
   MAX_PDF_TEMPLATE_CHARS,
   MAX_SAVE_EDITS,
   MAX_SAVE_EDITS_TOTAL,
+  MAX_SHEET_LINES,
   SAVE_EDITS_CHUNK_JSON_MAX,
 } from '../shared/ipc-channels'
 import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
@@ -3125,7 +3126,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
       typeof state.sheetId !== 'string' ||
       state.sheetId.length === 0 ||
       !Array.isArray(state.hiddenRows) ||
-      state.hiddenRows.length > 1_048_576 ||
+      state.hiddenRows.length > MAX_SHEET_LINES ||
       state.hiddenRows.some((row) => !isNonnegativeInteger(row))
     ) {
       throw new Error('Invalid workbook filter state.')
@@ -3308,7 +3309,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
         !isNonnegativeInteger(index) ||
         !isNonnegativeInteger(count) ||
         count === 0 ||
-        count > 1_048_576 ||
+        count > MAX_SHEET_LINES ||
         !isNonnegativeInteger(op.before) ||
         (op.before >= index && op.before <= index + count)
       ) {
@@ -3321,7 +3322,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
       !isNonnegativeInteger(index) ||
       !isNonnegativeInteger(count) ||
       count === 0 ||
-      count > 1_048_576
+      count > MAX_SHEET_LINES
     ) {
       throw new Error('Invalid workbook structural operation.')
     }

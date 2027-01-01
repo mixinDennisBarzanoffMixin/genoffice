@@ -174,7 +174,8 @@ export function makeGapNotesEl(
   // edge — alignGapHfStrips re-anchors from the actual gap origin
   wrap.dataset.paperX = leftPx.toFixed(1)
   wrap.style.width = `${widthPx}px`
-  wrap.style.height = `${heightPx}px`
+  if (cols) wrap.style.height = `${heightPx}px`
+  else wrap.style.minHeight = `${heightPx}px`
   wrap.style.setProperty('--note-sep-h', `${noteSeparatorPx('footnote')}px`)
   wrap.style.setProperty('--note-sep-rule', `${noteSeparatorRulePx('footnote')}px`)
   // same line height as the reservation model; min-height keeps rows at the

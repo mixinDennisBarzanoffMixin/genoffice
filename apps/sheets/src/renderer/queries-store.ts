@@ -110,6 +110,23 @@ class QueriesStore {
     return next
   }
 
+  /// Waits until no refresh is writing its rows, then for `settle`, and for both again when a refresh began
+  /// meanwhile: a save or a reopen in the middle would hold half of the rows.
+  async landed<T>(settle: () => Promise<T>): Promise<T> {
+    const last = this.writing
+    await Promise.allSettled([last])
+    const value = await settle()
+    return last === this.writing ? value : this.landed(settle)
+  }
+
+  /// Writes at once the rows the running refresh still has to write; null when there is none.
+  rest: (() => void) | null = null
+
+  /// Such an action must not see some of a refresh's rows and miss the others.
+  landRest(): void {
+    this.rest?.()
+  }
+
   private file: string | undefined
 
   /// The workbook's session changed. A save reopens the same file, which keeps
@@ -130,3 +147,11 @@ class QueriesStore {
 }
 
 export const queriesStore = new QueriesStore()
+
+/// `work`, for an action that reads cells before it writes: a running refresh first writes all its rows.
+export const overWholeRows =
+  <A extends unknown[], R>(work: (...args: A) => R) =>
+  (...args: A): R => {
+    queriesStore.landRest()
+    return work(...args)
+  }

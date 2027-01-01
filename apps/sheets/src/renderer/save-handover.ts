@@ -12,6 +12,7 @@ import {
 } from './edit-journal'
 import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
 import { growGridTo } from './grid-growth'
+import { queriesStore } from './queries-store'
 import { movedAnchors } from './saved-address'
 import { forgetFileTableNames } from './table-design'
 import { dropClosureUndo, dropUndo } from './undo-carry'
@@ -262,9 +263,16 @@ function sheetNames(ctx: SaveContext): Map<string, string> {
  * Reinstalls the saved workbook without losing what is being typed: the open
  * cell is finished first, the view is the one the user has by then, and cells
  * edited while the save was in flight, which were not in the request, stay
- * pending in the new session (range installs overlay the journal).
+ * pending in the new session (range installs overlay the journal). It takes its
+ * turn with the refreshes: one caught halfway would carry over without its rows.
  */
-export async function reopenCarryingLateEdits(
+export function reopenCarryingLateEdits(
+  ...args: Parameters<typeof reopen>
+): Promise<boolean | 'late'> {
+  return queriesStore.write(() => reopen(...args))
+}
+
+async function reopen(
   ctx: SaveContext,
   state: LazyWorkbookState,
   cellsAtSave: JournalCellSnapshot,
