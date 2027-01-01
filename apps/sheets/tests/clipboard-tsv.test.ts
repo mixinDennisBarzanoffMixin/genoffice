@@ -79,7 +79,7 @@ describe('clipboard TSV serialization', () => {
     expect(result.discreteRange).toEqual({ rows: [0, 2], cols: [0, 1] })
     expect(result.plain).toBe('A & <B>\t$42.00\nmerged\t')
     expect(result.html).toContain('A &amp; &lt;B&gt;')
-    expect(result.html).toContain('font-weight:bold')
+    expect(result.html).toContain('font-weight: bold;')
     expect(result.html).toContain('colspan="2"')
     expect(result.html).not.toContain('filtered-out')
     expect(result.matrixFragment.getValue(0, 1)?.f).toBe('=C1*2')
