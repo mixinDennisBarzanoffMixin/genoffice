@@ -65,23 +65,34 @@ describe('SharedFormulaLookup', () => {
     expect(formulas).toContainEqual({ row: 11, column: 0, formula: '=SUM(B12:B21)' })
   })
 
-  it('expands a 150k-follower column in well under a second', () => {
-    const big = new SharedFormulaLookup([
-      {
-        si: 0,
-        row: 0,
-        column: 1,
-        formula: '=A1*2',
-        range: { startRow: 0, endRow: 150_000, startColumn: 1, endColumn: 1 },
-      },
-    ])
-    const started = performance.now()
-    const formulas = indexedFormulas([{ row: 0, column: 1, formula: '=A1*2' }], big)
-    const elapsed = performance.now() - started
-    expect(formulas).toHaveLength(150_001)
-    expect(formulas[150_000]).toEqual({ row: 150_000, column: 1, formula: '=A150001*2' })
-    expect(big.textAt(99_999, 1)).toBe('=A100000*2')
-    expect(elapsed).toBeLessThan(2_000)
-    console.info(`expanded 150k followers in ${elapsed.toFixed(0)} ms`)
+  it('expands a 150k-follower column in linear CPU time', () => {
+    const measure = (end: number) => {
+      const lookup = new SharedFormulaLookup([
+        {
+          si: 0,
+          row: 0,
+          column: 1,
+          formula: '=A1*2',
+          range: { startRow: 0, endRow: end, startColumn: 1, endColumn: 1 },
+        },
+      ])
+      const start = process.cpuUsage()
+      const formulas = indexedFormulas([{ row: 0, column: 1, formula: '=A1*2' }], lookup)
+      const used = process.cpuUsage(start)
+      return { lookup, formulas, cpu: (used.user + used.system) / 1_000 }
+    }
+    // Warm up JIT, then compare a 10x size jump in process CPU time (immune to host load).
+    measure(5_000)
+    const small = measure(15_000)
+    const big = measure(150_000)
+    expect(big.formulas).toHaveLength(150_001)
+    expect(big.formulas[150_000]).toEqual({ row: 150_000, column: 1, formula: '=A150001*2' })
+    expect(big.lookup.textAt(99_999, 1)).toBe('=A100000*2')
+    const ratio = big.cpu / Math.max(small.cpu, 1)
+    expect(ratio).toBeLessThan(25)
+    expect(big.cpu).toBeLessThan(2_000)
+    console.info(
+      `expanded 150k followers in ${big.cpu.toFixed(0)} ms CPU (${ratio.toFixed(1)}x of 15k)`,
+    )
   })
 })
