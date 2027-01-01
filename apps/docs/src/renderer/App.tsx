@@ -33,7 +33,7 @@ import {
   type HyphenationSettings,
 } from './editor/hyphenation'
 import { DEFAULT_TAB_STOP_CHANGED_EVENT, tabReflowMeta } from './editor/decoration-extensions'
-import { deletedAnything, touchesNode, touchedText } from './editor/touched-blocks'
+import { deletedAnything, touchedText } from './editor/touched-blocks'
 import {
   createElement,
   useCallback,
@@ -96,6 +96,8 @@ import {
   isForeignPasteHtml,
   pushDownWebInlineStyles,
 } from './editor/paste-web-html'
+import { wordLists } from './editor/paste-word-lists'
+import { pasteFill } from './editor/paste-fill'
 import {
   armPlainPaste,
   beginForeignPaste,
@@ -1207,13 +1209,16 @@ function posFromAnchor(view: Editor['view'], anchor: LineAnchor): number | undef
 
 /** Clean pasted Word/web HTML: mso conditional comments, <o:p>, and unwrapping <li><p>x</p></li>;
  *  foreign fragments also get block-level font/size/color pushed down onto
- *  spans so whole-paragraph web copies keep their formatting (r181) */
+ *  spans so whole-paragraph web copies keep their formatting (r181), and Word's
+ *  typed-out lists become list items */
 function cleanPastedHtml(html: string): string {
   const cleaned = unwrapSingleCellTable(
-    html
-      .replace(/<!--\[if[\s\S]*?<!\[endif\]-->/g, '')
-      .replace(/<o:p>[\s\S]*?<\/o:p>/g, '')
-      .replace(/<li([^>]*)>\s*<p[^>]*>([\s\S]*?)<\/p>\s*<\/li>/g, '<li$1>$2</li>'),
+    wordLists(
+      html
+        .replace(/<!--\[if[\s\S]*?<!\[endif\]-->/g, '')
+        .replace(/<o:p>[\s\S]*?<\/o:p>/g, '')
+        .replace(/<li([^>]*)>\s*<p[^>]*>([\s\S]*?)<\/p>\s*<\/li>/g, '<li$1>$2</li>'),
+    ),
   )
   return isForeignPasteHtml(html) ? pushDownWebInlineStyles(cleaned) : cleaned
 }
@@ -4525,55 +4530,20 @@ export function App({
     }
   }, [zoteroOpenedParsed, editor, zoteroInstalled])
 
-  /** Pasted list items lacking a numId (schema default null; saving would lose list semantics):
-   *  reuse the numId of an existing same-kind instance, otherwise fall back to creating a definition */
+  /** What a paste brings in without a list or a style gets them as part of the paste */
   useEffect(() => {
     if (!editor) return
-    const fill = () => {
-      const missing: Array<{ pos: number; attrs: Record<string, unknown> }> = []
-      const reuse: Partial<Record<'bullet' | 'ordered', string>> = {}
-      editor.state.doc.descendants((node, pos) => {
-        if (node.type.name !== 'docListItem') return
-        const kind = (node.attrs.kind as 'bullet' | 'ordered') ?? 'bullet'
-        if (node.attrs.numId !== null) {
-          if (!reuse[kind]) reuse[kind] = String(node.attrs.numId)
-          return
-        }
-        missing.push({ pos, attrs: node.attrs })
-      })
-      if (missing.length === 0) return
-      const idOf: Partial<Record<'bullet' | 'ordered', string | null>> = {}
-      let tr = editor.state.tr
-      for (const item of missing) {
-        const kind = (item.attrs.kind as 'bullet' | 'ordered') ?? 'bullet'
-        if (!(kind in idOf)) idOf[kind] = reuse[kind] ?? allocateListNumId(kind)
-        const numId = idOf[kind]
-        if (numId) tr = tr.setNodeMarkup(item.pos, undefined, { ...item.attrs, numId })
-      }
-      if (tr.docChanged) {
-        const before = editor.state.doc
-        editor.view.dispatch(tr)
-        carryDocSeen(editor, before)
-      }
-    }
-    // a numId-less list item can only appear inside a range a step touched,
-    // so the whole-document walk runs only when that happened. Walking every
-    // keystroke made long documents lag (issue #2781).
-    const onFillUpdate = ({
-      transaction,
-      appendedTransactions,
-    }: {
-      transaction: Transaction
-      appendedTransactions: Transaction[]
-    }) => {
-      const batch = [transaction, ...appendedTransactions]
-      if (batch.some((tr) => touchesNode(tr, (node) => node.type.name === 'docListItem'))) fill()
-    }
-    editor.on('update', onFillUpdate)
+    const plugin = pasteFill({
+      makeList: createCustomListDef,
+      listOf: allocateListNumId,
+      styles: () => editor.storage.listNumbering.styles,
+      defineStyle: (up) => defineStyleRef.current(up),
+    })
+    editor.registerPlugin(plugin)
     return () => {
-      editor.off('update', onFillUpdate)
+      editor.unregisterPlugin(plugin.spec.key!)
     }
-  }, [editor, allocateListNumId])
+  }, [editor, allocateListNumId, createCustomListDef])
 
   /** Open the page-number-format dialog (initial value = the cursor section's pgNumType) */
   const openPgNumModal = useCallback(() => {

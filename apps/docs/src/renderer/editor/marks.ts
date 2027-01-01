@@ -6,6 +6,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { cssRunFontFamily, wordSlotFaces } from '../text-layout/font-rules'
 import { t } from '../i18n/locale'
+import { cssHex } from './css-hex'
 import { dkBackground } from './dark-page'
 import { runBorderDecls } from './run-border'
 import { eaLayoutDecls, fitTextDecls, parseEaLayoutAttr } from './asian-layout'
@@ -633,19 +634,7 @@ function clipboardTextStyleAttrs(el: HTMLElement): Record<string, unknown> | nul
 function textStyleAttrsFromDom(el: HTMLElement): Record<string, unknown> | false {
   const attrs: Record<string, unknown> = {}
   const st = el.style
-  const hex = (css: string): string | null => {
-    if (!css) return null
-    const rgb = /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css)
-    if (rgb) {
-      return [rgb[1], rgb[2], rgb[3]]
-        .map((n) => Number(n).toString(16).padStart(2, '0'))
-        .join('')
-        .toUpperCase()
-    }
-    const m = /^#([0-9a-fA-F]{6})$/.exec(css.trim())
-    return m ? m[1].toUpperCase() : null
-  }
-  const color = hex(st.color)
+  const color = cssHex(st.color)
   if (color && color !== '000000') attrs.color = color
   const size = st.fontSize
   if (size) {
