@@ -2,7 +2,16 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { openPptx, savePptx, duplicateSlide, insertBlankSlide } from '../src/index'
+import {
+  openPptx,
+  savePptx,
+  copySlide,
+  duplicateSlide,
+  getSlideNotes,
+  insertBlankSlide,
+  pasteSlide,
+  setSlideNotes,
+} from '../src/index'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fx = (name: string) => readFileSync(join(here, 'fixtures', name))
@@ -29,6 +38,23 @@ describe('duplicateSlide', () => {
     expect(reopened.deck.slides.length).toBe(before + 1)
     // sldIdLst order: the copy comes right after the source slide
     expect(slideText(reopened.deck.slides[1])).toBe(srcText)
+  })
+
+  it('gives the copy, and a pasted slide, speaker notes of their own', async () => {
+    const opened = await openPptx(fx('01_standard_business.pptx'))
+    setSlideNotes(opened, 0, 'say this first')
+    duplicateSlide(opened, 0)
+    setSlideNotes(opened, 1, 'only the copy')
+    const other = await openPptx(fx('05_unicode_cjk_emoji.pptx'))
+    pasteSlide(other, 0, copySlide(opened, 0)!)
+    duplicateSlide(opened, 0, { clearText: true })
+
+    const notes = async (deck: typeof opened) => {
+      const reopened = await openPptx(await savePptx(deck))
+      return reopened.deck.slides.map((s) => getSlideNotes(reopened.archive, s.path))
+    }
+    expect((await notes(opened)).slice(0, 3)).toEqual(['say this first', '', 'only the copy'])
+    expect((await notes(other))[1]).toBe('say this first')
   })
 
   it('carries the source page pending edits into the copy', async () => {
