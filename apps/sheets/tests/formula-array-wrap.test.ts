@@ -127,8 +127,6 @@ async function blank(path: string) {
   await writeFile(path, await zip.generateAsync({ type: 'nodebuffer' }))
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 800))
-
 /** The two sheets in the grid's engine, with what the editor installs around it. */
 async function grid() {
   const book = workbook({
@@ -144,6 +142,7 @@ async function grid() {
   active.insertDefinedName('Factor', 'Data!$C$1')
   return {
     active,
+    recalc: book.recalc,
     sheet: (name: string) => active.getSheetBySheetId(name)!,
     dispose: () => {
       installed.dispose()
@@ -181,10 +180,11 @@ describe('a formula around an array result, saved and opened again', () => {
       const first = await grid()
       // a person types a formula over what already spills
       for (const step of [...sources, tested]) {
-        step.forEach((cell) =>
-          first.sheet(cell.sheet).getRange(cell.row, cell.column).setFormula(cell.formula),
+        await first.recalc(() =>
+          step.forEach((cell) =>
+            first.sheet(cell.sheet).getRange(cell.row, cell.column).setFormula(cell.formula),
+          ),
         )
-        await settle()
       }
       typed.forEach((_, row) => before.push(first.sheet('Data').getRange(row, 4).getCellData()?.v))
       const values = engineFormulaValues(
@@ -239,36 +239,42 @@ describe('a formula around an array result, saved and opened again', () => {
 
       const opened = (await client.open(target)) as { sessionId: string; sheets: { id: string }[] }
       const second = await grid()
-      for (const [at, name] of SHEETS.entries()) {
-        // a read may not reach past what the sheet holds
-        const own = cells.filter((cell) => cell.sheet === name)
-        const range = {
-          startRow: 0,
-          endRow: Math.max(...own.map((cell) => cell.row)),
-          startColumn: 0,
-          endColumn: Math.max(...own.map((cell) => cell.column)),
-        }
-        const read = (await client.readRange({
-          sessionId: opened.sessionId,
-          sheetId: opened.sheets[at]!.id,
-          range,
-        })) as WorkbookRangeResult
-        const followers = new Set<string>()
-        collectArrayFollowers(followers, read.cells, [])
-        patchWorksheetRangeInner(
-          second.sheet(name) as never,
-          undefined,
-          range,
-          read.cells,
-          [],
-          [],
-          [],
-          null,
-          true,
-          followers,
-        )
-      }
-      await settle()
+      const reads = await Promise.all(
+        SHEETS.map(async (name, at) => {
+          // a read may not reach past what the sheet holds
+          const own = cells.filter((cell) => cell.sheet === name)
+          const range = {
+            startRow: 0,
+            endRow: Math.max(...own.map((cell) => cell.row)),
+            startColumn: 0,
+            endColumn: Math.max(...own.map((cell) => cell.column)),
+          }
+          const read = (await client.readRange({
+            sessionId: opened.sessionId,
+            sheetId: opened.sheets[at]!.id,
+            range,
+          })) as WorkbookRangeResult
+          return { name, range, read }
+        }),
+      )
+      await second.recalc(() => {
+        reads.forEach((entry) => {
+          const followers = new Set<string>()
+          collectArrayFollowers(followers, entry.read.cells, [])
+          patchWorksheetRangeInner(
+            second.sheet(entry.name) as never,
+            undefined,
+            entry.range,
+            entry.read.cells,
+            [],
+            [],
+            [],
+            null,
+            true,
+            followers,
+          )
+        })
+      })
       typed.forEach((_, row) => after.push(second.sheet('Data').getRange(row, 4).getCellData()?.v))
       second.dispose()
       await client.close(opened.sessionId)
