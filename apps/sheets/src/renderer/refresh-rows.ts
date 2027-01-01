@@ -27,8 +27,10 @@ import { queriesStore } from './queries-store'
 import { rowHeights } from './refresh-row-heights'
 import { journalSuppression, type UniverRuntime, type UniverWorksheet } from './univer-state'
 
-/** Cells written at once: a refresh of fewer is one write, as an edit is. */
-const FIRST_CELLS = 6_000
+/** A refresh of no more cells is one write, as an edit is. */
+const WHOLE_CELLS = 6_000
+/** The first part of a larger one: nothing is warm yet, so its cells take the longest. */
+const FIRST_CELLS = 1_500
 const MIN_CELLS = 500
 const MAX_CELLS = 60_000
 /** How long one part may keep the page busy; the next part is sized by what the last one took. */
@@ -195,8 +197,9 @@ export async function writeRows(rows: RefreshRows): Promise<boolean> {
   )
   const run = async (): Promise<boolean> => {
     if (left.length === 0 && item) rows.finish(item)
-    let size = FIRST_CELLS
-    if (rows.cells.length * width > size) await afterTask()
+    const whole = rows.cells.length * width <= WHOLE_CELLS
+    let size = whole ? WHOLE_CELLS : FIRST_CELLS
+    if (!whole) await afterTask()
     for (let next = left[0]; next; next = left[0]) {
       if (!rows.current()) return false
       const began = performance.now()
