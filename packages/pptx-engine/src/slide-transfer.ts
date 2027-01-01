@@ -10,9 +10,17 @@
 
 import { PackageArchive, relsPathFor, resolveTarget, type Relationship } from './zip'
 import { hasContentTypeOverride, maxRelationshipIdNumber } from './xml-utils'
+import { addContentTypeOverride, appendRelationship } from './part-registry'
+import { ensurePageMaster } from './page-master'
 
 const LAYOUT_REL = '/slideLayout'
 const NOTES_REL = '/notesSlide'
+const NOTES_SLIDE_REL =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide'
+const NOTES_MASTER_REL =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster'
+const SLIDE_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide'
+const NOTES_CT = 'application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml'
 
 export interface SlideBundleRel {
   readonly id: string
@@ -34,9 +42,17 @@ export interface SlideBundleChain {
   readonly contentTypes: Readonly<Record<string, string>>
 }
 
+/** A slide's notes page; what it uses besides its master and its slide travels with the slide's parts. */
+export interface SlideBundleNotes {
+  readonly xml: string
+  readonly rels: readonly SlideBundleRel[]
+}
+
 export interface SlideBundle {
   readonly slideXml: string
   readonly rels: readonly SlideBundleRel[]
+  /** speaker notes, which stay with their slide */
+  readonly notes?: SlideBundleNotes
   /** every dependency part, base64 so the bundle survives IPC and JSON */
   readonly parts: Readonly<Record<string, string>>
   /** ContentType per dependency: keyed by lower-case extension or by part path */
@@ -102,6 +118,73 @@ function layoutNameOf(archive: PackageArchive, layoutPath: string): string | und
   return xml ? /<p:cSld[^>]*\sname="([^"]*)"/.exec(xml)?.[1] : undefined
 }
 
+/** The slide's notes page, with what it references added to `parts`; undefined when it has none. */
+export function collectNotes(
+  archive: PackageArchive,
+  slidePath: string,
+  parts: Record<string, string>,
+  contentTypes: Record<string, string>,
+): SlideBundleNotes | undefined {
+  const link = [...archive.readRels(slidePath).values()].find((rel) => rel.type.endsWith(NOTES_REL))
+  if (!link) return undefined
+  const path = resolveTarget(slidePath, link.target)
+  const xml = archive.readText(path)
+  if (!xml) return undefined
+  const rels = [...archive.readRels(path).values()]
+    // the copy gets the destination's notes master and points back at its own slide
+    .filter((rel) => !rel.type.endsWith('/notesMaster') && !rel.type.endsWith('/slide'))
+    .map((rel) => {
+      if (rel.targetMode === 'External')
+        return { id: rel.id, type: rel.type, target: rel.target, external: true }
+      const target = resolveTarget(path, rel.target)
+      collectPart(archive, target, parts, contentTypes)
+      return { id: rel.id, type: rel.type, target }
+    })
+  return { xml, rels }
+}
+
+/** Gives the slide at `slidePath`, whose .rels is already written, a notes page of its own. */
+export function writeNotes(
+  archive: PackageArchive,
+  notes: SlideBundleNotes,
+  slidePath: string,
+  pathMap: ReadonlyMap<string, string>,
+): void {
+  const master = ensurePageMaster(archive, 'notes')
+  if (!master) throw new Error('The presentation has no presentation part')
+  // never a path from the bundle: it may come from the clipboard
+  const path = freePath(archive, 'ppt/notesSlides/notesSlide1.xml', new Set())
+  archive.entries.set(path, new Uint8Array(Buffer.from(notes.xml, 'utf8')))
+  addContentTypeOverride(archive, path, NOTES_CT)
+  archive.entries.set(
+    relsPathFor(path),
+    new Uint8Array(Buffer.from(relationships(notes.rels, path, pathMap), 'utf8')),
+  )
+  appendRelationship(archive, path, NOTES_MASTER_REL, relative(path, master))
+  appendRelationship(archive, path, SLIDE_REL, relative(path, slidePath))
+  appendRelationship(archive, slidePath, NOTES_SLIDE_REL, relative(slidePath, path))
+}
+
+/** A .rels part for `partPath`, keeping every rId and following parts to where they were written. */
+function relationships(
+  rels: readonly SlideBundleRel[],
+  partPath: string,
+  pathMap: ReadonlyMap<string, string>,
+): string {
+  const lines = rels.map((rel) => {
+    if (rel.external) {
+      return `<Relationship Id="${rel.id}" Type="${rel.type}" Target="${escapeAttr(rel.target)}" TargetMode="External"/>`
+    }
+    const mapped = pathMap.get(rel.target) ?? rel.target
+    return `<Relationship Id="${rel.id}" Type="${rel.type}" Target="${escapeAttr(relative(partPath, mapped))}"/>`
+  })
+  return (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    `${lines.join('')}</Relationships>`
+  )
+}
+
 /**
  * Snapshot a slide and its dependencies. `slideXml` is passed in so callers can
  * hand over the patched (unsaved-edits-included) XML.
@@ -131,6 +214,7 @@ export function collectSlideBundle(
     collectPart(archive, absolute, parts, contentTypes)
     rels.push({ id: rel.id, type: rel.type, target: absolute })
   }
+  const notes = collectNotes(archive, slidePath, parts, contentTypes)
 
   let slideSize: { cx: number; cy: number } | undefined
   try {
@@ -158,6 +242,7 @@ export function collectSlideBundle(
   return {
     slideXml,
     rels,
+    ...(notes ? { notes } : {}),
     parts,
     contentTypes,
     layoutName,
@@ -338,21 +423,16 @@ export function materializeSlideBundle(
 ): string {
   const pathMap = writeParts(archive, bundle.parts, bundle.contentTypes)
 
-  const relLines = bundle.rels.map((rel) => {
-    if (rel.layout) {
-      return `<Relationship Id="${rel.id}" Type="${rel.type}" Target="${escapeAttr(relative(slidePath, layoutPath))}"/>`
-    }
-    if (rel.external) {
-      return `<Relationship Id="${rel.id}" Type="${rel.type}" Target="${escapeAttr(rel.target)}" TargetMode="External"/>`
-    }
-    const mapped = pathMap.get(rel.target) ?? rel.target
-    return `<Relationship Id="${rel.id}" Type="${rel.type}" Target="${escapeAttr(relative(slidePath, mapped))}"/>`
-  })
-  return (
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
-    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-    `${relLines.join('')}</Relationships>`
+  const xml = relationships(
+    bundle.rels.map((rel) => (rel.layout ? { ...rel, target: layoutPath } : rel)),
+    slidePath,
+    pathMap,
   )
+  if (!bundle.notes) return xml
+  const relsPath = relsPathFor(slidePath)
+  archive.entries.set(relsPath, new Uint8Array(Buffer.from(xml, 'utf8')))
+  writeNotes(archive, bundle.notes, slidePath, pathMap)
+  return archive.readText(relsPath)!
 }
 
 function ensureContentTypes(
