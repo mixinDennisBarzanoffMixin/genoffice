@@ -31,6 +31,7 @@ import {
   SaveIcon,
   UndoIcon,
 } from './ribbon-icons'
+import { RibbonErrorBoundary } from './RibbonErrorBoundary'
 import { sheetContextMenuAction } from './sheet-context-menu'
 
 import { ColorDropdown } from './ColorDropdown'
@@ -1013,50 +1014,52 @@ export function ExcelShell({
           <span className="ribbon-tabs-spacer" />
         </nav>
 
-        <Ribbon
-          activeTab={activeTab}
-          browserHost={browserHost}
-          selectionFormat={selectionFormat}
-          formatPainterActive={formatPainterActive}
-          sheetHasContent={sheetHasContent}
-          sheetProtected={onGetSheetProtection()?.protected ?? null}
-          workbookProtected={onGetWorkbookProtection()}
-          passwordProtected={passwordProtected}
-          spellcheckOn={spellcheckOn}
-          formulaBarVisible={formulaBarVisible}
-          crossHighlightVisible={crossHighlightVisible}
-          pageLayout={pageLayout}
-          selectedChart={selectedChart}
-          selectedShape={selectedShape}
-          selectedTable={selectedTable}
-          outlineSummary={outlineSummary}
-          onListNames={() => {
-            // Names scoped to another sheet resolve to #NAME? here; only
-            // workbook-scoped and active-sheet names are usable in a formula.
-            const data = onGetDefinedNames()
-            return data.names
-              .filter(
-                (entry) => entry.scopeSheetId === null || entry.scopeSheetId === data.activeSheetId,
-              )
-              .map((entry) => entry.name)
-          }}
-          calcManual={calcManual}
-          queryConnections={queryConnections}
-          showFormulas={showFormulas}
-          onRefreshPivot={onRefreshPivot}
-          onIsSelectionInPivot={onIsSelectionInPivot}
-          onCommand={dispatchCommand}
-          onAiRun={(nextPrompt) => {
-            if (hostAi()) return onSend(nextPrompt)
-            setIsCopilotOpen(true)
-            onSend(nextPrompt)
-          }}
-          aiOpen={isCopilotOpen}
-          onAiToggle={() => {
-            if (hostAi()) return onSend('')
-            setIsCopilotOpen((open) => !open)
-          }}
-        />
+        <RibbonErrorBoundary resetKey={activeTab}>
+          <Ribbon
+            activeTab={activeTab}
+            browserHost={browserHost}
+            selectionFormat={selectionFormat}
+            formatPainterActive={formatPainterActive}
+            sheetHasContent={sheetHasContent}
+            sheetProtected={onGetSheetProtection()?.protected ?? null}
+            workbookProtected={onGetWorkbookProtection()}
+            passwordProtected={passwordProtected}
+            spellcheckOn={spellcheckOn}
+            formulaBarVisible={formulaBarVisible}
+            crossHighlightVisible={crossHighlightVisible}
+            pageLayout={pageLayout}
+            selectedChart={selectedChart}
+            selectedShape={selectedShape}
+            selectedTable={selectedTable}
+            outlineSummary={outlineSummary}
+            onListNames={() => {
+              // Names scoped to another sheet resolve to #NAME? here; only
+              // workbook-scoped and active-sheet names are usable in a formula.
+              const data = onGetDefinedNames()
+              return data.names
+                .filter(
+                  (entry) => entry.scopeSheetId === null || entry.scopeSheetId === data.activeSheetId,
+                )
+                .map((entry) => entry.name)
+            }}
+            calcManual={calcManual}
+            queryConnections={queryConnections}
+            showFormulas={showFormulas}
+            onRefreshPivot={onRefreshPivot}
+            onIsSelectionInPivot={onIsSelectionInPivot}
+            onCommand={dispatchCommand}
+            onAiRun={(nextPrompt) => {
+              if (hostAi()) return onSend(nextPrompt)
+              setIsCopilotOpen(true)
+              onSend(nextPrompt)
+            }}
+            aiOpen={isCopilotOpen}
+            onAiToggle={() => {
+              if (hostAi()) return onSend('')
+              setIsCopilotOpen((open) => !open)
+            }}
+          />
+        </RibbonErrorBoundary>
       </header>}
 
       {/* AI panel docks on the left, full height under the ribbon (unified with docs) */}
