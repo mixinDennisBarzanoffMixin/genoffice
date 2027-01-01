@@ -162,6 +162,7 @@ import {
   cellPadPx,
 } from './border-metrics'
 import { borderLineCss } from './hf-dom'
+import { pastedCellBorders, pastedTableBorders } from './paste-table-borders'
 import {
   clipboardParaAttrs,
   endIndentDecl,
@@ -1804,6 +1805,9 @@ export const DocListItem = Node.create({
             const m = /(?:^|\s)ilvl-(\d)(?:\s|$)/.exec(div.className)
             attrs.ilvl = m ? Number(m[1]) : 0
           }
+          // a list made for this paste (paste-word-lists.ts)
+          const made = div.getAttribute('data-new-num')
+          if (made) attrs.numId = made
           return attrs
         },
       },
@@ -3691,7 +3695,9 @@ export const DocTable = Node.create({
     }
   },
   parseHTML() {
-    return [{ tag: 'table.doc-table' }, { tag: 'table' }]
+    return [
+      { tag: 'table', getAttrs: (el) => ({ borders: pastedTableBorders(el as HTMLElement) }) },
+    ]
   },
   renderHTML({ node }) {
     const attrs: Record<string, string> = { class: 'doc-table' }
@@ -3964,7 +3970,7 @@ export const DocTableCell = Node.create({
     return tableCellAttrs
   },
   parseHTML() {
-    return [{ tag: 'td' }]
+    return [{ tag: 'td', getAttrs: (el) => ({ borders: pastedCellBorders(el as HTMLElement) }) }]
   },
   renderHTML({ node }) {
     return tableCellSpec('td', node)
@@ -3979,7 +3985,7 @@ export const DocTableHeader = Node.create({
     return tableCellAttrs
   },
   parseHTML() {
-    return [{ tag: 'th' }]
+    return [{ tag: 'th', getAttrs: (el) => ({ borders: pastedCellBorders(el as HTMLElement) }) }]
   },
   renderHTML({ node }) {
     return tableCellSpec('th', node)

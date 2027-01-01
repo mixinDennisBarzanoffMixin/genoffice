@@ -96,6 +96,8 @@ import {
   isForeignPasteHtml,
   pushDownWebInlineStyles,
 } from './editor/paste-web-html'
+import { wordLists } from './editor/paste-word-lists'
+import { isBareHeading, styleBareHeadings } from './editor/autoformat-styles'
 import {
   armPlainPaste,
   beginForeignPaste,
@@ -1207,13 +1209,20 @@ function posFromAnchor(view: Editor['view'], anchor: LineAnchor): number | undef
 
 /** Clean pasted Word/web HTML: mso conditional comments, <o:p>, and unwrapping <li><p>x</p></li>;
  *  foreign fragments also get block-level font/size/color pushed down onto
- *  spans so whole-paragraph web copies keep their formatting (r181) */
-function cleanPastedHtml(html: string): string {
+ *  spans so whole-paragraph web copies keep their formatting (r181), and Word's
+ *  typed-out lists become lists, which `create` adds to the document */
+function cleanPastedHtml(
+  html: string,
+  create: (levels: CustomNumberingLevel[]) => string | null,
+): string {
   const cleaned = unwrapSingleCellTable(
-    html
-      .replace(/<!--\[if[\s\S]*?<!\[endif\]-->/g, '')
-      .replace(/<o:p>[\s\S]*?<\/o:p>/g, '')
-      .replace(/<li([^>]*)>\s*<p[^>]*>([\s\S]*?)<\/p>\s*<\/li>/g, '<li$1>$2</li>'),
+    wordLists(
+      html
+        .replace(/<!--\[if[\s\S]*?<!\[endif\]-->/g, '')
+        .replace(/<o:p>[\s\S]*?<\/o:p>/g, '')
+        .replace(/<li([^>]*)>\s*<p[^>]*>([\s\S]*?)<\/p>\s*<\/li>/g, '<li$1>$2</li>'),
+      create,
+    ),
   )
   return isForeignPasteHtml(html) ? pushDownWebInlineStyles(cleaned) : cleaned
 }
@@ -2280,7 +2289,7 @@ export function App({
       attributes: { class: 'doc-page', spellcheck: 'false' },
       // Word/web HTML cleanup: strip mso comments and <o:p>, unwrap <li><p>x</p></li>
       // (docListItem is an inline container; block-level p would shatter the list)
-      transformPastedHTML: cleanPastedHtml,
+      transformPastedHTML: (html) => cleanPastedHtml(html, createCustomListDef),
       // plain-text paste takes the insertion point's formatting like typing
       // (Word Keep Text Only) — the default parser misses storedMarks (r172)
       clipboardTextParser: (text, $context, _plain, view) => pasteTextSlice(text, $context, view),
@@ -2412,7 +2421,10 @@ export function App({
           $from.depth === 1
         ) {
           try {
-            const dom = new window.DOMParser().parseFromString(cleanPastedHtml(html), 'text/html')
+            const dom = new window.DOMParser().parseFromString(
+              cleanPastedHtml(html, createCustomListDef),
+              'text/html',
+            )
             const parsed = PmDOMParser.fromSchema(view.state.schema).parse(dom.body)
             if (parsed.content.childCount > 0) {
               // this lane re-parses and dispatches itself, bypassing
@@ -2491,7 +2503,7 @@ export function App({
               // cleanPastedHtml unwraps <li><p>…</p></li> from loose lists —
               // docListItem only allows inline content and would shatter them.
               const dom = new window.DOMParser().parseFromString(
-                cleanPastedHtml(markdownHtml),
+                cleanPastedHtml(markdownHtml, createCustomListDef),
                 'text/html',
               )
               const parser = PmDOMParser.fromSchema(view.state.schema)
@@ -4556,8 +4568,18 @@ export function App({
         carryDocSeen(editor, before)
       }
     }
-    // a numId-less list item can only appear inside a range a step touched,
-    // so the whole-document walk runs only when that happened. Walking every
+    // a pasted heading has no style yet; it gets the one saving would give it
+    const styleHeadings = () => {
+      const before = editor.state.doc
+      const tr = styleBareHeadings(editor.state, editor.storage.listNumbering.styles, (up) =>
+        defineStyleRef.current(up),
+      )
+      if (!tr) return
+      editor.view.dispatch(tr)
+      carryDocSeen(editor, before)
+    }
+    // a numId-less list item or bare heading can only appear inside a range a step
+    // touched, so the whole-document walk runs only when that happened. Walking every
     // keystroke made long documents lag (issue #2781).
     const onFillUpdate = ({
       transaction,
@@ -4568,6 +4590,7 @@ export function App({
     }) => {
       const batch = [transaction, ...appendedTransactions]
       if (batch.some((tr) => touchesNode(tr, (node) => node.type.name === 'docListItem'))) fill()
+      if (batch.some((tr) => touchesNode(tr, isBareHeading))) styleHeadings()
     }
     editor.on('update', onFillUpdate)
     return () => {
