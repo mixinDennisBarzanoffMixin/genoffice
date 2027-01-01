@@ -41,7 +41,10 @@ describe('RibbonErrorBoundary', () => {
         createElement(
           'main',
           { className: 'app-shell' },
-          createElement(RibbonErrorBoundary, { resetKey: 'Data' }, createElement(FlakyRibbon)),
+          createElement(RibbonErrorBoundary, {
+            resetKey: 'Data',
+            children: createElement(FlakyRibbon),
+          }),
           createElement('div', { 'data-testid': 'grid' }, 'Unsaved grid'),
         ),
       )
