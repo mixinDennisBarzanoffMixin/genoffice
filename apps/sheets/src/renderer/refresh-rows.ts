@@ -34,9 +34,16 @@ const MAX_CELLS = 60_000
 /** How long one part may keep the page busy; the next part is sized by what the last one took. */
 const PART_MS = 300
 
-/** Commands that show or select something, or type into the open editor. */
-const VIEWING =
-  /^(docs?|formula|ui-sheet)\.|^sheet\.command\.(scroll|set-scroll|move-selection|expand-selection|select-|set-worksheet-activate|change-zoom|set-zoom)/
+/** Commands that show or select something, whatever the cells hold, or type into the open editor. */
+const VIEWING = new RegExp(
+  [
+    /^(docs?|formula|ui-sheet)\./,
+    /^sheet\.command\.(scroll|set-scroll|move-selection|expand-selection|select-|set-worksheet-activate|change-zoom|set-zoom)/,
+    /^genoffice\.command\.(select-(sheet-home|row-home|whole-row|whole-column)|expand-(row|sheet)-home|activate-adjacent-sheet)$/,
+  ]
+    .map((part) => part.source)
+    .join('|'),
+)
 
 export type RowStyles = Readonly<Record<string, Pick<ICellData, 's'>>>
 

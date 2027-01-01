@@ -7166,7 +7166,7 @@ export function App({
       )}
       {symbolDialogOpen && (
         <SymbolDialog
-          onInsert={(char) => handleInsertSymbolImpl(dataToolsContext(), char)}
+          onInsert={overWholeRows((char) => handleInsertSymbolImpl(dataToolsContext(), char))}
           onClose={() => setSymbolDialogOpen(false)}
         />
       )}
