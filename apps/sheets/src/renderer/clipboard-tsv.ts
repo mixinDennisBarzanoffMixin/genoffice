@@ -117,6 +117,8 @@ function openKeypressClipboardWrite(): PendingWrite | null {
   let rejHtml: (err: unknown) => void = () => {}
   const plainBlob = new Promise<Blob>((res, rej) => { resPlain = res; rejPlain = rej })
   const htmlBlob = new Promise<Blob>((res, rej) => { resHtml = res; rejHtml = rej })
+  plainBlob.catch(() => {})
+  htmlBlob.catch(() => {})
   const settled = navigator.clipboard
     .write([new ClipboardItem({ 'text/plain': plainBlob, 'text/html': htmlBlob })])
     .then(() => true, () => false)
@@ -140,6 +142,7 @@ function createCrossTabSync() {
   }
   const channel = new BroadcastChannel(CHANNEL_NAME)
   const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; wait: Promise<void>; done: () => void }>()
+  let closed = false
   const clear = (id: string) => {
     const entry = pending.get(id)
     if (!entry) return
@@ -164,13 +167,14 @@ function createCrossTabSync() {
     }
   }
   return {
-    start: (id: string) => channel.postMessage({ type: 'copy-start', id }),
-    done: (id: string) => channel.postMessage({ type: 'copy-done', id }),
+    start: (id: string) => { if (!closed) channel.postMessage({ type: 'copy-start', id }) },
+    done: (id: string) => { if (!closed) channel.postMessage({ type: 'copy-done', id }) },
     hasActive: () => pending.size > 0,
     waitAll: async () => {
       if (pending.size > 0) await Promise.all([...pending.values()].map((item) => item.wait))
     },
     dispose: () => {
+      closed = true
       for (const id of [...pending.keys()]) clear(id)
       channel.close()
     },
@@ -178,9 +182,9 @@ function createCrossTabSync() {
 }
 
 function watchMutations(commands: ICommandService, workbookId: string, worksheetId: string, onMutate: () => void) {
-  return commands.onCommandExecuted((cmd: ICommandInfo, options?: { applyFormulaCalculationResult?: boolean }) => {
+  return commands.onCommandExecuted((cmd: ICommandInfo, options) => {
     if (journalSuppression.active || cmd.type !== CommandType.MUTATION) return
-    if (options && options.applyFormulaCalculationResult) return
+    if (options && 'applyFormulaCalculationResult' in options && options.applyFormulaCalculationResult) return
     if (cmd.id.startsWith('formula.mutation.') || cmd.id.includes('auto-height')) return
     const params = cmd.params as { unitId?: string; subUnitId?: string } | undefined
     if (!params || params.unitId !== workbookId) return
@@ -267,12 +271,12 @@ export function installTsvClipboardFix(
       stashed = { workbookId, worksheetId, content }
       skipNextWrite = written
       try {
-        await originalCopy(job.options)
+        const ok = await originalCopy(job.options)
+        return written || ok
       } finally {
         skipNextWrite = false
         if (stashed && stashed.content === content) stashed = null
       }
-      return written || !job.pendingWrite
     }
     clipboardService.copyContentCache().set(content.copyId, {
       unitId: workbookId,
