@@ -74,18 +74,6 @@ export function clipboardField(cell: Nullable<ClipboardCell>): string {
   return /[\t\n"]/.test(normalized) ? `"${normalized.replace(/"/g, '""')}"` : normalized
 }
 
-/// The whole plain-text clipboard slice: fields per (row, column) of the
-/// copied discrete range (absolute coordinates, filtered rows already gone).
-export function plainTextFromCells(
-  rows: readonly number[],
-  columns: readonly number[],
-  cellAt: (row: number, column: number) => Nullable<ClipboardCell>,
-): string {
-  return rows
-    .map((row) => columns.map((column) => clipboardField(cellAt(row, column))).join('\t'))
-    .join('\n')
-}
-
 export function installTsvClipboardFix(runtime: UniverRuntime): { dispose(): void } {
   const injector = runtime.univer.__getInjector()
   const instanceService = injector.get(IUniverInstanceService)
@@ -110,7 +98,14 @@ export function installTsvClipboardFix(runtime: UniverRuntime): { dispose(): voi
     const sheet = instanceService.getUniverSheetInstance(workbookId)?.getSheetBySheetId(worksheetId)
     if (!sheet) return originalGenerate(workbookId, worksheetId, range, options)
     const copyType = options && options.copyType ? options.copyType : 'COPY'
-    return buildCopySync(sheet, workbookId, worksheetId, range, clipboardService.getClipboardHooks(), copyType)
+    return buildCopySync({
+      sheet,
+      unitId: workbookId,
+      subUnitId: worksheetId,
+      range,
+      hooks: clipboardService.getClipboardHooks(),
+      copyType,
+    })
   }
 
   clipboardService.copy = async (options) => {
@@ -129,12 +124,14 @@ export function installTsvClipboardFix(runtime: UniverRuntime): { dispose(): voi
     const seq = activeSeq + 1
     activeSeq = seq
     const content = await buildCopyAsync(
-      sheet,
-      workbookId,
-      worksheetId,
-      selection.range,
-      clipboardService.getClipboardHooks(),
-      copyType,
+      {
+        sheet,
+        unitId: workbookId,
+        subUnitId: worksheetId,
+        range: selection.range,
+        hooks: clipboardService.getClipboardHooks(),
+        copyType,
+      },
       () => activeSeq === seq && workbook.getActiveSheet() === sheet,
     )
     if (!content) return false

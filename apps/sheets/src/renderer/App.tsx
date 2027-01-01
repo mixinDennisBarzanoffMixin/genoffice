@@ -100,7 +100,6 @@ import {
   CellValueType,
   ICommandService,
   CommandType,
-  getNumfmtParseValueFilter,
   BooleanNumber,
   DOCS_NORMAL_EDITOR_UNIT_ID_KEY,
   InterceptorEffectEnum,

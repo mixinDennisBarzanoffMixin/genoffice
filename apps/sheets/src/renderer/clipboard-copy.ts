@@ -39,12 +39,51 @@ export interface CopyHook {
   getCellValueBySpecialMatrix?: (row: number, col: number) => Nullable<ClipboardCell>
 }
 
+export interface CopyRequest {
+  sheet: Worksheet
+  unitId: string
+  subUnitId: string
+  range: IRange
+  hooks: CopyHook[]
+  copyType: string
+}
+
 export interface CopyContent {
   copyId: string
   plain: string
   html: string
   matrixFragment: ObjectMatrix<ICellData>
   discreteRange: { rows: number[]; cols: number[] }
+}
+
+interface CellSlot {
+  row: number
+  col: number
+  ci: number
+  rowTag: number
+  relRow: number
+  cell: Nullable<ICellDataForSheetInterceptor>
+  merge: IRange | undefined
+}
+
+interface BuildState {
+  sheet: Worksheet
+  hooks: CopyHook[]
+  defaultHook: CopyHook | undefined
+  otherHooks: CopyHook[]
+  specialHooks: CopyHook[]
+  hasOtherStyle: boolean
+  hasOtherContent: boolean
+  hasOtherRow: boolean
+  startCol: number
+  cols: number[]
+  merges: { topLeft: Map<string, IRange>; covered: Set<string> }
+  hasMerges: boolean
+  htmlSkip: Set<string>
+  styleAt: (slot: CellSlot) => string
+  rowTags: WeakMap<object, number>
+  nextRowTag: number
+  matrix: ObjectMatrix<ICellData>
 }
 
 const CHUNK_ROWS = 256
@@ -91,7 +130,7 @@ function collectMerges(sheet: Worksheet, range: IRange) {
   return { topLeft, covered }
 }
 
-function createStyleCache(sheet: Worksheet, cols: number[]) {
+function createStyleCache(sheet: Worksheet, cols: number[]): (slot: CellSlot) => string {
   const ids = new WeakMap<object, number>()
   let nextId = 1
   const tag = (style: Nullable<IStyleData>) => {
@@ -108,145 +147,90 @@ function createStyleCache(sheet: Worksheet, cols: number[]) {
   const composed = new Map<string, string>()
   let plainDefault: string | undefined
 
-  return (
-    row: number,
-    col: number,
-    ci: number,
-    rowTag: number,
-    cell: Nullable<ICellDataForSheetInterceptor>,
-  ): string => {
-    const colTag = colTags[ci] === undefined ? 0 : colTags[ci]
-    const cellStyle = cell ? cell.s : undefined
-    const hasTheme = Boolean(cell && cell.themeStyle)
-    if (!hasTheme && rowTag === 0 && colTag === 0) {
+  return (slot: CellSlot): string => {
+    const colTag = colTags[slot.ci] === undefined ? 0 : colTags[slot.ci]
+    const cellStyle = slot.cell ? slot.cell.s : undefined
+    const hasTheme = Boolean(slot.cell && slot.cell.themeStyle)
+    const data = slot.cell ? slot.cell : null
+    if (!hasTheme && slot.rowTag === 0 && colTag === 0) {
       if (!cellStyle) {
         if (plainDefault === undefined) {
-          plainDefault = handleStyleToString(sheet.getComposedCellStyleByCellData(row, col, null))
+          plainDefault = handleStyleToString(sheet.getComposedCellStyleByCellData(slot.row, slot.col, null))
         }
         return plainDefault
       }
       if (typeof cellStyle === 'string') {
         const hit = simple.get(cellStyle)
         if (hit !== undefined) return hit
-        const css = handleStyleToString(sheet.getComposedCellStyleByCellData(row, col, cell ? cell : null))
+        const css = handleStyleToString(sheet.getComposedCellStyleByCellData(slot.row, slot.col, data))
         simple.set(cellStyle, css)
         return css
       }
     }
     if (!hasTheme && (!cellStyle || typeof cellStyle === 'string')) {
-      const key = `${rowTag}:${colTag}:${typeof cellStyle === 'string' ? cellStyle : ''}`
+      const key = `${slot.rowTag}:${colTag}:${typeof cellStyle === 'string' ? cellStyle : ''}`
       const hit = composed.get(key)
       if (hit !== undefined) return hit
-      const css = handleStyleToString(sheet.getComposedCellStyleByCellData(row, col, cell ? cell : null))
+      const css = handleStyleToString(sheet.getComposedCellStyleByCellData(slot.row, slot.col, data))
       composed.set(key, css)
       return css
     }
-    return handleStyleToString(sheet.getComposedCellStyleByCellData(row, col, cell ? cell : null))
+    return handleStyleToString(sheet.getComposedCellStyleByCellData(slot.row, slot.col, data))
   }
 }
 
-function defaultCellHtml(
-  cell: Nullable<ICellDataForSheetInterceptor>,
-  row: number,
-  col: number,
-  defaultHook: CopyHook | undefined,
-): string {
-  const body = cell && cell.p ? cell.p.body : undefined
+function defaultCellHtml(slot: CellSlot, defaultHook: CopyHook | undefined): string {
+  const body = slot.cell && slot.cell.p ? slot.cell.p.body : undefined
   if (body && (body.paragraphs || body.textRuns) && defaultHook && defaultHook.onCopyCellContent) {
-    const rich = defaultHook.onCopyCellContent(row, col)
+    const rich = defaultHook.onCopyCellContent(slot.row, slot.col)
     if (typeof rich === 'string') return rich
   }
-  const content = extractPureTextFromCell(cell)
+  const content = extractPureTextFromCell(slot.cell)
   return content.trim() === '' ? content : escapeHtml(content)
 }
 
-function filteredSet(hooks: CopyHook[], unitId: string, subUnitId: string, range: IRange): Set<number> {
+function filteredSet(req: CopyRequest): Set<number> {
   const excluded = new Set<number>()
-  for (const hook of hooks) {
-    const rows = hook.getFilteredOutRows ? hook.getFilteredOutRows(unitId, subUnitId, range) : null
+  for (const hook of req.hooks) {
+    const rows = hook.getFilteredOutRows ? hook.getFilteredOutRows(req.unitId, req.subUnitId, req.range) : null
     if (!rows) continue
     for (const row of rows) excluded.add(row)
   }
   return excluded
 }
 
-function nextMacrotask(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0))
-}
-
-interface BuildState {
-  sheet: Worksheet
-  hooks: CopyHook[]
-  defaultHook: CopyHook | undefined
-  otherHooks: CopyHook[]
-  specialHooks: CopyHook[]
-  hasOtherStyle: boolean
-  hasOtherContent: boolean
-  hasOtherRow: boolean
-  cols: number[]
-  merges: { topLeft: Map<string, IRange>; covered: Set<string> }
-  hasMerges: boolean
-  htmlSkip: Set<string>
-  styleAt: ReturnType<typeof createStyleCache>
-  rowTags: WeakMap<object, number>
-  nextRowTag: number
-  matrix: ObjectMatrix<ICellData>
-}
-
-function cellAttrs(
-  state: BuildState,
-  row: number,
-  col: number,
-  ci: number,
-  rowTag: number,
-  cell: Nullable<ICellDataForSheetInterceptor>,
-  merge: IRange | undefined,
-): string {
-  if (merge && state.defaultHook && state.defaultHook.onCopyCellStyle) {
-    const rowSpan = merge.endRow - merge.startRow + 1
-    const colSpan = merge.endColumn - merge.startColumn + 1
+function cellAttrs(state: BuildState, slot: CellSlot): string {
+  if (slot.merge && state.defaultHook && state.defaultHook.onCopyCellStyle) {
+    const rowSpan = slot.merge.endRow - slot.merge.startRow + 1
+    const colSpan = slot.merge.endColumn - slot.merge.startColumn + 1
     return formatAttrs([
-      state.defaultHook.onCopyCellStyle(row, col, rowSpan, colSpan),
-      ...state.otherHooks.map((h) => (h.onCopyCellStyle ? h.onCopyCellStyle(row, col, rowSpan, colSpan) : null)),
+      state.defaultHook.onCopyCellStyle(slot.row, slot.col, rowSpan, colSpan),
+      ...state.otherHooks.map((h) => (h.onCopyCellStyle ? h.onCopyCellStyle(slot.row, slot.col, rowSpan, colSpan) : null)),
     ])
   }
-  const css = state.styleAt(row, col, ci, rowTag, cell)
+  const css = state.styleAt(slot)
   if (!state.hasOtherStyle) return css ? ` style="${css}"` : ''
   return formatAttrs([
     css ? { style: css } : null,
-    ...state.otherHooks.map((h) => (h.onCopyCellStyle ? h.onCopyCellStyle(row, col) : null)),
+    ...state.otherHooks.map((h) => (h.onCopyCellStyle ? h.onCopyCellStyle(slot.row, slot.col) : null)),
   ])
 }
 
-function cellHtml(
-  state: BuildState,
-  cell: Nullable<ICellDataForSheetInterceptor>,
-  row: number,
-  col: number,
-): string {
-  if (!state.hasOtherContent) return defaultCellHtml(cell, row, col, state.defaultHook)
+function cellHtml(state: BuildState, slot: CellSlot): string {
+  if (!state.hasOtherContent) return defaultCellHtml(slot, state.defaultHook)
   for (const hook of state.hooks) {
     if (!hook.onCopyCellContent) continue
-    const value = hook.isDefaultHook
-      ? defaultCellHtml(cell, row, col, state.defaultHook)
-      : hook.onCopyCellContent(row, col)
+    const value = hook.isDefaultHook ? defaultCellHtml(slot, state.defaultHook) : hook.onCopyCellContent(slot.row, slot.col)
     if (value) return value
   }
   return ''
 }
 
-function writeCell(
-  state: BuildState,
-  row: number,
-  col: number,
-  relRow: number,
-  relCol: number,
-  merge: IRange | undefined,
-  cell: Nullable<ICellDataForSheetInterceptor>,
-): string {
+function writeCell(state: BuildState, slot: CellSlot): string {
+  const relCol = slot.col - state.startCol
   let special: Nullable<ClipboardCell> = null
   for (const hook of state.specialHooks) {
-    special = hook.getCellValueBySpecialMatrix ? hook.getCellValueBySpecialMatrix(row, col) : null
+    special = hook.getCellValueBySpecialMatrix ? hook.getCellValueBySpecialMatrix(slot.row, slot.col) : null
     if (special) break
   }
   if (special) {
@@ -254,43 +238,45 @@ function writeCell(
     const text = clipboardField(cloned)
     if (cloned) {
       delete cloned.displayV
-      state.matrix.setValue(relRow, relCol, { ...getEmptyCell(), ...cloned })
+      state.matrix.setValue(slot.relRow, relCol, { ...getEmptyCell(), ...cloned })
     }
     return text
   }
-  const raw = state.sheet.getCellRaw(row, col)
-  if (!raw && !merge) {
-    state.matrix.setValue(relRow, relCol, getEmptyCell())
+  const raw = state.sheet.getCellRaw(slot.row, slot.col)
+  if (!raw && !slot.merge) {
+    state.matrix.setValue(slot.relRow, relCol, getEmptyCell())
     return ''
   }
-  const base: ICellDataWithSpanAndDisplay = merge
+  const base: ICellDataWithSpanAndDisplay = slot.merge
     ? {
         ...(raw ? raw : {}),
-        rowSpan: merge.endRow - merge.startRow + 1,
-        colSpan: merge.endColumn - merge.startColumn + 1,
+        rowSpan: slot.merge.endRow - slot.merge.startRow + 1,
+        colSpan: slot.merge.endColumn - slot.merge.startColumn + 1,
       }
     : (raw as ICellDataWithSpanAndDisplay)
-  const displayV = cell && cell.v !== null && cell.v !== undefined ? String(cell.v) : undefined
+  const displayV = slot.cell && slot.cell.v !== null && slot.cell.v !== undefined ? String(slot.cell.v) : undefined
   const text = clipboardField(displayV !== undefined ? { ...base, displayV } : base)
   const cloned = cloneCellDataWithSpanAndDisplay(base)
   if (cloned) {
     delete cloned.displayV
-    state.matrix.setValue(relRow, relCol, { ...getEmptyCell(), ...cloned })
+    state.matrix.setValue(slot.relRow, relCol, { ...getEmptyCell(), ...cloned })
   }
   return text
 }
 
-function buildRow(state: BuildState, row: number, relRow: number, startCol: number): { plain: string; html: string } {
-  const rowStyle = state.sheet.getRowStyle(row)
-  let rowTag = 0
-  if (rowStyle) {
-    const seen = state.rowTags.get(rowStyle)
-    rowTag = seen !== undefined ? seen : state.nextRowTag
-    if (seen === undefined) {
-      state.nextRowTag += 1
-      state.rowTags.set(rowStyle, rowTag)
-    }
-  }
+function rowStyleTag(state: BuildState, row: number): number {
+  const style = state.sheet.getRowStyle(row)
+  if (!style) return 0
+  const seen = state.rowTags.get(style)
+  if (seen !== undefined) return seen
+  const tag = state.nextRowTag
+  state.nextRowTag += 1
+  state.rowTags.set(style, tag)
+  return tag
+}
+
+function buildRow(state: BuildState, row: number, relRow: number): { plain: string; html: string } {
+  const rowTag = rowStyleTag(state, row)
   const plainCells = new Array<string>(state.cols.length)
   const tdParts: string[] = []
   for (let ci = 0; ci < state.cols.length; ci += 1) {
@@ -298,26 +284,23 @@ function buildRow(state: BuildState, row: number, relRow: number, startCol: numb
     if (col === undefined) continue
     const key = state.hasMerges ? `${row}:${col}` : ''
     if (state.hasMerges && state.merges.covered.has(key)) {
-      state.matrix.setValue(relRow, col - startCol, getEmptyCell())
+      state.matrix.setValue(relRow, col - state.startCol, getEmptyCell())
       plainCells[ci] = ''
       if (!state.htmlSkip.has(key)) {
-        const attrs = cellAttrs(state, row, col, ci, rowTag, state.sheet.getCell(row, col), undefined)
-        tdParts.push(`<td${attrs}></td>`)
+        const slot: CellSlot = { row, col, ci, rowTag, relRow, cell: state.sheet.getCell(row, col), merge: undefined }
+        tdParts.push(`<td${cellAttrs(state, slot)}></td>`)
       }
       continue
     }
     const merge = state.hasMerges ? state.merges.topLeft.get(key) : undefined
     if (merge) {
       for (let mr = merge.startRow; mr <= merge.endRow; mr += 1) {
-        for (let mc = merge.startColumn; mc <= merge.endColumn; mc += 1) {
-          state.htmlSkip.add(`${mr}:${mc}`)
-        }
+        for (let mc = merge.startColumn; mc <= merge.endColumn; mc += 1) state.htmlSkip.add(`${mr}:${mc}`)
       }
     }
-    const cell = state.sheet.getCell(row, col)
-    plainCells[ci] = writeCell(state, row, col, relRow, col - startCol, merge, cell)
-    const attrs = cellAttrs(state, row, col, ci, rowTag, cell, merge)
-    tdParts.push(`<td${attrs}>${cellHtml(state, cell, row, col)}</td>`)
+    const slot: CellSlot = { row, col, ci, rowTag, relRow, cell: state.sheet.getCell(row, col), merge }
+    plainCells[ci] = writeCell(state, slot)
+    tdParts.push(`<td${cellAttrs(state, slot)}>${cellHtml(state, slot)}</td>`)
   }
   const trAttrs = state.hasOtherRow
     ? formatAttrs(state.hooks.map((h) => (h.onCopyRow ? h.onCopyRow(row) : null)))
@@ -325,29 +308,31 @@ function buildRow(state: BuildState, row: number, relRow: number, startCol: numb
   return { plain: plainCells.join('\t'), html: `<tr${trAttrs}>${tdParts.join('')}</tr>` }
 }
 
-function setupBuild(sheet: Worksheet, hooks: CopyHook[], range: IRange): BuildState {
-  const cols: number[] = []
-  for (let c = range.startColumn; c <= range.endColumn; c += 1) cols.push(c)
-  const otherHooks = hooks.filter((h) => !h.isDefaultHook)
-  const merges = collectMerges(sheet, range)
-  return {
-    sheet,
-    hooks,
-    defaultHook: hooks.find((h) => h.isDefaultHook),
+function beginCopy(req: CopyRequest) {
+  for (const hook of req.hooks) hook.onBeforeCopy?.(req.unitId, req.subUnitId, req.range, req.copyType)
+  const cols = Array.from({ length: req.range.endColumn - req.range.startColumn + 1 }, (_, i) => req.range.startColumn + i)
+  const otherHooks = req.hooks.filter((h) => !h.isDefaultHook)
+  const merges = collectMerges(req.sheet, req.range)
+  const state: BuildState = {
+    sheet: req.sheet,
+    hooks: req.hooks,
+    defaultHook: req.hooks.find((h) => h.isDefaultHook),
     otherHooks,
-    specialHooks: hooks.filter((h) => Boolean(h.getCellValueBySpecialMatrix)),
+    specialHooks: req.hooks.filter((h) => Boolean(h.getCellValueBySpecialMatrix)),
     hasOtherStyle: otherHooks.some((h) => Boolean(h.onCopyCellStyle)),
     hasOtherContent: otherHooks.some((h) => Boolean(h.onCopyCellContent)),
     hasOtherRow: otherHooks.some((h) => Boolean(h.onCopyRow)),
+    startCol: req.range.startColumn,
     cols,
     merges,
     hasMerges: merges.topLeft.size > 0 || merges.covered.size > 0,
     htmlSkip: new Set<string>(),
-    styleAt: createStyleCache(sheet, cols),
+    styleAt: createStyleCache(req.sheet, cols),
     rowTags: new WeakMap<object, number>(),
     nextRowTag: 1,
     matrix: new ObjectMatrix<ICellData>(),
   }
+  return { excluded: filteredSet(req), state }
 }
 
 function finishCopy(state: BuildState, rows: number[], plainLines: string[], htmlRows: string[]): CopyContent {
@@ -359,58 +344,39 @@ function finishCopy(state: BuildState, rows: number[], plainLines: string[], htm
     state.cols.length === 0
       ? ''
       : `<google-sheets-html-origin><table data-copy-id="${copyId}" ${TABLE_OPEN}>${colGroup}\n<tbody>${htmlRows.join('')}</tbody></table>`
-  return {
-    copyId,
-    plain: plainLines.join('\n'),
-    html,
-    matrixFragment: state.matrix,
-    discreteRange: { rows, cols: state.cols },
-  }
+  return { copyId, plain: plainLines.join('\n'), html, matrixFragment: state.matrix, discreteRange: { rows, cols: state.cols } }
 }
 
-function beginCopy(sheet: Worksheet, unitId: string, subUnitId: string, range: IRange, hooks: CopyHook[], copyType: string) {
-  for (const hook of hooks) hook.onBeforeCopy?.(unitId, subUnitId, range, copyType)
-  return { excluded: filteredSet(hooks, unitId, subUnitId, range), state: setupBuild(sheet, hooks, range) }
-}
-
-export function buildCopySync(sheet: Worksheet, unitId: string, subUnitId: string, range: IRange, hooks: CopyHook[], copyType: string): CopyContent {
-  const { excluded, state } = beginCopy(sheet, unitId, subUnitId, range, hooks, copyType)
+export function buildCopySync(req: CopyRequest): CopyContent {
+  const { excluded, state } = beginCopy(req)
   try {
     const rows: number[] = []
     const plainLines: string[] = []
     const htmlRows: string[] = []
-    for (let r = range.startRow; r <= range.endRow; r += 1) {
+    for (let r = req.range.startRow; r <= req.range.endRow; r += 1) {
       if (excluded.has(r)) continue
-      const built = buildRow(state, r, rows.length, range.startColumn)
+      const built = buildRow(state, r, rows.length)
       rows.push(r)
       plainLines.push(built.plain)
       htmlRows.push(built.html)
     }
     return finishCopy(state, rows, plainLines, htmlRows)
   } finally {
-    for (const hook of hooks) hook.onAfterCopy?.()
+    for (const hook of req.hooks) hook.onAfterCopy?.()
   }
 }
 
-export async function buildCopyAsync(
-  sheet: Worksheet,
-  unitId: string,
-  subUnitId: string,
-  range: IRange,
-  hooks: CopyHook[],
-  copyType: string,
-  isCurrent: () => boolean,
-): Promise<CopyContent | null> {
-  const { excluded, state } = beginCopy(sheet, unitId, subUnitId, range, hooks, copyType)
+export async function buildCopyAsync(req: CopyRequest, isCurrent: () => boolean): Promise<CopyContent | null> {
+  const { excluded, state } = beginCopy(req)
   try {
     const rows: number[] = []
     const plainLines: string[] = []
     const htmlRows: string[] = []
     let sliceStart = performance.now()
     let sinceCheck = 0
-    for (let r = range.startRow; r <= range.endRow; r += 1) {
+    for (let r = req.range.startRow; r <= req.range.endRow; r += 1) {
       if (excluded.has(r)) continue
-      const built = buildRow(state, r, rows.length, range.startColumn)
+      const built = buildRow(state, r, rows.length)
       rows.push(r)
       plainLines.push(built.plain)
       htmlRows.push(built.html)
@@ -418,7 +384,7 @@ export async function buildCopyAsync(
       if (sinceCheck >= CHUNK_ROWS) {
         sinceCheck = 0
         if (performance.now() - sliceStart >= CHUNK_MS) {
-          await nextMacrotask()
+          await new Promise<void>((resolve) => setTimeout(resolve, 0))
           if (!isCurrent()) return null
           sliceStart = performance.now()
         }
@@ -426,6 +392,6 @@ export async function buildCopyAsync(
     }
     return finishCopy(state, rows, plainLines, htmlRows)
   } finally {
-    for (const hook of hooks) hook.onAfterCopy?.()
+    for (const hook of req.hooks) hook.onAfterCopy?.()
   }
 }

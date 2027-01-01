@@ -2,7 +2,7 @@ import { CellValueType, type ICellData, type IRange, type Worksheet } from '@uni
 import { describe, expect, it, vi } from 'vitest'
 
 import { buildCopyAsync, buildCopySync, type CopyHook } from '../src/renderer/clipboard-copy'
-import { clipboardField, plainTextFromCells } from '../src/renderer/clipboard-tsv'
+import { clipboardField } from '../src/renderer/clipboard-tsv'
 import { numericLike, numfmtParsed } from '../src/renderer/long-text-render'
 
 function fakeSheet(
@@ -52,12 +52,6 @@ describe('clipboard TSV serialization', () => {
     expect(clipboardField({ v: 'plain' })).toBe('plain')
   })
 
-  it('assembles rows with empty fields for missing cells (no column drift)', () => {
-    const cells: Record<string, { v: string }> = { '0:0': { v: 'a' }, '0:2': { v: 'c' } }
-    const plain = plainTextFromCells([0, 1], [0, 1, 2], (row, column) => cells[`${row}:${column}`])
-    expect(plain).toBe('a\t\tc\n\t\t')
-  })
-
   it('skips filtered rows and preserves merged spans, formulas, styles, and escaped HTML', () => {
     const sheet = fakeSheet(
       {
@@ -81,7 +75,7 @@ describe('clipboard TSV serialization', () => {
       },
     ]
     const range: IRange = { startRow: 0, endRow: 2, startColumn: 0, endColumn: 1 }
-    const result = buildCopySync(sheet, 'u1', 's1', range, hooks, 'COPY')
+    const result = buildCopySync({ sheet, unitId: 'u1', subUnitId: 's1', range, hooks, copyType: 'COPY' })
     expect(result.discreteRange).toEqual({ rows: [0, 2], cols: [0, 1] })
     expect(result.plain).toBe('A & <B>\t$42.00\nmerged\t')
     expect(result.html).toContain('A &amp; &lt;B&gt;')
@@ -105,11 +99,14 @@ describe('clipboard TSV serialization', () => {
     })
     try {
       const range: IRange = { startRow: 0, endRow: 600, startColumn: 0, endColumn: 0 }
-      const promise = buildCopyAsync(sheet, 'u1', 's1', range, hooks, 'COPY', () => {
-        const keep = current
-        current = false
-        return keep
-      })
+      const promise = buildCopyAsync(
+        { sheet, unitId: 'u1', subUnitId: 's1', range, hooks, copyType: 'COPY' },
+        () => {
+          const keep = current
+          current = false
+          return keep
+        },
+      )
       expect(await promise).toBeNull()
       expect(after).toHaveBeenCalledTimes(1)
     } finally {
