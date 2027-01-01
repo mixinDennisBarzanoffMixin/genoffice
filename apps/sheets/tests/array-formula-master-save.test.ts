@@ -117,6 +117,29 @@ describe('legacy CSE array master on the streamed save path', () => {
     expect(worksheet).toContain('ref="A1:A3"')
   })
 
+  it('covers its own cell only once the save has removed the old list', async () => {
+    const source = await buildWorksheet(
+      `<row r="1"><c r="A1"><f t="array" ref="A1:A3">_xlfn.UNIQUE(B1:B3)</f><v>1</v></c></row>` +
+        '<row r="2"><c r="A2"><v>2</v></c></row>' +
+        '<row r="3"><c r="A3"><v>3</v></c></row>',
+    )
+    const emptied = [1, 2].map((row) => ({ ...editMaster(''), row, cell: { value: null } }))
+    const worksheet = await saveWorksheet(source, [editMaster('=UNIQUE(B1:B9)'), ...emptied])
+    expect(worksheet).toContain('<f t="array" ref="A1">_xlfn.UNIQUE(B1:B9)</f>')
+    expect(worksheet).not.toContain('<v>')
+  })
+
+  it('keeps the extent while a value of the old list is left', async () => {
+    const source = await buildWorksheet(
+      `<row r="1"><c r="A1"><f t="array" ref="A1:A3">_xlfn.UNIQUE(B1:B3)</f><v>1</v></c></row>` +
+        '<row r="2"><c r="A2"><v>2</v></c></row>' +
+        '<row r="3"><c r="A3"><v>3</v></c></row>',
+    )
+    const emptied = { ...editMaster(''), row: 1, cell: { value: null } }
+    const worksheet = await saveWorksheet(source, [editMaster('=UNIQUE(B1:B9)'), emptied])
+    expect(worksheet).toContain('<f t="array" ref="A1:A3">_xlfn.UNIQUE(B1:B9)</f>')
+  })
+
   it('still writes a plain formula for a cell that never held an array', async () => {
     const source = await buildWorksheet(
       '<row r="1"><c r="A1"><f>SUM(B1:B3)</f><v>6</v></c></row><row r="2"><c r="B2"><v>2</v></c></row>',

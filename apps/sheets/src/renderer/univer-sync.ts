@@ -132,6 +132,7 @@ import {
 import { containsUnresolvedNames } from '../shared/formula-references'
 import { keptFormula, recalculated } from './formula-kept'
 import { SPILL_KEY } from './formula-spill-ref'
+import { markLists } from './spill-release'
 import { isPlainArithmeticFormula } from './formula-cached-fallback'
 import { degradeQuadraticFormulaCells } from './formula-cost'
 import { spillsDynamicArray } from '@genoffice/xlsx-gateway/gateway/future-functions'
@@ -7271,6 +7272,10 @@ async function preloadEntireWorkbookInner(
     if (state.formulaMode) {
       state.closure.pinned.clear()
       state.recalc.overlay.clear()
+      for (const { id } of state.file.sheets) {
+        const cells = workbook.getSheetBySheetId(id)?.getSheet().getCellMatrix()
+        if (cells) markLists(cells, id, state.editJournal)
+      }
       if (!isManualCalculation(runtime)) requestFullRecalcAfterStream()
     }
     setMessage(t('appFullyLoaded'))
