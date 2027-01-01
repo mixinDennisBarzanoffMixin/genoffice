@@ -2736,7 +2736,7 @@ export function App({
     const sortFormulaRefsDisposable = installSortFormulaRefs(runtime)
     const spillReleaseDisposable = installSpillRelease(runtime)
     // Excel-compatible TSV plain text (TRUE/FALSE, quoted newlines).
-    const tsvClipboardDisposable = installTsvClipboardFix(runtime)
+    const tsvClipboardDisposable = installTsvClipboardFix(runtime, setMessage)
     // Formula view: swap formula cells to their formula text per sheet.
     const formulaViewDisposable = installFormulaViewInterceptor(runtime, lazyWorkbookRef)
     // Formula bar shows harvested formula text on streamed workbooks whose
