@@ -1,7 +1,8 @@
 /**
  * Writes the rows of a refresh a part at a time, so that the page answers between the parts. All of them are one
  * undo step. What the person does meanwhile lands as if every row had been there already: the rows an edit touches
- * are written before it, and before anything else that changes the sheet all that are left.
+ * are written before it, and before anything else that changes the sheet all that are left. The row of the active
+ * cell is written when it is selected: a later write under an open cell editor would replace what is typed in it.
  */
 import {
   CommandType,
@@ -18,9 +19,13 @@ import {
   SetRangeValuesCommand,
   SetRangeValuesMutation,
   SetRangeValuesUndoMutationFactory,
+  SetSelectionsOperation,
   SetWorksheetRowAutoHeightMutation,
   SetWorksheetRowAutoHeightMutationFactory,
   SheetInterceptorService,
+  SheetsSelectionsService,
+  type ISelectionWithStyle,
+  type ISetSelectionsOperationParams,
 } from '@univerjs/sheets'
 import { afterTask } from './after-task'
 import { queriesStore } from './queries-store'
@@ -40,7 +45,7 @@ const PART_MS = 300
 const VIEWING = new RegExp(
   [
     /^(docs?|formula|ui-sheet)\./,
-    /^sheet\.command\.(scroll|set-scroll|move-selection|expand-selection|select-|set-worksheet-activate|change-zoom|set-zoom)/,
+    /^sheet\.command\.(scroll|set-scroll|move-selection|expand-selection|select-range$|set-worksheet-activate|change-zoom|set-zoom)/,
     /^genoffice\.command\.(select-(sheet-home|row-home|whole-row|whole-column)|expand-(row|sheet)-home|activate-adjacent-sheet)$/,
   ]
     .map((part) => part.source)
@@ -183,9 +188,19 @@ export async function writeRows(rows: RefreshRows): Promise<boolean> {
 
   const all = (): void => take({ start: 0, end: Infinity })
 
+  const selected = (selections: readonly Pick<ISelectionWithStyle, 'primary'>[]): void => {
+    for (const { primary } of selections)
+      if (primary) take({ start: primary.actualRow, end: primary.actualRow + 1 })
+  }
+
   const ahead = commands.beforeCommandExecuted(
     (info: ICommandInfo, options?: IExecutionOptions) => {
-      if (writing || left.length === 0 || info.type !== CommandType.COMMAND) return
+      if (writing || left.length === 0) return
+      if (info.id === SetSelectionsOperation.id && rows.current()) {
+        const params = info.params as ISetSelectionsOperationParams
+        return params.subUnitId === subUnitId ? selected(params.selections) : undefined
+      }
+      if (info.type !== CommandType.COMMAND) return
       if (journalSuppression.active || options?.fromFormula || VIEWING.test(info.id)) return
       if (!rows.current()) return
       if (info.id !== SetRangeValuesCommand.id) return all()
@@ -199,7 +214,11 @@ export async function writeRows(rows: RefreshRows): Promise<boolean> {
     if (left.length === 0 && item) rows.finish(item)
     const whole = rows.cells.length * width <= WHOLE_CELLS
     let size = whole ? WHOLE_CELLS : FIRST_CELLS
-    if (!whole) await afterTask()
+    if (!whole) {
+      const selections = injector.get(SheetsSelectionsService).getWorkbookSelections(unitId)
+      selected(selections.getSelectionsOfWorksheet(subUnitId))
+      await afterTask()
+    }
     for (let next = left[0]; next; next = left[0]) {
       if (!rows.current()) return false
       const began = performance.now()

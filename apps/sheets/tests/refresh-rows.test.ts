@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   BooleanNumber,
+  CommandType,
   ICommandService,
   IUniverInstanceService,
   LocaleType,
@@ -116,6 +117,40 @@ describe('writeRows', () => {
     expect([at(9_000, 1), at(ROWS - 1, 1)]).toEqual([9_000, ROWS - 1])
     await commands.executeCommand(UndoCommand.id)
     expect([at(0, 0), at(9_000, 1), at(ROWS - 1, 1)]).toEqual(['old', 'stale', undefined])
+  })
+
+  it('writes the row of the active cell once it is selected, before an editor can open over it', async () => {
+    const { rows, at, commands, worksheet } = open()
+    worksheet.getRange(7_000, 1).activate()
+    const done = writeRows(rows)
+    expect([at(7_000, 1), at(7_001, 1), at(0, 0)]).toEqual([7_000, undefined, 'old'])
+    worksheet.getRange(9_000, 1).activate()
+    expect([at(9_000, 1), at(9_001, 1)]).toEqual([9_000, undefined])
+    const written: string[] = []
+    const watch = commands.onCommandExecuted((info) => {
+      const params = info.params as { cellValue?: object } | undefined
+      if (params?.cellValue) written.push(...Object.keys(params.cellValue))
+    })
+    await done
+    watch.dispose()
+    expect(written).not.toContain('7000')
+    expect(written).not.toContain('9000')
+    expect(written).toContain('9001')
+    await commands.executeCommand(UndoCommand.id)
+    expect([at(0, 0), at(9_000, 1), at(ROWS - 1, 1)]).toEqual(['old', 'stale', undefined])
+  })
+
+  it('writes the rest before everything is selected', async () => {
+    const { rows, at, commands } = open()
+    // The sheet UI's command, which takes its range from the cells.
+    const all = { id: 'sheet.command.select-all', type: CommandType.COMMAND, handler: () => true }
+    commands.registerCommand(all)
+    const done = writeRows(rows)
+    await afterTask()
+    expect(at(ROWS - 1, 0)).toBeUndefined()
+    await commands.executeCommand(all.id)
+    expect(at(ROWS - 1, 0)).toBe(`name ${ROWS - 1}`)
+    await done
   })
 
   it('writes the rest before an undo or a row change runs', async () => {

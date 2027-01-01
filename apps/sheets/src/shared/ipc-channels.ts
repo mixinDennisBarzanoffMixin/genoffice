@@ -13,7 +13,7 @@ export const MAX_SAVE_EDITS = 1_000_000
 export const SAVE_EDITS_INLINE_MAX = 10_000
 
 /// Chunked save-edit transfer: the renderer uploads the edits as
-/// JSON-serialized slices of SAVE_EDITS_CHUNK_MAX edits (a flat string per
+/// JSON-serialized slices of at most SAVE_EDITS_CHUNK_MAX edits (a flat string per
 /// IPC message instead of a structured-clone spike), then sends the save
 /// request with an editsTransferId instead of an inline edits array. The
 /// absolute ceiling is MAX_SAVE_EDITS_TOTAL — roughly "one bulk action over
