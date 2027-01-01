@@ -95,54 +95,78 @@ export function batchWrapRowHeights(
 }
 
 interface FontEntry {
-  style: IStyleData
   fontCache: string
   lineBoxPx: number
   paddingX: number
   paddingY: number
 }
 
-/// Univer's own measure minus the per-column walk; font metrics resolve once
+export interface StyleMeasurer {
+  /// The height one cell of this style needs, as Univer measures it. A
+  /// `wrapped` text breaks at the column; without one the cell is one line.
+  height(style: IStyleData, wrapped: string | null, columnWidthPx: number): number
+  readonly fontEntries: number
+}
+
+/// Univer's own measure minus its per-cell lookups; font metrics resolve once
 /// per style object.
-export function createUniverWrapMeasurer(
-  toUniverStyle: (style: WorkbookCellStyle) => IStyleData,
-): WrapCellMeasurer & { readonly fontEntries: number } {
-  const entries = new Map<WorkbookCellStyle | null, FontEntry>()
-  const entryFor = (style: WorkbookCellStyle | undefined): FontEntry => {
-    const key = style ?? null
-    let entry = entries.get(key)
-    if (entry) return entry
-    const univerStyle = style ? toUniverStyle(style) : {}
-    const { fontCache } = getFontStyleString(univerStyle)
+export function createStyleMeasurer(): StyleMeasurer {
+  const entries = new Map<IStyleData, FontEntry>()
+  const entryFor = (style: IStyleData): FontEntry => {
+    const known = entries.get(style)
+    if (known) return known
+    const { fontCache } = getFontStyleString(style)
     const box = FontCache.getMeasureText('A', fontCache)
-    const pd = univerStyle.pd
-    entry = {
-      style: univerStyle,
+    const pd = style.pd
+    const entry = {
       fontCache,
       lineBoxPx: box.fontBoundingBoxAscent + box.fontBoundingBoxDescent,
       paddingX: (pd?.l ?? DEFAULT_PADDING_DATA.l) + (pd?.r ?? DEFAULT_PADDING_DATA.r),
       paddingY: (pd?.t ?? DEFAULT_PADDING_DATA.t) + (pd?.b ?? DEFAULT_PADDING_DATA.b),
     }
-    entries.set(key, entry)
+    entries.set(style, entry)
     return entry
   }
   return {
     get fontEntries() {
       return entries.size
     },
-    cellHeight(cell, style, wraps, columnWidthPx) {
-      if (cell.rich?.length || style?.textRotation) return null
+    height(style, wrapped, columnWidthPx) {
       const entry = entryFor(style)
-      if (!wraps || typeof cell.value !== 'string') return entry.lineBoxPx + entry.paddingY
+      if (wrapped === null) return entry.lineBoxPx + entry.paddingY
       const skeleton = new DocSimpleSkeleton(
-        cell.value,
+        wrapped,
         entry.fontCache,
         true,
         columnWidthPx - AUTOFIT_EXTRA_PX - entry.paddingX,
         Infinity,
       )
       skeleton.calculate()
-      return excelWrapHeight(skeleton.getTotalHeight() + entry.paddingY, entry.style)
+      return excelWrapHeight(skeleton.getTotalHeight() + entry.paddingY, style)
+    },
+  }
+}
+
+export function createUniverWrapMeasurer(
+  toUniverStyle: (style: WorkbookCellStyle) => IStyleData,
+): WrapCellMeasurer & { readonly fontEntries: number } {
+  const measurer = createStyleMeasurer()
+  const converted = new Map<WorkbookCellStyle | undefined, IStyleData>()
+  const univerStyle = (style: WorkbookCellStyle | undefined): IStyleData => {
+    const known = converted.get(style)
+    if (known) return known
+    const next = style ? toUniverStyle(style) : {}
+    converted.set(style, next)
+    return next
+  }
+  return {
+    get fontEntries() {
+      return measurer.fontEntries
+    },
+    cellHeight(cell, style, wraps, columnWidthPx) {
+      if (cell.rich?.length || style?.textRotation) return null
+      const wrapped = wraps && typeof cell.value === 'string' ? cell.value : null
+      return measurer.height(univerStyle(style), wrapped, columnWidthPx)
     },
   }
 }
