@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type {
   CommentInfo,
   HeaderFooter,
@@ -12,6 +12,7 @@ import {
   effectiveBottomPx,
   effectiveHfRefs,
   effectiveTopPx,
+  footnoteContinuationChunks,
   noteAreaPlacement,
   type HfSet,
   hfPartWidthPx,
@@ -549,7 +550,8 @@ export function PaginationPreview({
           s.settings.vAlign === 'center' ||
           s.settings.vAlign === 'bottom' ||
           sectionVertical(s.settings),
-      )
+      ) ||
+      pm.querySelector('.doc-col-block') !== null
     if (measureNeutralize) pm.classList.add('measuring-columns')
     try {
       const origin = canvasFlowOrigin(pm, canvasTop, factor)
@@ -1261,9 +1263,111 @@ export function PaginationPreview({
             transform: `translateY(${markupOffY}px) scale(${markupK})`,
             transformOrigin: '0 0',
           } as const
+          const sepH = noteSeparatorPx('footnote')
+          const fnAvail = Math.max(
+            sepH + 18,
+            contentH - headerH - Math.min(Math.max(0, slice.end - slice.start), contentH),
+          )
+          const fnChunks =
+            notes.length > 0 && !noteCols
+              ? footnoteContinuationChunks(
+                  notesH,
+                  fnAvail,
+                  contentH,
+                  sepH,
+                  notes[0]?.lineHeightPx ?? 17,
+                )
+              : null
+          const fnRows =
+            notes.length > 0
+              ? notes.map((n) => (
+                  <div
+                    key={n.id}
+                    className={['pv-footnote', ...noteRowBox(n).classes, ...hyphClass].join(' ')}
+                    style={{
+                      ...(noteCols ? {} : { minHeight: n.height }),
+                      ...noteRowBox(n).style,
+                    }}
+                  >
+                    {!n.noRefMark && <sup>{noteMarkText('footnote', n.no, n.fmt)}</sup>}
+                    {n.richParas
+                      ? n.richParas.map((para, pi) => (
+                          <span key={pi}>
+                            {pi > 0 && <br />}
+                            {para.map((run, ri) => (
+                              <span
+                                key={ri}
+                                className={noteRunClass(run)}
+                                style={{
+                                  fontWeight: run.bold ? 600 : undefined,
+                                  fontStyle: run.italic ? 'italic' : undefined,
+                                  textDecoration:
+                                    [
+                                      run.underline && 'underline',
+                                      run.strike && 'line-through',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' ') || undefined,
+                                  color: run.color ? textColorValue(run.color) : undefined,
+                                  fontSize: run.sizeHalfPoints
+                                    ? `${run.sizeHalfPoints / 2}pt`
+                                    : undefined,
+                                  fontFamily: run.fontAscii
+                                    ? cssFontFamily(run.fontAscii)
+                                    : undefined,
+                                  WebkitTextStroke: run.textOutline
+                                    ? textOutlineCssValue(run.textOutline)
+                                    : undefined,
+                                  textTransform: run.caps === 'all' ? 'uppercase' : undefined,
+                                  fontVariantCaps:
+                                    run.caps === 'small' ? 'small-caps' : undefined,
+                                }}
+                              >
+                                {noteRunContent(para, ri)}
+                              </span>
+                            ))}
+                          </span>
+                        ))
+                      : noteRunContent([n], 0)}
+                  </div>
+                ))
+              : null
+          const pageStyle = {
+            width: pageW,
+            height: pageH,
+            '--pv-page-h': `${pageH}px`,
+            '--page-w': `${pageW}px`,
+            '--page-h': `${pageH}px`,
+            '--section-content-w': `${secContentW}px`,
+            '--header-dist': `${pageBox.headerDist}px`,
+            '--footer-dist': `${pageBox.footerDist}px`,
+            '--pv-mr': `${mR}px`,
+            '--pv-ml': `${mL}px`,
+            '--pv-mt': `${mTop}px`,
+            '--pv-mt-page': `${twipsToPx(s.marginTop)}px`,
+          } as React.CSSProperties
+          const footerEl =
+            parts.footer || parts.footerImages?.some((img) => !img.floating) ? (
+              <HeaderFooterArea
+                kind="footer"
+                value={parts.footer ?? { text: '' }}
+                images={parts.footerImages?.filter(
+                  (img) => !img.floating || hfImageHangsOnPara(img),
+                )}
+                readOnly
+                onCommit={() => {}}
+                pageNo={pageNoText}
+                pageTotal={slices.length}
+                sectionPages={sectionPages[i]}
+                style={
+                  parts.footerColumnPx !== undefined ? { width: parts.footerColumnPx } : undefined
+                }
+                boxGeom={{ ...hfStripGeom(s, legacyBands), columnW: parts.footerColumnPx }}
+              />
+            ) : null
           return (
+            <Fragment key={i}>
             <div
-              key={i}
               className="pv-page"
               data-pv-page={i}
               data-pv-section={slice.section}
@@ -1271,22 +1375,7 @@ export function PaginationPreview({
               // contenteditable cells); keyboard focus must not enter the
               // aria-hidden subtree. Kept off .pv-scroll so it stays scrollable.
               inert
-              style={
-                {
-                  width: pageW,
-                  height: pageH,
-                  '--pv-page-h': `${pageH}px`,
-                  '--page-w': `${pageW}px`,
-                  '--page-h': `${pageH}px`,
-                  '--section-content-w': `${secContentW}px`,
-                  '--header-dist': `${pageBox.headerDist}px`,
-                  '--footer-dist': `${pageBox.footerDist}px`,
-                  '--pv-mr': `${mR}px`,
-                  '--pv-ml': `${mL}px`,
-                  '--pv-mt': `${mTop}px`,
-                  '--pv-mt-page': `${twipsToPx(s.marginTop)}px`,
-                } as React.CSSProperties
-              }
+              style={pageStyle}
             >
               <div
                 className="pv-sheet"
@@ -1627,84 +1716,29 @@ export function PaginationPreview({
                     style={{
                       left: mL,
                       width: pageW - mL - mR,
-                      height: notesH,
+                      ...(noteCols
+                        ? { height: notesH }
+                        : fnChunks
+                          ? { height: sepH + fnChunks[0].height }
+                          : { minHeight: notesH }),
                       ...separatorVars('footnote'),
                       ...(noteCols
                         ? { '--note-col-w': `${noteColumnWidth(pageW - mL - mR, noteCols)}px` }
                         : {}),
-                      ...(noteArea.top === null
-                        ? { bottom: twipsToPx(s.marginBottom) }
-                        : { top: noteArea.top }),
+                      ...(noteArea.top === null ? { bottom: mBottom } : { top: noteArea.top }),
                     }}
                   >
-                    {((rows) =>
-                      noteCols ? (
-                        <div
-                          className={noteColumnsClass(noteCols)}
-                          style={noteColumnsStyle(notes, noteCols)}
-                        >
-                          {rows}
-                        </div>
-                      ) : (
-                        rows
-                      ))(
-                      notes.map((n) => (
-                        // entries get reserved heights (DOM-measured at these exact styles);
-                        // min-height lets a residual long entry spill into the bottom margin
-                        // instead of overprinting the next entry; in columns a note runs on
-                        // into the next column instead
-                        <div
-                          key={n.id}
-                          className={['pv-footnote', ...noteRowBox(n).classes, ...hyphClass].join(
-                            ' ',
-                          )}
-                          style={{
-                            ...(noteCols ? {} : { minHeight: n.height }),
-                            ...noteRowBox(n).style,
-                          }}
-                        >
-                          {!n.noRefMark && <sup>{noteMarkText('footnote', n.no, n.fmt)}</sup>}
-                          {n.richParas
-                            ? n.richParas.map((para, pi) => (
-                                <span key={pi}>
-                                  {pi > 0 && <br />}
-                                  {para.map((run, ri) => (
-                                    <span
-                                      key={ri}
-                                      className={noteRunClass(run)}
-                                      style={{
-                                        fontWeight: run.bold ? 600 : undefined,
-                                        fontStyle: run.italic ? 'italic' : undefined,
-                                        textDecoration:
-                                          [
-                                            run.underline && 'underline',
-                                            run.strike && 'line-through',
-                                          ]
-                                            .filter(Boolean)
-                                            .join(' ') || undefined,
-                                        color: run.color ? textColorValue(run.color) : undefined,
-                                        fontSize: run.sizeHalfPoints
-                                          ? `${run.sizeHalfPoints / 2}pt`
-                                          : undefined,
-                                        fontFamily: run.fontAscii
-                                          ? cssFontFamily(run.fontAscii)
-                                          : undefined,
-                                        WebkitTextStroke: run.textOutline
-                                          ? textOutlineCssValue(run.textOutline)
-                                          : undefined,
-                                        textTransform: run.caps === 'all' ? 'uppercase' : undefined,
-                                        fontVariantCaps:
-                                          run.caps === 'small' ? 'small-caps' : undefined,
-                                      }}
-                                    >
-                                      {noteRunContent(para, ri)}
-                                    </span>
-                                  ))}
-                                </span>
-                              ))
-                            : noteRunContent([n], 0)}
-                        </div>
-                      )),
+                    {noteCols ? (
+                      <div
+                        className={noteColumnsClass(noteCols)}
+                        style={noteColumnsStyle(notes, noteCols)}
+                      >
+                        {fnRows}
+                      </div>
+                    ) : fnChunks ? (
+                      <div style={{ height: fnChunks[0].height, overflow: 'hidden' }}>{fnRows}</div>
+                    ) : (
+                      fnRows
                     )}
                   </div>
                 )}
@@ -1787,26 +1821,7 @@ export function PaginationPreview({
                     </div>
                   )
                 })()}
-                {(parts.footer || parts.footerImages?.some((img) => !img.floating)) && (
-                  <HeaderFooterArea
-                    kind="footer"
-                    value={parts.footer ?? { text: '' }}
-                    images={parts.footerImages?.filter(
-                      (img) => !img.floating || hfImageHangsOnPara(img),
-                    )}
-                    readOnly
-                    onCommit={() => {}}
-                    pageNo={pageNoText}
-                    pageTotal={slices.length}
-                    sectionPages={sectionPages[i]}
-                    style={
-                      parts.footerColumnPx !== undefined
-                        ? { width: parts.footerColumnPx }
-                        : undefined
-                    }
-                    boxGeom={{ ...hfStripGeom(s, legacyBands), columnW: parts.footerColumnPx }}
-                  />
-                )}
+                {footerEl}
                 <div className="pv-pageno">{i + 1}</div>
               </div>
               {markupOn && (
@@ -1875,6 +1890,40 @@ export function PaginationPreview({
                 </div>
               )}
             </div>
+            {fnChunks &&
+              fnChunks.slice(1).map((chunk, ci) => (
+                <div
+                  key={`${i}-fn-${ci}`}
+                  className="pv-page"
+                  data-pv-page={`${i}-fn-${ci}`}
+                  data-pv-section={slice.section}
+                  inert
+                  style={pageStyle}
+                >
+                  <div
+                    className="pv-sheet"
+                    style={{ padding: `${mTop}px ${mR}px ${mBottom}px ${mL}px` }}
+                  >
+                    <div
+                      className="pv-footnotes"
+                      style={{
+                        left: mL,
+                        width: pageW - mL - mR,
+                        top: mTop,
+                        height: sepH + chunk.height,
+                        ...separatorVars('footnote'),
+                      }}
+                    >
+                      <div style={{ height: chunk.height, overflow: 'hidden' }}>
+                        <div style={{ marginTop: -chunk.offset }}>{fnRows}</div>
+                      </div>
+                    </div>
+                    {footerEl}
+                    <div className="pv-pageno">{i + 1}</div>
+                  </div>
+                </div>
+              ))}
+            </Fragment>
           )
         })}
       </div>

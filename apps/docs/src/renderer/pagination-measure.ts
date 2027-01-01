@@ -1031,6 +1031,36 @@ export function noteAreaPlacement(
   return { top, endnoteShift: top + height - beneath }
 }
 
+export type FootnoteChunk = {
+  offset: number
+  height: number
+}
+
+/**
+ * Split an oversize footnote area (taller than the space left on its page) into
+ * line-snapped chunks: chunk 0 sits on the referencing page above mBottom; any
+ * remaining chunks render on continuation pages right after it so Page Preview,
+ * Print, and PDF never hide footnote text. Returns null when the area fits.
+ */
+export function footnoteContinuationChunks(
+  notesH: number,
+  avail: number,
+  contentH: number,
+  sepH: number,
+  lineH: number,
+): FootnoteChunk[] | null {
+  if (notesH <= avail + 1) return null
+  const step = Math.max(12, lineH)
+  const total = Math.max(0, notesH - sepH)
+  const first = Math.max(step, Math.floor(Math.max(0, avail - sepH) / step) * step)
+  const cont = Math.max(step, Math.floor(Math.max(0, contentH - sepH) / step) * step)
+  const chunks: FootnoteChunk[] = [{ offset: 0, height: first }]
+  for (let off = first; off < total; off += cont) {
+    chunks.push({ offset: off, height: cont })
+  }
+  return chunks
+}
+
 /**
  * Endnote layout: endnotes gather at the end of the document
  * (or section) right after the body (below its last space after), flowing to later
