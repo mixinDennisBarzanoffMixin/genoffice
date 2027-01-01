@@ -9,6 +9,7 @@ import {
 } from '@univerjs/engine-formula'
 
 import { installFormulaCycles } from './formula-cycle'
+import { installRecursion } from './formula-recursion'
 
 // Coerce empty final values like Excel while preserving blanks during evaluation.
 function coerce(value: FunctionVariantType) {
@@ -33,6 +34,7 @@ export function installFormulaRuntime(univer: Univer) {
   const engine = univer.__getInjector().get(IFormulaRuntimeService)
   const write = engine.setRuntimeData.bind(engine)
   const cycles = installFormulaCycles(univer)
+  const recursion = installRecursion(univer)
   engine.setRuntimeData = (value) => {
     const result = cycles.resolve(value)
     write(coerce(result))
@@ -42,6 +44,7 @@ export function installFormulaRuntime(univer: Univer) {
     restore: cycles.restore,
     dispose() {
       engine.setRuntimeData = write
+      recursion.dispose()
       cycles.dispose()
     },
   }
