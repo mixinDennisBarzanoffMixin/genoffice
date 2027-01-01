@@ -286,4 +286,15 @@ describe('measureCommentSpots', () => {
     expect(spots[0].endX).toBe(70)
     expect(spots[0].endY).toBe(109)
   })
+
+  it('clamps an inline comment span protruding above its block and flow origin', () => {
+    const pm = document.createElement('div')
+    const p = para(0, [rect(238, 0, 400, 18)])
+    p.getBoundingClientRect = () => rect(238, 0, 400, 18) as unknown as DOMRect
+    p.append(span('1', [rect(237, 0, 120, 17)]))
+    pm.append(p)
+
+    const spots = measureCommentSpots(pm, [comment('1')], [], 238, 1, 0)
+    expect(spots[0].top).toBe(0)
+  })
 })

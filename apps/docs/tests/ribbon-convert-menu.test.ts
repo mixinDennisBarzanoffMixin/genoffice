@@ -37,12 +37,13 @@ describe('Home → Convert', () => {
     onCommand.mockClear()
   })
 
-  function render(hasDoc: boolean) {
+  function render(hasDoc: boolean, browserHost = false) {
     act(() =>
       root.render(
         createElement(Ribbon, {
           ...ribbonProps(editor, computeFormatState(editor)),
           hasDoc,
+          browserHost,
           onCommand,
         }),
       ),
@@ -66,6 +67,19 @@ describe('Home → Convert', () => {
     act(() => items[2].click())
     expect(onCommand).toHaveBeenCalledWith('export-markdown', undefined)
     expect(container.querySelector('.spacing-menu')).toBeNull()
+  })
+
+  it('offers PDF, HTML and Markdown in browserHost', () => {
+    const btn = render(true, true)
+    act(() => btn.click())
+    const items = [...container.querySelectorAll<HTMLButtonElement>('.spacing-menu button')]
+    expect(items.map((b) => b.textContent)).toEqual([
+      t('ribbonConvertPdf'),
+      t('ribbonConvertHtml'),
+      t('ribbonConvertMarkdown'),
+    ])
+    act(() => items[0].click())
+    expect(onCommand).toHaveBeenCalledWith('export-pdf', undefined)
   })
 
   it('is disabled without a document', () => {

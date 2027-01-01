@@ -152,10 +152,15 @@ export function measureCommentSpots(
     // order); session threads have no marker and group under their span's block
     const orderEl =
       blockElOf(startSpot) ?? spanEl?.closest<HTMLElement>('[data-idx]') ?? (el as HTMLElement)
+    // an inline span's font box can protrude ~1px above its owning block (and
+    // above flow origin 0 on the first line), which would drop it out of its
+    // page slice in PaginationPreview
+    const blockRect = orderEl.getBoundingClientRect()
+    const anchorTop = blockRect.height > 0 ? Math.max(first.top, blockRect.top) : first.top
     measured.push({
       id: c.id,
       no: 0,
-      top: (first.top - origin) / factor,
+      top: Math.max(0, (anchorTop - origin) / factor),
       endX: (last.right - pmContentLeft) / factor,
       endY: (last.bottom - origin) / factor - 1,
       spanEl,
