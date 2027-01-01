@@ -16,7 +16,6 @@ import {
   type StyleUpsert,
 } from '@genoffice/docx-engine'
 import { defaultParagraphStyleId, headingStyleId } from '../style-gallery'
-import { TRACK_IGNORE } from './revisions'
 
 type Styles = Map<string, StyleInfo>
 
@@ -295,35 +294,4 @@ export function definedStyleOnEnter(
   below.setSelection(TextSelection.create(below.doc, end + 2)).setStoredMarks([])
   editor.view.dispatch(closeHistory(below))
   return true
-}
-
-/** a heading whose look saving takes from its level's style */
-export const isBareHeading = (node: PmNode): boolean =>
-  node.type.name === 'docHeading' && !node.attrs.styleId && !node.attrs.outlineOnly
-
-/**
- * Gives every heading without a style (pasted ones) the style of its level that
- * saving gives it, so that it looks now as it does when the file is opened again.
- * A level the document has no style for gets Word's built-in one.
- */
-export function styleBareHeadings(
-  state: EditorState,
-  styles: Styles | undefined,
-  defineStyle: (up: StyleUpsert) => void,
-): Transaction | null {
-  const tr = state.tr.setMeta(TRACK_IGNORE, true)
-  const made = new Map<number, string>()
-  state.doc.forEach((node, pos) => {
-    if (!isBareHeading(node)) return
-    const level = Number(node.attrs.level)
-    let styleId = headingStyleId(styles, level) ?? made.get(level)
-    if (!styleId) {
-      const up = builtInHeadingStyleUpsert(level, defaultParagraphStyleId(styles))
-      defineStyle(up)
-      styleId = up.styleId
-      made.set(level, styleId)
-    }
-    tr.setNodeMarkup(pos, undefined, { ...node.attrs, styleId })
-  })
-  return tr.docChanged ? tr : null
 }

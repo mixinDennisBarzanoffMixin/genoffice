@@ -6,17 +6,35 @@ import { Editor } from '@tiptap/core'
 import { DOMParser as PmDOMParser, type Node as PmNode } from '@tiptap/pm/model'
 import type { CustomNumberingLevel, StyleInfo, StyleUpsert } from '@genoffice/docx-engine'
 import { describe, expect, it } from 'vitest'
-import { styleBareHeadings } from '../src/renderer/editor/autoformat-styles'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { WORD_TABLE_BORDERS } from '../src/renderer/editor/new-table'
+import { pasteFill } from '../src/renderer/editor/paste-fill'
 import { wordLists } from '../src/renderer/editor/paste-word-lists'
 
+const made: CustomNumberingLevel[][] = []
+const defined: StyleUpsert[] = []
+const styles = new Map<string, StyleInfo>([
+  [
+    'berschrift1',
+    { styleId: 'berschrift1', name: 'heading 1', type: 'paragraph', headingLevel: 1 },
+  ],
+])
 const open = (html: string) => {
+  made.length = 0
+  defined.length = 0
   const editor = new Editor({
     element: document.createElement('div'),
     extensions: editorExtensions,
     content: { type: 'doc', content: [{ type: 'docParagraph' }] },
   })
+  editor.registerPlugin(
+    pasteFill({
+      makeList: (levels) => String(40 + made.push(levels)),
+      listOf: () => '7',
+      styles: () => styles,
+      defineStyle: (up) => defined.push(up),
+    }),
+  )
   const dom = new window.DOMParser().parseFromString(html, 'text/html')
   const doc = PmDOMParser.fromSchema(editor.schema).parse(dom.body)
   editor.view.dispatch(editor.state.tr.replaceWith(0, editor.state.doc.content.size, doc.content))
@@ -36,11 +54,7 @@ const RULES = `<style><!--
 --></style>`
 
 describe('wordLists', () => {
-  const made: CustomNumberingLevel[][] = []
-  const create = (levels: CustomNumberingLevel[]) => String(40 + made.push(levels))
-
   it('makes a list of each of Word’s, with its own numbering and levels', () => {
-    made.length = 0
     const editor = open(
       wordLists(
         RULES +
@@ -48,7 +62,6 @@ describe('wordLists', () => {
           item('l0 level2 lfo1', 'a)', 'Below') +
           item('l1 level1 lfo2', '·', 'Dot') +
           item('l0 level1 lfo3', '3.', 'Other'),
-        create,
       ),
     )
     const seen = blocks(editor.state.doc).map((node) => [
@@ -72,15 +85,15 @@ describe('wordLists', () => {
       hanging: 180,
     })
     expect(made[1]![0]).toMatchObject({ numFmt: 'bullet', lvlText: '', font: 'Symbol' })
+    editor.commands.undo()
+    expect(blocks(editor.state.doc)).toEqual([])
     editor.destroy()
   })
 
   it('leaves a list the clipboard does not describe as it is', () => {
-    made.length = 0
     const html = item('l7 level1 lfo1', '1.', 'Undescribed')
-    expect(wordLists(html, create)).toBe(html)
-    expect(wordLists(RULES + html, create)).toContain('mso-list:Ignore')
-    expect(made).toEqual([])
+    expect(wordLists(html)).toBe(html)
+    expect(wordLists(RULES + html)).toContain('mso-list:Ignore')
   })
 })
 
@@ -108,27 +121,31 @@ describe('pasted tables', () => {
     expect(table('', '').table).toEqual(WORD_TABLE_BORDERS)
     expect(table('border=0', 'class=xl65').table).toEqual(WORD_TABLE_BORDERS)
   })
+
+  it('keeps its lines when it is copied inside the document', () => {
+    const first = open(
+      '<table border=1><tr><td style="border:solid windowtext 1.0pt;mso-border-alt:solid windowtext .5pt">x</td><td>y</td></tr></table>',
+    )
+    const shown = first.view.dom.querySelector('table')!.outerHTML
+    first.destroy()
+    const again = open(shown)
+    const copy = blocks(again.state.doc)[0]!
+    again.destroy()
+    const line = { style: 'single', szEighths: 4, color: 'auto' }
+    expect(copy.attrs.borders).toMatchObject({ top: none, insideH: none })
+    expect(copy.child(0).child(0).attrs.borders).toMatchObject({ top: line, right: line })
+  })
 })
 
-describe('styleBareHeadings', () => {
-  it('gives a pasted heading the document’s style, and a missing one Word’s', () => {
+describe('pasted headings', () => {
+  it('get the document’s style, and a missing one Word’s', () => {
     const editor = open('<h1>One</h1><h2>Two</h2><h2>Three</h2>')
-    const styles = new Map<string, StyleInfo>([
-      [
-        'berschrift1',
-        { styleId: 'berschrift1', name: 'heading 1', type: 'paragraph', headingLevel: 1 },
-      ],
-    ])
-    const defined: StyleUpsert[] = []
-    const tr = styleBareHeadings(editor.state, styles, (up) => defined.push(up))!
-    expect(blocks(tr.doc).map((node) => node.attrs.styleId)).toEqual([
+    expect(blocks(editor.state.doc).map((node) => node.attrs.styleId)).toEqual([
       'berschrift1',
       'Heading2',
       'Heading2',
     ])
     expect(defined.map((up) => up.styleId)).toEqual(['Heading2'])
-    editor.view.dispatch(tr)
-    expect(styleBareHeadings(editor.state, styles, (up) => defined.push(up))).toBeNull()
     editor.destroy()
   })
 })

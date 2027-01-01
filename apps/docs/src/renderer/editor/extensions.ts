@@ -163,6 +163,7 @@ import {
 } from './border-metrics'
 import { borderLineCss } from './hf-dom'
 import { pastedCellBorders, pastedTableBorders } from './paste-table-borders'
+import { PASTED_LIST } from './paste-word-lists'
 import {
   clipboardParaAttrs,
   endIndentDecl,
@@ -1771,6 +1772,8 @@ export const DocListItem = Node.create({
       kind: { default: 'bullet' as 'bullet' | 'ordered' },
       numId: { default: null as string | null },
       ilvl: { default: 0 },
+      /** the list of a pasted Word item until it is made (paste-fill.ts) */
+      pastedList: { default: null as string | null },
     }
   },
   parseHTML() {
@@ -1805,9 +1808,7 @@ export const DocListItem = Node.create({
             const m = /(?:^|\s)ilvl-(\d)(?:\s|$)/.exec(div.className)
             attrs.ilvl = m ? Number(m[1]) : 0
           }
-          // a list made for this paste (paste-word-lists.ts)
-          const made = div.getAttribute('data-new-num')
-          if (made) attrs.numId = made
+          attrs.pastedList = div.getAttribute(PASTED_LIST)
           return attrs
         },
       },
