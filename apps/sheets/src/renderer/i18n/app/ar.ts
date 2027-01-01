@@ -566,6 +566,8 @@ export const ar = {
   appNoEditsToSave: 'لا توجد تعديلات للحفظ بعد.',
   appSheetOrderReadFailed: 'يتعذر قراءة ترتيب الأوراق — أعد المحاولة.',
   appUndoSheetBeingDeleted: 'يجري بالفعل حفظ حذف الورقة، لذا لا يمكن للتراجع استعادتها.',
+  appUndoCellsUnloaded:
+    'يشمل هذا التغيير خلايا لم تُحمَّل بعد، لذا لا يمكن التراجع عنه أثناء تحميل المصنف.',
   appSavingEdits: 'جارٍ حفظ {count} من التعديلات…',
   appSaveCanceled: 'أُلغي الحفظ.',
   appSaved: 'تم الحفظ.',

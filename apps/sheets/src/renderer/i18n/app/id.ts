@@ -593,6 +593,8 @@ export const id = {
   appSheetOrderReadFailed: 'Tidak dapat membaca urutan lembar — coba lagi.',
   appUndoSheetBeingDeleted:
     'Penghapusan lembar sedang disimpan, jadi Urungkan tidak dapat mengembalikannya.',
+  appUndoCellsUnloaded:
+    'Perubahan ini mencakup sel yang belum dimuat, jadi tidak dapat diurungkan selama buku kerja dimuat.',
   appSavingEdits: 'Menyimpan {count} pengeditan…',
   appSaveCanceled: 'Penyimpanan dibatalkan.',
   appSaved: 'Disimpan.',

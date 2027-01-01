@@ -635,6 +635,8 @@ export const es = {
   appSheetOrderReadFailed: 'No se puede leer el orden de las hojas — inténtelo de nuevo.',
   appUndoSheetBeingDeleted:
     'La hoja eliminada ya se está guardando, así que Deshacer no puede recuperarla.',
+  appUndoCellsUnloaded:
+    'Este cambio incluye celdas que aún no se habían cargado, así que no se puede deshacer mientras el libro se carga.',
   appSavingEdits: 'Guardando {count} edición(es)…',
   appSaveCanceled: 'Guardado cancelado.',
   appSaved: 'Guardado.',

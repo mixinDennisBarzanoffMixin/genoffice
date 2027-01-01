@@ -3126,7 +3126,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
       typeof state.sheetId !== 'string' ||
       state.sheetId.length === 0 ||
       !Array.isArray(state.hiddenRows) ||
-      state.hiddenRows.length > 100_000 ||
+      state.hiddenRows.length > MAX_SHEET_LINES ||
       state.hiddenRows.some((row) => !isNonnegativeInteger(row))
     ) {
       throw new Error('Invalid workbook filter state.')
@@ -3309,7 +3309,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
         !isNonnegativeInteger(index) ||
         !isNonnegativeInteger(count) ||
         count === 0 ||
-        count > 10_000 ||
+        count > MAX_SHEET_LINES ||
         !isNonnegativeInteger(op.before) ||
         (op.before >= index && op.before <= index + count)
       ) {

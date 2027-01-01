@@ -65,6 +65,7 @@ import {
   hasPendingUndoCarry,
   stashUndoCarry,
 } from './undo-carry'
+import { wroteUnloaded } from './undo-unloaded'
 import {
   collectCfStates,
   collectDefinedNamesState,
@@ -421,6 +422,8 @@ async function save(
     slicerState,
   } = sent
   if (mode !== 'recovery') {
+    // The file may have these cells from here on, also when the answer gets lost.
+    dropClosureUndo(ctx.univerRef.current, wroteUnloaded)
     for (const op of sheetOps) {
       if (op.kind === 'remove-sheet') state.editJournal.deleting.add(op.sheetId)
     }

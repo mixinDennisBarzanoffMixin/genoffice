@@ -83,7 +83,13 @@ import {
   workbookFontFamilies,
 } from './cell-font-fallback'
 import { isNumericIdentifierText } from './cell-warning'
-import { consumePendingUndoCarry, undoStackDepth } from './undo-carry'
+import {
+  consumePendingUndoCarry,
+  topRedo,
+  topUndo,
+  undoStackDepth,
+} from './undo-carry'
+import { rememberChange, rememberUnloaded, restoreUnloaded, wroteUnloaded } from './undo-unloaded'
 import { createSaveGate, shouldRunSaveTick } from './save-scheduler'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
@@ -112,6 +118,7 @@ import {
   mergeLocales,
   RANGE_TYPE,
   ThemeService,
+  UndoCommand,
   UniverInstanceType,
   type ICellData,
   type IRange,
@@ -410,6 +417,7 @@ import { installRightToLeftCommand, refreshSheetRender, sheetIsRightToLeft } fro
 import { installFormulaLexerFix } from './formula-lexer-fix'
 import { installFormulaSuggestFix } from './formula-suggest-fix'
 import { installSharedArraysFix } from './formula-shared-arrays'
+import { installDefinedNameOperandFix } from './defined-name-operand'
 import { installErrorValueAlignment } from './error-value-align'
 import { installFormulaNewlineDisplay } from './formula-newline-display'
 import { installCfDisplayKeyCompare } from './cf-duplicate-key'
@@ -519,14 +527,18 @@ import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
 import { handleRemoveNotePicture } from './note-picture-actions'
 import { installFormulaRuntime, replaceFormulaWorkbook } from './formula-runtime'
+import { installFullCacheKeys } from './formula-cache-keys'
 import { installNumberSeparators } from './number-separators-runtime'
 import { installNumberFormatFix } from './numfmt-fix'
+import { installDefinedNameCacheFix } from './defined-name-cache'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
+import { installFailedFormulaFix } from './failed-formula'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
 import { installRateFallback } from './rate-function'
+import { installOffsetFix } from './offset-function'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
   type RibbonCommandContext,
@@ -2769,6 +2781,8 @@ export function App({
     // the region's notation; the model stays canonical.
     const numberSeparatorsDisposable = installNumberSeparators(runtime)
     const errorAlignDisposable = installErrorValueAlignment(runtime)
+    // Two formulas whose cache keys have the same hash aren't calculated as one.
+    const fullCacheKeysDisposable = installFullCacheKeys()
     // CELL("filename") resolves the session's on-disk path; converted
     // imports (needsSaveAs) count as never-saved, like Excel.
     const cellFilenameDisposable = installCellFilenameFunction(runtime, () => {
@@ -2781,6 +2795,12 @@ export function App({
     const rateFallbackDisposable = installRateFallback(runtime)
     // MINIFS/MAXIFS over zero matching cells return 0, not blank.
     const ifsEmptySetDisposable = installIfsEmptySetFix(runtime)
+    // OFFSET(A1,0,0,2.5,1) has two rows.
+    const offsetDisposable = installOffsetFix(runtime)
+    // One formula that fails doesn't stop all the others.
+    const failedFormulaDisposable = readonly ? null : installFailedFormulaFix(runtime)
+    // SUM(Costs) uses the new cells of Costs after a row was inserted there.
+    const definedNameCacheDisposable = installDefinedNameCacheFix(runtime)
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
     const excel365AggregatorsDisposable = installExcel365Aggregators(runtime)
     const excel365Disposable = installExcel365Functions(runtime)
@@ -2796,6 +2816,8 @@ export function App({
     // Escaped quotes ("") no longer shift lexer indices and silently
     // rewrite committed formulas.
     const formulaLexerFixDisposable = installFormulaLexerFix(runtime)
+    // 2*Total is 2*(A1+A2), and -Total is not #NAME?.
+    const definedNameOperandDisposable = installDefinedNameOperandFix(runtime)
     // Renaming a sheet to a case variant of itself is not a duplicate.
     const sheetRenameFixDisposable = installSheetRenameFix()
     // Arrow keys stop at the sheet edge instead of wrapping to the far side.
@@ -3245,6 +3267,7 @@ export function App({
         }
         const params = event.params as
           | {
+              trigger?: string
               unitId?: string
               subUnitId?: string
               cellValue?: unknown
@@ -3698,6 +3721,7 @@ export function App({
           // cells through undoable commands, burying the move's undo entry.
           if (structuralOp.kind !== 'move-rows') {
             keepSeen(state, params.subUnitId, structuralOp)
+            rememberChange(state, params, params.subUnitId, structuralOp)
             state.loadedRanges.delete(params.subUnitId)
             state.frozenStripKeys.delete(params.subUnitId)
             state.frozenRowStripKeys.delete(params.subUnitId)
@@ -3754,6 +3778,7 @@ export function App({
         ) {
           return
         }
+        if (params.trigger !== UndoCommand.id) rememberUnloaded(state, params)
         const recorded =
           event.id === SET_NUMFMT_MUTATION
             ? recordSetNumfmt(state.editJournal, params.subUnitId, params)
@@ -3800,15 +3825,40 @@ export function App({
         }
       },
     )
-    // The file being written no longer holds a deleted sheet's cells.
+    let undoing: ReturnType<typeof topUndo> = null
     const undoDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.BeforeUndo,
       (event) => {
-        if (!lazyWorkbookRef.current?.editJournal.deleting.size) return
+        const state = lazyWorkbookRef.current
+        if (!state) return
+        undoing = topUndo(runtime)
+        // The file being written no longer holds a deleted sheet's cells. Rows a full load
+        // has read are not read again, so an undo would leave them blank.
+        const message = state.editJournal.deleting.size
+          ? 'appUndoSheetBeingDeleted'
+          : state.flags.preloadRunning && undoing && wroteUnloaded(undoing)
+            ? 'appUndoCellsUnloaded'
+            : null
+        if (!message) return
         event.cancel = true
-        showToast(t('appUndoSheetBeingDeleted'), 'info')
+        showToast(t(message), 'info')
       },
     )
+    const undoneDisposable = runtime.univerAPI.addEvent(runtime.univerAPI.Event.Undo, () => {
+      const state = lazyWorkbookRef.current
+      if (!state || !undoing || undoing !== topRedo(runtime)) return
+      const sheets = restoreUnloaded(state, undoing)
+      if (sheets.size === 0) return
+      setPendingEdits(journalSize(state.editJournal))
+      // The undo left the cells blank in the grid.
+      for (const id of sheets) {
+        state.loadedRanges.delete(id)
+        state.frozenStripKeys.delete(id)
+        state.frozenRowStripKeys.delete(id)
+      }
+      const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
+      if (sheet) void loadVisibleRange(runtime, lazyWorkbookRef, sheet, setMessage)
+    })
     const structuralDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.BeforeCommandExecute,
       (event) => {
@@ -4402,15 +4452,20 @@ export function App({
       functionProbeDisposable.dispose()
       numberFormatFixDisposable.dispose()
       errorAlignDisposable.dispose()
+      fullCacheKeysDisposable.dispose()
       cellFilenameDisposable.dispose()
       rateFallbackDisposable.dispose()
       ifsEmptySetDisposable.dispose()
+      offsetDisposable.dispose()
+      failedFormulaDisposable?.dispose()
+      definedNameCacheDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
       localeCoercionDisposable.dispose()
       criteriaCompareCacheDisposable.dispose()
       sharedArraysDisposable.dispose()
       formulaLexerFixDisposable.dispose()
+      definedNameOperandDisposable.dispose()
       sheetRenameFixDisposable.dispose()
       selectionWrapGuardDisposable.dispose()
       arrowCollapseDisposable.dispose()
@@ -4463,6 +4518,7 @@ export function App({
       journalDisposable.dispose()
       structuralDisposable.dispose()
       undoDisposable.dispose()
+      undoneDisposable.dispose()
       selectionDisposable.dispose()
       formatEchoDisposable.dispose()
       clickDisposable.dispose()
