@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
-import { buildBlankDocx, parseDocx, type StyleUpsert } from '@genoffice/docx-engine'
+import {
+  buildBlankDocx,
+  parseDocx,
+  type BlankDocxOptions,
+  type StyleUpsert,
+} from '@genoffice/docx-engine'
 import { blocksToPmDoc } from '../src/renderer/editor/convert'
 import {
   AUTOCORRECT_KEY,
@@ -880,9 +885,9 @@ describe('autocorrect: the smart button keeps what was corrected', () => {
 })
 
 describe('autocorrect: Date style and styles defined from formatting', () => {
-  async function styledEditor() {
+  async function styledEditor(template?: BlankDocxOptions) {
     const editor = await createEditor()
-    const parsed = await parseDocx(await buildBlankDocx())
+    const parsed = await parseDocx(await buildBlankDocx(template))
     editor.storage.listNumbering.styles = parsed.styles
     editor.storage.listNumbering.docDefaults = parsed.docDefaults
     const defined: StyleUpsert[] = []
@@ -1027,7 +1032,8 @@ describe('autocorrect: Date style and styles defined from formatting', () => {
 
   it('acts while Track Changes records: the heading is a tracked formatting change of the typed line', async () => {
     setAutocorrectPref('defineStyles', true)
-    const { editor, defined } = await styledEditor()
+    // a document whose headings are bold, Heading 5 at the size of body text
+    const { editor, defined } = await styledEditor({ plainHeadings: true })
     editor.commands.setContent({ type: 'doc', content: [{ type: 'docParagraph' }] })
     const storage = editor.storage.trackChanges as { enabled: boolean; author: string }
     storage.enabled = true

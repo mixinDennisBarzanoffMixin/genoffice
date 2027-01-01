@@ -323,6 +323,7 @@ export {
   type BlankStyleToggles,
   type CustomNumberingLevel,
 } from './blank'
+export { builtInQuickStyleInfos } from './builtin-quick-styles'
 export {
   DEFAULT_SECTION,
   applySectionSettings,
