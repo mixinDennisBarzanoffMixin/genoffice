@@ -165,7 +165,6 @@ import {
   type SlideBundleRel,
   writeNotes,
 } from './slide-transfer'
-import { appendRelationship } from './part-registry'
 import { moveSlide } from './sections'
 import { MODEL3D_REL_TYPE, syncModel3dFrame } from './model3d'
 import { cleanupSupersededSlideResources, removePartWithOwnedResources } from './resource-cleanup'
@@ -2990,16 +2989,16 @@ export function duplicateSlide(
 
   const srcRels = archive.readText(relsPathFor(src.path))
   if (srcRels) {
-    const cleaned = srcRels.replace(/<Relationship\s[^>]*\/notesSlide"[^>]*\/>/g, '')
+    const cleaned = srcRels.replace(
+      /<Relationship\b[^>]*\/notesSlide["'][^>]*?(?:\/>|>\s*<\/Relationship>)/g,
+      '',
+    )
     archive.entries.set(relsPathFor(newPath), Buffer.from(cleaned, 'utf8'))
   }
   const parts: Record<string, string> = {}
   const types: Record<string, string> = {}
   const notes = opts?.clearText ? undefined : collectNotes(archive, src.path, parts, types)
-  if (notes) {
-    const path = writeNotes(archive, notes, newPath, importClipboardParts(archive, parts, types))
-    appendRelationship(archive, newPath, notes.rel.type, `../${path.slice('ppt/'.length)}`)
-  }
+  if (notes) writeNotes(archive, notes, newPath, importClipboardParts(archive, parts, types))
   // a diagram's parts are edited in place: the copy gets parts of its own
   cloneSlideDiagramParts(archive, newPath)
 

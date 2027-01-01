@@ -15,6 +15,8 @@ import { ensurePageMaster } from './page-master'
 
 const LAYOUT_REL = '/slideLayout'
 const NOTES_REL = '/notesSlide'
+const NOTES_SLIDE_REL =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide'
 const NOTES_MASTER_REL =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster'
 const SLIDE_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide'
@@ -42,8 +44,6 @@ export interface SlideBundleChain {
 
 /** A slide's notes page; what it uses besides its master and its slide travels with the slide's parts. */
 export interface SlideBundleNotes {
-  /** the slide's relationship to the page, whose `target` is the source path */
-  readonly rel: SlideBundleRel
   readonly xml: string
   readonly rels: readonly SlideBundleRel[]
 }
@@ -140,19 +140,20 @@ export function collectNotes(
       collectPart(archive, target, parts, contentTypes)
       return { id: rel.id, type: rel.type, target }
     })
-  return { rel: { id: link.id, type: link.type, target: path }, xml, rels }
+  return { xml, rels }
 }
 
-/** Gives the slide at `slidePath` a notes page of its own; returns that page's path. */
+/** Gives the slide at `slidePath`, whose .rels is already written, a notes page of its own. */
 export function writeNotes(
   archive: PackageArchive,
   notes: SlideBundleNotes,
   slidePath: string,
   pathMap: ReadonlyMap<string, string>,
-): string {
+): void {
   const master = ensurePageMaster(archive, 'notes')
   if (!master) throw new Error('The presentation has no presentation part')
-  const path = freePath(archive, notes.rel.target, new Set())
+  // never a path from the bundle: it may come from the clipboard
+  const path = freePath(archive, 'ppt/notesSlides/notesSlide1.xml', new Set())
   archive.entries.set(path, new Uint8Array(Buffer.from(notes.xml, 'utf8')))
   addContentTypeOverride(archive, path, NOTES_CT)
   archive.entries.set(
@@ -161,7 +162,7 @@ export function writeNotes(
   )
   appendRelationship(archive, path, NOTES_MASTER_REL, relative(path, master))
   appendRelationship(archive, path, SLIDE_REL, relative(path, slidePath))
-  return path
+  appendRelationship(archive, slidePath, NOTES_SLIDE_REL, relative(slidePath, path))
 }
 
 /** A .rels part for `partPath`, keeping every rId and following parts to where they were written. */
@@ -422,14 +423,16 @@ export function materializeSlideBundle(
 ): string {
   const pathMap = writeParts(archive, bundle.parts, bundle.contentTypes)
 
-  const rels = bundle.rels.map((rel) =>
-    rel.layout ? { ...rel, target: layoutPath } : rel,
+  const xml = relationships(
+    bundle.rels.map((rel) => (rel.layout ? { ...rel, target: layoutPath } : rel)),
+    slidePath,
+    pathMap,
   )
-  if (bundle.notes) {
-    const target = writeNotes(archive, bundle.notes, slidePath, pathMap)
-    rels.push({ ...bundle.notes.rel, target })
-  }
-  return relationships(rels, slidePath, pathMap)
+  if (!bundle.notes) return xml
+  const relsPath = relsPathFor(slidePath)
+  archive.entries.set(relsPath, new Uint8Array(Buffer.from(xml, 'utf8')))
+  writeNotes(archive, bundle.notes, slidePath, pathMap)
+  return archive.readText(relsPath)!
 }
 
 function ensureContentTypes(
