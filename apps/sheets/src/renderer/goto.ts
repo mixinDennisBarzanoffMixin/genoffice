@@ -72,6 +72,34 @@ export function isA1Reference(ref: string): boolean {
   return endpointsInBounds(body)
 }
 
+/// Highest 0-based row and column referenced by a validated A1 reference, plus
+/// its optional unquoted sheet name, so callers can grow the grid before
+/// `getRange` rejects an out-of-bounds cell.
+export function goToRefExtent(
+  ref: string,
+): { readonly sheet: string; readonly maxRow: number; readonly maxColumn: number } | null {
+  if (!isA1Reference(ref)) return null
+  const { sheet: rawSheet, body } = splitSheetPrefix(ref)
+  const sheet =
+    rawSheet.startsWith("'") && rawSheet.endsWith("'")
+      ? rawSheet.slice(1, -1).replace(/''/g, "'")
+      : rawSheet
+  const parts = body.split(':')
+  const maxRow = parts.reduce((best, part) => {
+    const cell = CELL_PART.exec(part)
+    if (cell?.[2] !== undefined) return Math.max(best, Number(cell[2]) - 1)
+    const digits = /^\$?(\d+)$/.exec(part)
+    return digits?.[1] !== undefined ? Math.max(best, Number(digits[1]) - 1) : best
+  }, -1)
+  const maxColumn = parts.reduce((best, part) => {
+    const cell = CELL_PART.exec(part)
+    if (cell?.[1] !== undefined) return Math.max(best, columnIndex(cell[1].toUpperCase()))
+    const letters = /^\$?([A-Za-z]{1,3})$/.exec(part)
+    return letters?.[1] !== undefined ? Math.max(best, columnIndex(letters[1].toUpperCase())) : best
+  }, -1)
+  return { sheet, maxRow, maxColumn }
+}
+
 /// Resolves Name Box / Go To input to the A1 reference to jump to, or null
 /// when it is neither a valid address nor a resolvable defined name. Defined
 /// names win over addresses (names that look like cell refs are invalid

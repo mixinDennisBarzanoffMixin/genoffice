@@ -26,7 +26,8 @@ import {
 import { isSheetRemoved, journalSize, recordStructuralOp } from './edit-journal'
 import { clearOutline, toggleOutlineGroup, type OutlineAxis } from './outline-actions'
 import { groupLevelOps, outlineGroups } from './outline-model'
-import { resolveGoToRef, type GoToNameEntry } from './goto'
+import { goToRefExtent, resolveGoToRef, type GoToNameEntry } from './goto'
+import { growGridTo, selectionGridTarget } from './grid-growth'
 import { getLang, t } from './i18n/locale'
 import { appendSymbol } from './SymbolDialog'
 import { inferContinuousRegion } from './table-actions'
@@ -166,6 +167,19 @@ export function goToReference(ctx: DataToolsContext, ref: string): string | null
       endEditingAsync?(save: boolean): Promise<boolean>
     }
     if (editing.isCellEditing?.()) void editing.endEditingAsync?.(true)
+    const runtime = ctx.univerRef.current
+    const extent = goToRefExtent(resolved)
+    if (runtime && extent) {
+      const sheet = extent.sheet ? workbook.getSheetByName(extent.sheet) : worksheet
+      if (sheet) {
+        const growth = selectionGridTarget(
+          [{ range: { endRow: extent.maxRow, endColumn: extent.maxColumn } }],
+          sheet.getMaxRows(),
+          sheet.getMaxColumns(),
+        )
+        if (growth) growGridTo(runtime, sheet, growth.rowCount, growth.columnCount)
+      }
+    }
     const raw = worksheet.getRange(resolved)
     const target = workbook.getSheetBySheetId(raw.getSheetId()) ?? worksheet
     // Univer returns a rowless range for whole-column A1 spans (e.g. G:G),

@@ -1,4 +1,6 @@
+import { ICommandService } from '@univerjs/core'
 import { IRenderManagerService } from '@univerjs/engine-render'
+import { SetSelectionsOperation, type ISetSelectionsOperationParams } from '@univerjs/sheets'
 import { SheetSkeletonManagerService } from '@univerjs/sheets-ui'
 
 import type { UniverRuntime, UniverWorksheet } from './univer-state'
@@ -224,6 +226,37 @@ function visibleEnd(worksheet: unknown): { endColumn?: number; endRow?: number }
   }
 }
 
+/**
+ * Grid size needed to contain `selections` (plus a small margin below/right),
+ * or null when every valid endpoint already fits inside the sheet.
+ */
+export function selectionGridTarget(
+  selections: readonly { readonly range?: { readonly endRow?: number; readonly endColumn?: number } }[],
+  rowCount: number,
+  columnCount: number,
+): GridGrowth | null {
+  const maxRow = selections.reduce((best, item) => {
+    const row = item.range?.endRow
+    return typeof row === 'number' && Number.isInteger(row) && row >= 0 && row <= LAST_ROW_INDEX
+      ? Math.max(best, row)
+      : best
+  }, -1)
+  const maxColumn = selections.reduce((best, item) => {
+    const col = item.range?.endColumn
+    return typeof col === 'number' && Number.isInteger(col) && col >= 0 && col <= LAST_COLUMN_INDEX
+      ? Math.max(best, col)
+      : best
+  }, -1)
+  const nextRows =
+    maxRow >= rowCount ? Math.min(LAST_ROW_INDEX + 1, maxRow + 1 + ROW_MARGIN) : rowCount
+  const nextColumns =
+    maxColumn >= columnCount
+      ? Math.min(LAST_COLUMN_INDEX + 1, maxColumn + 1 + COLUMN_MARGIN)
+      : columnCount
+  if (nextRows === rowCount && nextColumns === columnCount) return null
+  return { rowCount: nextRows, columnCount: nextColumns }
+}
+
 /// Grows a sheet to at least this many rows and columns. Dispatches the
 /// mutations directly. The facade's setColumnCount/setRowCount run
 /// SetWorksheetColumnCountCommand / SetWorksheetRowCountCommand, and both
@@ -321,6 +354,29 @@ export function installGridGrowth(runtime: UniverRuntime): () => void {
     return Math.max(0, columnCount - 1)
   }
 
+  const onSelection = (
+    runtime.univer as unknown as { __getInjector(): InjectorLike }
+  )
+    .__getInjector()
+    .get<ICommandService>(ICommandService)
+    .beforeCommandExecuted((command) => {
+      if (disposed || command.id !== SetSelectionsOperation.id) return
+      const params = command.params as ISetSelectionsOperationParams | undefined
+      if (!params?.selections?.length) return
+      const worksheet = runtime.univerAPI
+        .getActiveWorkbook()
+        ?.getSheetBySheetId(params.subUnitId)
+      if (!worksheet) return
+      const growth = selectionGridTarget(
+        params.selections,
+        worksheet.getMaxRows(),
+        worksheet.getMaxColumns(),
+      )
+      if (!growth) return
+      growGridTo(runtime, worksheet, growth.rowCount, growth.columnCount)
+      currentSkeletonManager()?.reCalculate()
+    })
+
   const onCommand = runtime.univerAPI.onCommandExecuted(
     (command: { id?: string; params?: unknown }) => {
       if (command?.id === SET_ACTIVE_SHEET_OPERATION) {
@@ -379,6 +435,7 @@ export function installGridGrowth(runtime: UniverRuntime): () => void {
   return () => {
     disposed = true
     window.clearInterval(timer)
+    onSelection.dispose()
     onCommand?.dispose?.()
   }
 }
