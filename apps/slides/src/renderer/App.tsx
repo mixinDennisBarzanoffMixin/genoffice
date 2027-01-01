@@ -5059,7 +5059,10 @@ export function App({
               (() => {
                 // Reading view: page fills the available area, click/arrow keys to turn pages, Esc to exit
                 const availH = Math.max(240, winSize.h - 40 - 112 - 24 - 76)
-                const availW = Math.max(320, winSize.w - 120)
+                const availW = Math.max(
+                  120,
+                  Math.min(winSize.w - 40, Math.max(320, winSize.w - 120)),
+                )
                 const readW = Math.round(
                   Math.min(availW, availH * (slide.widthPx / slide.heightPx)),
                 )
