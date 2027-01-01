@@ -35,6 +35,10 @@ const DEPTH = 1024
 const CALLS = 50_000
 /** How deep calls may go through MAP and its like, which take the browser's own stack. */
 const NEST = 32
+/** Excel's longest text in a cell. */
+const TEXT = 32_767
+/** What Univer calls a parameter where a lambda uses it. */
+const PARAMETER = 'LR_1'
 
 const LAMBDA = /^=?\s*LAMBDA\s*\(/i
 
@@ -45,6 +49,8 @@ interface Content {
 }
 
 interface Names {
+  unitId?: string | null
+  getDirtyDefinedNameMap(): Record<string, object | undefined>
   getValueByName(unit: string, name: string): Content | null | undefined
 }
 
@@ -53,6 +59,7 @@ type Expanded = { sequenceString: string; definedNames: string[] } | string
 interface Lexer {
   _handleDefinedName(sequence: unknown, names: Names): Expanded
   _handleNestedDefinedName(text: string, names: Names): Expanded
+  _simpleCheckDefinedName(formula: string, names: Names): boolean
 }
 
 interface Node {
@@ -62,6 +69,11 @@ interface Node {
   setValue(value: FunctionVariantType): void
   execute(): void
   isEmptyParamFunction?(): boolean
+}
+
+interface Parameter extends Node {
+  getLambdaParameter(): string
+  getCurrentLambdaPrivacyVar(): Map<string, Node | null>
 }
 
 interface Body extends Node {
@@ -109,6 +121,22 @@ const plain = (value: FunctionVariantType) =>
     ? (value as BaseReferenceObject).toArrayValueObject()
     : (value as BaseValueObject)
 
+/** Whether a value has more text than Excel lets a cell hold. */
+const tooLong = (value: FunctionVariantType) =>
+  !value.isReferenceObject() &&
+  values(value).some((cell) => typeof cell === 'string' && cell.length > TEXT)
+
+/** Whether a node is a parameter that a call has just set to an error. */
+function gaveError(node: Node) {
+  if (node.getToken() !== PARAMETER) return false
+  const parameter = node as Parameter
+  const bound = parameter.getCurrentLambdaPrivacyVar().get(parameter.getLambdaParameter())
+  const value = node.getValue()
+  return (
+    !bound && Boolean(value) && !value.isReferenceObject() && (value as BaseValueObject).isError()
+  )
+}
+
 /** What a result holds, cell by cell. */
 function values(result: FunctionVariantType): unknown[] {
   const value = plain(result)
@@ -130,10 +158,11 @@ export function installRecursion(univer: Univer): { dispose(): void } {
   const original = {
     names: lexer._handleDefinedName,
     nested: lexer._handleNestedDefinedName,
+    changed: lexer._simpleCheckDefinedName,
     visit: runner._execute,
     execute: runner.execute,
   }
-  if (!original.names || !original.nested || !original.visit || !original.execute)
+  if (Object.values(original).some((method) => !method))
     throw new Error('Univer no longer has the methods for defined names patched here')
 
   /** What the formula being calculated has used. */
@@ -168,6 +197,8 @@ export function installRecursion(univer: Univer): { dispose(): void } {
       // the call in the cell is the first of these levels
       if (used.over || used.depth + 2 > DEPTH / (args.length + 1))
         return give(ErrorValueObject.create(ErrorType.NUM))
+      // one that doubles its text would outgrow the browser's strings long before the depth ends it
+      if (args.some(tooLong)) return give(ErrorValueObject.create(ErrorType.VALUE))
       const lambda = this.idle.pop() || this.build()
       const given = lambda && filled(lambda._lambdaPrivacyVarKeys, args)
       if (!given) return give(ErrorValueObject.create(ErrorType.VALUE))
@@ -231,6 +262,10 @@ export function installRecursion(univer: Univer): { dispose(): void } {
     watched.add(watch)
     return original.names.call(this, sequence, watch)
   }
+  // Univer reads a cell again only when it has a changed name in its own text, not one
+  // inside another name, and the tree it kept is already rewritten for the engine.
+  lexer._simpleCheckDefinedName = (_formula, names) =>
+    names.unitId != null && names.getDirtyDefinedNameMap()[names.unitId] !== undefined
   lexer._handleNestedDefinedName = function (this: Lexer, text, names) {
     // the one just looked up
     const { content, sign } = found!
@@ -276,7 +311,7 @@ export function installRecursion(univer: Univer): { dispose(): void } {
   function* walk(node: Node, x?: number, y?: number): Steps {
     const todo = plan(node)
     if (!todo) {
-      original.visit.call(runner, node, x, y)
+      runner._execute(node, x, y)
       return
     }
     if (runner._runtimeService.isStopExecution()) return
@@ -315,6 +350,8 @@ export function installRecursion(univer: Univer): { dispose(): void } {
   }
 
   runner._execute = function (this: Runner, node, x, y) {
+    // Univer makes #NAME? of an error a lambda was given; it keeps its own, for IFNA and ISNA
+    if (gaveError(node)) return 0
     if (!plan(node)) return original.visit.call(this, node, x, y)
     run(walk(node, x, y))
     return 0
@@ -336,6 +373,7 @@ export function installRecursion(univer: Univer): { dispose(): void } {
     dispose() {
       lexer._handleDefinedName = original.names
       lexer._handleNestedDefinedName = original.nested
+      lexer._simpleCheckDefinedName = original.changed
       runner._execute = original.visit
       runner.execute = original.execute
       functions.unregisterExecutors(...tokens.values())

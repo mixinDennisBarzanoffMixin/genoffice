@@ -23,6 +23,10 @@ const names = {
   MAPPED: '=LAMBDA(n,IF(n<1,1,SUM(MAP(SEQUENCE(2),LAMBDA(x,x*MAPPED(n-1))))))',
   OPT: '=LAMBDA(n,[t],IF(n=0,t+0,OPT(n-1,t+n)))',
   MAPDEEP: '=LAMBDA(n,IF(n<1,0,SUM(MAP(n,LAMBDA(x,MAPDEEP(x-1))))+1))',
+  MISS: '=LAMBDA(n,a,IF(n=0,IF(ISNA(a),100,200),MISS(n-1,a)))',
+  GROWS: '=LAMBDA(t,GROWS(t&t))',
+  FEE: '=Sheet1!$B$1',
+  WITHFEE: '=LAMBDA(a,a*FEE)',
   PLAIN: '=LAMBDA(a,a+1)',
   LOOPA: '=LOOPB+1',
   LOOPB: '=LOOPA+1',
@@ -63,6 +67,10 @@ const formulas: [formula: string, expected: unknown][] = [
   ['=OPT(4)', 10],
   ['=MAPDEEP(20)', 20],
   ['=IFERROR(MAPDEEP(100),0)', '#NUM!'],
+  ['=MISS(0,NA())', 100],
+  ['=MISS(3,NA())', 100],
+  ['=GROWS("ab")', '#VALUE!'],
+  ['=WITHFEE(2)', 20],
   ['=PLAIN(1)', 2],
   ['=-PLAIN(1)*2', -4],
   ['=3-PLAIN(1)', 1],
@@ -95,10 +103,7 @@ describe('a named LAMBDA that calls itself', () => {
     const active = book.api.getActiveWorkbook()!
     for (const [name, text] of Object.entries(names)) active.insertDefinedName(name, text)
     for (const [row, [formula]] of formulas.entries()) {
-      const t = performance.now()
       await book.recalc(() => active.getActiveSheet().getRange(row, 4).setFormula(formula))
-      const ms = performance.now() - t
-      if (ms > 100) console.log(formula, Math.round(ms))
     }
   }, 30_000)
 
@@ -125,5 +130,8 @@ describe('a named LAMBDA that calls itself', () => {
     expect(value(at('=ISEVENX(10)&ISODDX(10)'))).toBe('TRUEno')
     await book.recalc(() => active.getDefinedName('PLAIN')!.setFormula('LAMBDA(a,a+5)'))
     expect(value(at('=PLAIN(1)'))).toBe(6)
+    // FEE is in the text of WITHFEE only
+    await book.recalc(() => active.getDefinedName('FEE')!.setFormula('Sheet1!$B$2'))
+    expect(value(at('=WITHFEE(2)'))).toBe(10)
   })
 })
