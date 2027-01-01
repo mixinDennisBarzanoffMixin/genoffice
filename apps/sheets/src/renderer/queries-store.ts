@@ -110,6 +110,17 @@ class QueriesStore {
     return next
   }
 
+  /// Resolves once no refresh is writing its rows: a save or a reopen in the middle would hold half of them.
+  async landed(): Promise<void> {
+    for (let last; last !== this.writing;) {
+      last = this.writing
+      await last.then(
+        () => undefined,
+        () => undefined,
+      )
+    }
+  }
+
   private file: string | undefined
 
   /// The workbook's session changed. A save reopens the same file, which keeps

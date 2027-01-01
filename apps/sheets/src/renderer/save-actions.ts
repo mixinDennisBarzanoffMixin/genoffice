@@ -73,6 +73,7 @@ import {
   collectNoteStates,
 } from './univer-sync'
 import { pendingQueries } from './project-queries'
+import { queriesStore } from './queries-store'
 import type { LazyWorkbookState, PinnedClosureCell, UniverRuntime } from './univer-state'
 
 export type WorkbookOpen = {
@@ -355,6 +356,7 @@ async function save(
   defaultName?: string,
   pass = 0,
 ): Promise<SaveOutcome> {
+  await queriesStore.landed()
   const state = ctx.lazyWorkbookRef.current
   // The engine calculates after an edit lands: a save that reads it without
   // waiting would store the results from before the last edit.
@@ -716,6 +718,7 @@ async function save(
         aliases,
       ),
     )
+    await queriesStore.landed()
     if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
     if (result.canceled) {
       if (result.downloaded) {
@@ -798,6 +801,7 @@ async function save(
     ): Promise<SaveOutcome | null> => {
       // A reinstall waits for the open cell, and ending that edit can change rows
       // or sheets: look for late changes only once it is done.
+      await queriesStore.landed()
       await untilTyped()
       await untilCellDone(ctx.univerRef.current, () => ctx.lazyWorkbookRef.current === state)
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
@@ -937,6 +941,7 @@ async function save(
     // The second write failed: the grid holds what it left out and what was done
     // since, so it stays and takes the first write's file, to be saved again.
     const keep = async (): Promise<boolean> => {
+      await queriesStore.landed()
       await untilCellDone(ctx.univerRef.current, () => ctx.lazyWorkbookRef.current === state)
       if (ctx.lazyWorkbookRef.current !== state) return false
       state.flags.reinstall = true

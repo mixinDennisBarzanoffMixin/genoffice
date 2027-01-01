@@ -10,6 +10,7 @@ import {
   MAX_PDF_TEMPLATE_CHARS,
   MAX_SAVE_EDITS,
   MAX_SAVE_EDITS_TOTAL,
+  MAX_SHEET_LINES,
   SAVE_EDITS_CHUNK_JSON_MAX,
   SAVE_EDITS_CHUNK_MAX,
 } from './ipc-channels'
@@ -1489,7 +1490,7 @@ export const workbookStructuralOpSchema = z.union([
       sheetId: z.string().min(1),
       kind: z.enum(['insert-rows', 'remove-rows', 'insert-cols', 'remove-cols']),
       index: z.number().int().nonnegative().max(1_048_575),
-      count: z.number().int().positive().max(10_000),
+      count: z.number().int().positive().max(MAX_SHEET_LINES),
     })
     .strict(),
   z

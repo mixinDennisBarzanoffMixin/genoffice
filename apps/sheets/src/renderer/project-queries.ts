@@ -113,7 +113,7 @@ export async function addQuery(
         range.startColumn < target.startColumn + target.width &&
         range.endColumn >= target.startColumn,
     )
-    if (taken || !emptyRows(worksheet, target.startRow, target.height, target)) {
+    if (taken || !emptyRows(runtime, worksheet, target.startRow, target.height, target)) {
       return { phase: 'failed', reason: 'occupied' }
     }
     const defined = freeName(runtime)
@@ -156,12 +156,13 @@ export function pendingQueries(
     (change): WorkbookSaveRequest['projectQueries'] => {
       if (change.kind === 'tie') return [change]
       const worksheet = runtime?.univerAPI.getActiveWorkbook()?.getSheetBySheetId(change.sheetId)
-      if (!worksheet) return []
+      if (!runtime || !worksheet) return []
       const sheet = worksheet.getSheetName()
       const name = queryDestination(runtime, { id: change.sheetId, name: sheet }, change.defined)
       if (!name) return []
       const target = a1RangeToTarget(reference(name.getFormulaOrRefString()).range, sheet)
-      if (!target || emptyRows(worksheet, target.startRow, target.height, target)) return []
+      if (!target || emptyRows(runtime, worksheet, target.startRow, target.height, target))
+        return []
       return [
         {
           kind: 'add',
