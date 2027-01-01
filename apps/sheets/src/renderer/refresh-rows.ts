@@ -28,13 +28,15 @@ import { journalSuppression, type UniverRuntime, type UniverWorksheet } from './
 /** Cells written at once: a refresh of fewer is one write, as an edit is. */
 const FIRST_CELLS = 6_000
 const MIN_CELLS = 500
-const MAX_CELLS = 30_000
+const MAX_CELLS = 60_000
 /** How long one part may keep the page busy; the next part is sized by what the last one took. */
 const PART_MS = 300
 
 /** Commands that show or select something, or type into the open editor. */
 const VIEWING =
   /^(docs?|formula|ui-sheet)\.|^univer\.command\.copy$|^sheet\.command\.(scroll|set-scroll|move-selection|expand-selection|select-|set-worksheet-activate|change-zoom|set-zoom)/
+
+export type RowStyles = Readonly<Record<string, Pick<ICellData, 's'>>>
 
 export interface RefreshRows {
   readonly runtime: UniverRuntime
@@ -44,8 +46,12 @@ export interface RefreshRows {
   readonly row: number
   readonly column: number
   readonly cells: readonly (readonly ICellData[])[]
-  /** The rows the refresh inserted. Undo takes them out whole, so it need not empty them first. */
-  readonly inserted: { readonly start: number; readonly end: number } | null
+  /** The rows the refresh inserted and what their cells look like. Undo takes them out whole, not emptied first. */
+  readonly inserted: {
+    readonly start: number
+    readonly end: number
+    readonly styles: RowStyles
+  } | null
   /** What the refresh did before, and how many of its undo mutations have to stay last. */
   readonly step: { readonly item: IUndoRedoItem; readonly last: number } | null
   /** Called with the finished undo step, before anything done after the refresh. */
@@ -99,18 +105,16 @@ export async function writeRows(rows: RefreshRows): Promise<boolean> {
 
   const write = (span: Span): void => {
     const numbers = Array.from({ length: span.end - span.start }, (_, index) => span.start + index)
+    const line = (row: number): Record<string, ICellData> => {
+      const styles = fresh(row) ? rows.inserted?.styles : undefined
+      const values = (rows.cells[row - rows.row] as readonly ICellData[]).map((cell, index) => {
+        const column = rows.column + index
+        return [column, { ...styles?.[column], ...cell }] as const
+      })
+      return { ...styles, ...Object.fromEntries(values) }
+    }
     const matrix = (list: readonly number[]) =>
-      Object.fromEntries(
-        list.map((row) => [
-          row,
-          Object.fromEntries(
-            (rows.cells[row - rows.row] as readonly ICellData[]).map((cell, index) => [
-              rows.column + index,
-              cell,
-            ]),
-          ),
-        ]),
-      )
+      Object.fromEntries(list.map((row) => [row, line(row)]))
     const params = { unitId, subUnitId, cellValue: matrix(numbers) }
     const before = new Map(numbers.map((row) => [row, heights.tallest(row, rows.column, end)]))
     const old = SetRangeValuesUndoMutationFactory(injector as IAccessor, {

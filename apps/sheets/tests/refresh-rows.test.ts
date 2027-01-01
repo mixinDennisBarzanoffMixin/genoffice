@@ -129,6 +129,21 @@ describe('writeRows', () => {
     expect([at(0, 0), at(9_000, 1), at(ROWS - 1, 0)]).toEqual(['old', 'stale', undefined])
   })
 
+  it('gives inserted rows their styles, and undo leaves taking them out to the insert', async () => {
+    const { rows, worksheet, commands, at } = open()
+    const styles = { 0: { s: { bl: BooleanNumber.TRUE } }, 4: { s: { it: BooleanNumber.TRUE } } }
+    await writeRows({
+      ...rows,
+      cells: rows.cells.slice(0, 4),
+      inserted: { start: 2, end: 4, styles },
+    })
+    const style = (row: number, column: number) => worksheet.getRange(row, column).getCellStyle()
+    expect([style(3, 0)?.bold, style(3, 4)?.italic, at(3, 0)]).toEqual([true, true, 'name 3'])
+    expect(style(1, 0)?.bold).toBeFalsy()
+    await commands.executeCommand(UndoCommand.id)
+    expect([at(0, 0), at(1, 0), at(3, 0)]).toEqual(['old', undefined, 'name 3'])
+  })
+
   it('stops when the workbook goes away in the middle, and says so', async () => {
     const { rows, at } = open()
     let here = true

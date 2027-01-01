@@ -22,7 +22,7 @@ import { growGridTo } from './grid-growth'
 import { ensureRowsLoaded, resizeTable } from './table-design-actions'
 import { effectiveSheetProtection } from './sheet-protection'
 import { isCellEditing, type UniverRuntime, type UniverWorksheet } from './univer-state'
-import { writeRows } from './refresh-rows'
+import { writeRows, type RowStyles } from './refresh-rows'
 import { queriesStore, type QueryFailure, type QueryState } from './queries-store'
 import {
   a1,
@@ -99,8 +99,19 @@ function selectedCells(runtime: UniverRuntime, worksheet: UniverWorksheet) {
     .getSelectionsOfWorksheet(sheet.getSheetId())
 }
 
+/** The styles of one row's cells by column, for rows inserted below it to look the same, as in Excel. */
+function rowStyles(worksheet: UniverWorksheet, row: number): RowStyles {
+  const cells = worksheet.getSheet().getCellMatrix().getMatrix()[row]
+  return Object.fromEntries(
+    Object.entries(cells ?? {}).flatMap(([column, cell]) =>
+      cell?.s ? [[column, { s: cell.s }] as const] : [],
+    ),
+  )
+}
+
 /**
- * Inserts rows that look like the one above them, as Excel does, and leaves the selection on the cells it was on.
+ * Inserts empty rows and leaves the selection on the cells it was on. Their styles come with the cells: for a
+ * large refresh they are as much to write as the values.
  * False when a protected sheet or a PivotTable cancels it, which it does without throwing.
  */
 function insertRows(
@@ -113,11 +124,6 @@ function insertRows(
   const unitId = sheet.getUnitId()
   const subUnitId = sheet.getSheetId()
   const selected = selectedCells(runtime, worksheet)
-  // Every new row has the styles of this one; the rows share them, for nothing changes a cell in place.
-  const above = Object.entries(sheet.getCellMatrix().getMatrix()[at - 1] ?? {}).flatMap(
-    ([column, cell]) => (cell?.s ? [[column, { s: cell.s }] as const] : []),
-  )
-  const styles = Object.fromEntries(above)
   const rows = sheet.getRowCount()
   runtime.univerAPI.syncExecuteCommand(InsertRowByRangeCommand.id, {
     unitId,
@@ -129,13 +135,6 @@ function insertRows(
       startColumn: 0,
       endColumn: sheet.getColumnCount() - 1,
     },
-    ...(above.length > 0
-      ? {
-          cellValue: Object.fromEntries(
-            Array.from({ length: count }, (_, index) => [at + index, styles]),
-          ),
-        }
-      : {}),
   })
   if (sheet.getRowCount() === rows) return false
   const moved = (row: number): number => (row >= at ? row + count : row)
@@ -316,7 +315,11 @@ async function land(
   const written = await writeRows({
     runtime,
     worksheet,
-    current: () => ctx.tables.lazyWorkbookRef.current === state,
+    current: () =>
+      ctx.tables.univerRef.current?.univerAPI
+        .getActiveWorkbook()
+        ?.getSheetBySheetId(sheetId)
+        ?.getSheet() === worksheet.getSheet(),
     row: plan.startRow,
     column: target.startColumn,
     cells: [
@@ -328,7 +331,7 @@ async function land(
         Array.from({ length: target.width }, () => cleared),
       ),
     ],
-    inserted: insert ? { start: at, end: at + extra } : null,
+    inserted: insert ? { start: at, end: at + extra, styles: rowStyles(worksheet, at - 1) } : null,
     step: step && step !== previous ? { item: step, last } : null,
     finish: (item) => {
       const sheet = worksheet.getSheet()
