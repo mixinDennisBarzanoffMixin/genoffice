@@ -1426,6 +1426,16 @@ export function getScrollAnchor(
   }
 }
 
+/// True when every file cell of `sheetId` is already installed in Univer and
+/// no unmaterialized bulk fill or pending decoration still needs streaming.
+function isFullyResident(state: LazyWorkbookState, sheetId: string): boolean {
+  return (
+    state.flags.preloadComplete &&
+    !state.decorationsPendingSheets.has(sheetId) &&
+    !state.editJournal.bulkConstantFills.get(sheetId)?.length
+  )
+}
+
 export async function loadVisibleRange(
   runtime: UniverRuntime,
   lazyWorkbookRef: { current: LazyWorkbookState | null },
@@ -1437,6 +1447,7 @@ export async function loadVisibleRange(
   const state = lazyWorkbookRef.current
   if (!state) return
   const sheetId = worksheet.getSheetId()
+  if (isFullyResident(state, sheetId)) return
   const sheet = lazySheetMeta(state, sheetId)
   if (!sheet) return
   // Data bounds are screen-space: structural operations shift the extent.
@@ -4056,6 +4067,7 @@ async function stream(
   const state = lazyWorkbookRef.current
   if (!state) return
   const sheetId = worksheet.getSheetId()
+  if (isFullyResident(state, sheetId)) return
   const session = state.file.sessionId
   const loaded = state.loadedRanges.get(sheetId)
   // A range loaded before the sidecar finished indexing came without the
@@ -4495,7 +4507,9 @@ export async function ensureLazyRangeLoaded(
 ): Promise<boolean> {
   const initialState = lazyWorkbookRef.current
   if (!initialState) return false
-  const extent = lazySheetScreenExtent(initialState, worksheet.getSheetId())
+  const sheetId = worksheet.getSheetId()
+  if (isFullyResident(initialState, sheetId)) return true
+  const extent = lazySheetScreenExtent(initialState, sheetId)
   if (
     !extent ||
     range.startRow < 0 ||

@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 import { CommandType, ICommandService, IUndoRedoService, LogLevel, Univer } from '@univerjs/core'
-import { UniverSheetsPlugin } from '@univerjs/sheets'
+import { SetSelectionsOperation, UniverSheetsPlugin } from '@univerjs/sheets'
 import '@univerjs/sheets/facade'
 import { FUniver } from '@univerjs/core/lib/facade'
 import { describe, expect, it, vi } from 'vitest'
 
-import { installGridGrowth, nextGridGrowth, visibleAhead } from '../src/renderer/grid-growth'
+import {
+  installGridGrowth,
+  nextGridGrowth,
+  selectionGridTarget,
+  visibleAhead,
+} from '../src/renderer/grid-growth'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 
 /// A blank workbook's grid, and a viewport parked at A1.
@@ -290,5 +295,37 @@ describe('grid growth and the undo stack', () => {
     worksheet.setColumnCount(52)
     expect(worksheet.getMaxColumns()).toBe(52)
     expect(undoStackLength(undoRedoService)).toBe(1)
+  })
+
+  it('grows the grid before SetSelectionsOperation selects a cell below the last row (#1814)', () => {
+    const { univer, univerAPI, commandService, undoRedoService, worksheet } = bootBlankWorkbook()
+    const dispose = installGridGrowth({ univer, univerAPI } as unknown as UniverRuntime)
+    try {
+      commandService.syncExecuteCommand(SetSelectionsOperation.id, {
+        unitId: UNIT_ID,
+        subUnitId: SHEET_ID,
+        selections: [
+          {
+            range: { startRow: 40899, endRow: 40899, startColumn: 0, endColumn: 0 },
+            primary: null,
+            style: null,
+          },
+        ],
+      })
+      expect(worksheet.getMaxRows()).toBeGreaterThanOrEqual(40900)
+      expect(worksheet.getRange(40899, 0, 1, 1).getRow()).toBe(40899)
+      expect(undoStackLength(undoRedoService)).toBe(0)
+    } finally {
+      dispose()
+    }
+  })
+
+  it('ignores out-of-Excel-bounds or invalid selection coordinates without growing', () => {
+    expect(
+      selectionGridTarget([{ range: { endRow: 2_000_000, endColumn: 20_000 } }], 1000, 26),
+    ).toBeNull()
+    expect(
+      selectionGridTarget([{ range: { endRow: Number.NaN, endColumn: -1 } }], 1000, 26),
+    ).toBeNull()
   })
 })
