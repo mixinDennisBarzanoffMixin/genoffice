@@ -1878,6 +1878,7 @@ export function App({
     footnotes.some((note) => note.zoteroField) || endnotes.some((note) => note.zoteroField)
   const [zoteroInstalled, setZoteroInstalled] = useState(false)
   useEffect(() => {
+    if (browserHost) return
     let live = true
     const check = () =>
       void window.desktop.zoteroAvailable?.().then((found) => live && setZoteroInstalled(found))
@@ -1888,7 +1889,7 @@ export function App({
       live = false
       window.removeEventListener('focus', check)
     }
-  }, [])
+  }, [browserHost])
   const [showZoteroQuickCite, setShowZoteroQuickCite] = useState(false)
   const [showZoteroLibrary, setShowZoteroLibrary] = useState(false)
   const [zoteroAutoRefresh, setZoteroAutoRefreshState] = useState(loadZoteroAutoRefresh)
@@ -4465,36 +4466,35 @@ export function App({
     zoteroControllerRef.current = null
   }, [editor])
 
-  useEffect(
-    () =>
-      window.desktop.onZoteroRequest(async (request) => {
-        try {
-          const activeEditor = editorRef.current
-          if (!activeEditor) throw new Error('No active GenOffice document')
-          const controller =
-            zoteroControllerRef.current ??
-            new ZoteroDocumentController(activeEditor, {
-              get: () => zoteroDocumentDataRef.current,
-              set: (value) => {
-                // a Refresh writes the preferences back unchanged: that is not an edit to save
-                if (value === zoteroDocumentDataRef.current) return
-                setZoteroDocumentData(value)
-                setZoteroDocumentDataDirty(true)
-              },
-            })
-          zoteroControllerRef.current = controller
-          const result = await controller.handle(request)
-          window.desktop.respondToZotero({ requestId: request.requestId, ok: true, result })
-        } catch (error) {
-          window.desktop.respondToZotero({
-            requestId: request.requestId,
-            ok: false,
-            error: error instanceof Error ? error.message : String(error),
+  useEffect(() => {
+    if (browserHost) return
+    return window.desktop.onZoteroRequest(async (request) => {
+      try {
+        const activeEditor = editorRef.current
+        if (!activeEditor) throw new Error('No active GenOffice document')
+        const controller =
+          zoteroControllerRef.current ??
+          new ZoteroDocumentController(activeEditor, {
+            get: () => zoteroDocumentDataRef.current,
+            set: (value) => {
+              // a Refresh writes the preferences back unchanged: that is not an edit to save
+              if (value === zoteroDocumentDataRef.current) return
+              setZoteroDocumentData(value)
+              setZoteroDocumentDataDirty(true)
+            },
           })
-        }
-      }),
-    [setZoteroDocumentData],
-  )
+        zoteroControllerRef.current = controller
+        const result = await controller.handle(request)
+        window.desktop.respondToZotero({ requestId: request.requestId, ok: true, result })
+      } catch (error) {
+        window.desktop.respondToZotero({
+          requestId: request.requestId,
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    })
+  }, [browserHost, setZoteroDocumentData])
 
   // Refresh on Open: once per opened document, after all of it has streamed in
   const zoteroRefreshedGenerationRef = useRef(-1)
@@ -12209,7 +12209,7 @@ export function App({
         zoteroNoteFields={zoteroNoteFields}
         zoteroLibraryOpen={showZoteroLibrary}
         zoteroAutoRefresh={zoteroAutoRefresh}
-        showZotero={zoteroInstalled || zoteroDocumentData !== '' || zoteroNoteFields}
+        showZotero={!browserHost && (zoteroInstalled || zoteroDocumentData !== '' || zoteroNoteFields)}
         zoom={Math.round(zoom)}
         darkPage={darkPage}
         tabRequest={ribbonTabRequest}
