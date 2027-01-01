@@ -1685,11 +1685,14 @@ body.vib .slide-list {
   color: var(--text-dim);
   background: var(--slides-statusbar-bg);
   border-top: 1px solid var(--slides-statusbar-border);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .status-left {
   display: flex;
   align-items: center;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6820,11 +6823,15 @@ button.selection-pane-twisty.open {
    * the gap itself tells them apart — they act on different things */
   gap: 8px;
   margin-bottom: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   white-space: nowrap;
 }
 
 .stage-ai-group {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   padding: 3px 5px;
   background: var(--surface);
@@ -7385,6 +7392,8 @@ button.selection-pane-twisty.open {
 
 .reading-bar {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 12px;
 }

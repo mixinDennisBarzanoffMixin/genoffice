@@ -347,6 +347,7 @@ export {
   type AlignRect,
 } from './align'
 export { createBlankPptx } from './blank'
+export { createNewPptx } from './new-deck'
 export {
   BUILTIN_TABLE_STYLES,
   builtinTableStyleName,

@@ -190,7 +190,7 @@ export const COMMANDS = {
   'format-object': { menuKey: 'menuFormatObject', accelerator: { mac: 'Shift+Cmd+1' } },
   'format-equation-options': { menuKey: 'menuEquationOptions' },
   'format-selection-pane': { menuKey: 'menuSelectionPane', accelerator: { mac: 'Alt+Cmd+U' } },
-  'paragraph-dialog': { menuKey: 'menuParagraph', accelerator: 'Alt+CmdOrCtrl+M' },
+  'paragraph-dialog': { menuKey: 'menuParagraph', accelerator: { mac: 'Alt+Cmd+M' } },
   bold: { menuKey: 'menuBold', accelerator: 'CmdOrCtrl+B' },
   italic: { menuKey: 'menuItalic', accelerator: 'CmdOrCtrl+I' },
   underline: { menuKey: 'menuUnderline', accelerator: 'CmdOrCtrl+U' },

@@ -75,6 +75,8 @@ describe('shortcut registry', () => {
     // platform-specific keys come from the explicit override, not a rewrite
     expect(win('endnote')).toBe('Ctrl+Alt+D')
     expect(shortcutKeys(byId.get('endnote')!, true)).toBe('⌥⌘E')
+    expect(win('comment')).toBe('Ctrl+Alt+M')
+    expect(win('paragraph-dialog')).toBe('')
   })
 
   it('lists every menu accelerator', () => {
@@ -122,7 +124,7 @@ describe('shortcut registry', () => {
       checked++
       expect(listed.get(toChord(accelerator, isMac)!), `${accelerator} of ${id}`).toBe(id)
     }
-    expect(checked).toBe(isMac ? 14 : 1)
+    expect(checked).toBe(isMac ? 15 : 1)
   })
 
   it('gives Shift+Cmd+G to Find Previous on the Mac and keeps Word Count on Ctrl+Shift+G elsewhere', () => {

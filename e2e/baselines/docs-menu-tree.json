@@ -651,7 +651,7 @@
       },
       {
         "label": "Paragraph…",
-        "accelerator": "Alt+CmdOrCtrl+M"
+        "accelerator": "Alt+Cmd+M"
       },
       {
         "label": "Document…"
