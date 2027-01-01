@@ -4506,7 +4506,9 @@ export async function ensureLazyRangeLoaded(
 ): Promise<boolean> {
   const initialState = lazyWorkbookRef.current
   if (!initialState) return false
-  const extent = lazySheetScreenExtent(initialState, worksheet.getSheetId())
+  const sheetId = worksheet.getSheetId()
+  if (isFullyResident(initialState, sheetId)) return true
+  const extent = lazySheetScreenExtent(initialState, sheetId)
   if (
     !extent ||
     range.startRow < 0 ||
