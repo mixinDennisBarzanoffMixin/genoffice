@@ -8,6 +8,10 @@ declare global {
     desktop: DesktopApi
     projectApi: ProjectApi
   }
+  interface Clipboard {
+    /** Chromium gives these formats as they were written, without its cleaning */
+    read(options: { unsanitized: string[] }): Promise<ClipboardItem[]>
+  }
 }
 
 export {}

@@ -82,6 +82,9 @@ function copy(lexer: LexerNode, names: ReadonlyMap<string, string>): LexerNode {
   return node(renamed(lexer.getToken(), names), children)
 }
 
+/** A copy of a formula: the lexer hands the same tree to the engine, which changes it. */
+export const copied = (lexer: LexerNode) => copy(lexer, new Map())
+
 /** The lambda a node is, called or not. */
 function lambda(made: LexerNode): Lambda {
   const children = (made.getChildren() as LexerNode[]).filter(
@@ -177,7 +180,7 @@ function wholeAxis(end: Child) {
 
 /** Whether a formula has a LET or a LAMBDA, which is where Univer needs the help. */
 const needsRewrite = (lexer: LexerNode): boolean =>
-  ['LET', 'LAMBDA'].includes(word(lexer.getToken())) ||
+  ['LET', 'LAMBDA'].includes(parts(lexer.getToken()).name) ||
   lexer.getChildren().some((child: Child) => child instanceof LexerNode && needsRewrite(child))
 
 /** Whether an expression still names `name`. */
@@ -314,8 +317,7 @@ export function computesNamedCalls(formula: string): boolean {
   // without a LET or a LAMBDA nothing is written out
   if (!/\b(?:LET|LAMBDA)\s*\(/i.test(formula)) return false
   const tree = new LexerTreeBuilder().treeBuilder(`=${formula.replace(/^=/, '')}`)
-  // the lexer hands the same tree to the engine, so the check rewrites a copy
-  return tree instanceof LexerNode && rewrite(copy(tree, new Map()))
+  return tree instanceof LexerNode && rewrite(copied(tree))
 }
 
 export function installLetCalls(): { dispose(): void } {

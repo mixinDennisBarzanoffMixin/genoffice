@@ -25,7 +25,8 @@ export type PasteChoice = PasteMode | 'picture'
 export async function readClipboardPayload(): Promise<ClipboardPayload> {
   const payload: ClipboardPayload = { html: '', text: '', image: null }
   try {
-    for (const item of await navigator.clipboard.read()) {
+    // the browser's cleaned HTML has lost Word's list marks; Ctrl+V gets it as written too
+    for (const item of await navigator.clipboard.read({ unsanitized: ['text/html'] })) {
       if (!payload.text && item.types.includes('text/plain')) {
         payload.text = await (await item.getType('text/plain')).text()
       }
