@@ -130,6 +130,24 @@ describe('PageFootnotes — end-of-document footnote list', () => {
     expect(container.querySelector('.page-notes')).toBeNull()
     unmount()
   })
+
+  it('anchors above the bottom margin when print-layout box geometry is supplied', () => {
+    const { container, unmount } = render(
+      createElement(PageFootnotes, {
+        notes: [note('a', 'last page note')],
+        skipIds: new Set<string>(),
+        box: { left: 96, width: 600, bottom: 121 },
+        onEdit: () => {},
+        onDelete: () => {},
+      }),
+    )
+    const el = container.querySelector('.page-notes') as HTMLElement
+    expect(el.classList.contains('page-notes-anchored')).toBe(true)
+    expect(el.style.left).toBe('96px')
+    expect(el.style.width).toBe('600px')
+    expect(el.style.bottom).toBe('121px')
+    unmount()
+  })
 })
 
 describe('endnotesAnchorY — flow-end anchor for the endnote area', () => {

@@ -6340,8 +6340,7 @@ th[data-rev-fmt] {
    the estimated height differs from actual rendering by pixels, so overflow into the bottom-margin area is allowed (no clipping) */
 .page-gap-notes {
   position: absolute;
-  /* small offset keeps the separator off the last line's descenders when the break lands mid-paragraph */
-  top: 5px;
+  top: 0;
   overflow: visible;
   box-sizing: border-box;
   pointer-events: auto;
@@ -15176,7 +15175,7 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
   position: relative;
   box-sizing: border-box;
   width: var(--last-page-w, var(--page-w, 816px));
-  margin: -100px auto 0;
+  margin: 16px auto 0;
   margin-left: var(--last-page-x, auto);
   padding: 8px 96px 28px;
   background: var(--page-bg, var(--docs-paper));
@@ -15185,14 +15184,27 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
   color: var(--docs-paper-ink-dim);
 }
 
+/* Word: last-page footnotes sit inside the last page's content column above the
+   effective bottom margin, never overlapping the footer or page number */
+.page-notes-anchored {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-size: 10pt;
+  font-family: Calibri, Carlito, 'Carlito GO', sans-serif;
+  line-height: 1.3;
+  z-index: 1;
+}
+
 /* canvas twin of the pv separators: Word's 2in rule, drawn at the row's bottom */
 .page-notes::before {
   content: '';
   display: block;
   width: min(2in, 100%);
-  height: 11px;
+  height: var(--note-sep-rule, 11px);
   border-bottom: 1px solid var(--docs-paper-ink-faint);
-  margin-bottom: 6px;
+  margin-bottom: calc(var(--note-sep-h, 16px) - var(--note-sep-rule, 11px) - 1px);
 }
 
 /* endnotes follow the footnote block as their own area: cancel the pull-up overlap and stack below */

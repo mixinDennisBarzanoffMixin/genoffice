@@ -549,7 +549,8 @@ export function PaginationPreview({
           s.settings.vAlign === 'center' ||
           s.settings.vAlign === 'bottom' ||
           sectionVertical(s.settings),
-      )
+      ) ||
+      pm.querySelector('.doc-col-block') !== null
     if (measureNeutralize) pm.classList.add('measuring-columns')
     try {
       const origin = canvasFlowOrigin(pm, canvasTop, factor)
@@ -1621,22 +1622,31 @@ export function PaginationPreview({
                     </div>
                   </div>
                 )}
-                {notes.length > 0 && (
-                  <div
-                    className="pv-footnotes"
-                    style={{
-                      left: mL,
-                      width: pageW - mL - mR,
-                      height: notesH,
-                      ...separatorVars('footnote'),
-                      ...(noteCols
-                        ? { '--note-col-w': `${noteColumnWidth(pageW - mL - mR, noteCols)}px` }
-                        : {}),
-                      ...(noteArea.top === null
-                        ? { bottom: twipsToPx(s.marginBottom) }
-                        : { top: noteArea.top }),
-                    }}
-                  >
+                {notes.length > 0 &&
+                  (() => {
+                    const avail = Math.max(
+                      noteSeparatorPx('footnote') + 18,
+                      contentH - headerH - Math.min(Math.max(0, slice.end - slice.start), contentH),
+                    )
+                    const clip = notesH > avail + 1
+                    const cap = clip ? avail : notesH
+                    return (
+                      <div
+                        className="pv-footnotes"
+                        style={{
+                          left: mL,
+                          width: pageW - mL - mR,
+                          ...(noteCols || clip ? { height: cap } : { minHeight: notesH }),
+                          ...(clip ? { overflow: 'hidden' } : {}),
+                          ...separatorVars('footnote'),
+                          ...(noteCols
+                            ? { '--note-col-w': `${noteColumnWidth(pageW - mL - mR, noteCols)}px` }
+                            : {}),
+                          ...(noteArea.top === null
+                            ? { bottom: mBottom }
+                            : { top: noteArea.top }),
+                        }}
+                      >
                     {((rows) =>
                       noteCols ? (
                         <div
@@ -1706,8 +1716,9 @@ export function PaginationPreview({
                         </div>
                       )),
                     )}
-                  </div>
-                )}
+                      </div>
+                    )
+                  })()}
                 {(() => {
                   // endnotes: immediately after the body's end, placed on pages per the slices, may continue across pages
                   const rows = endnoteRows.filter(
