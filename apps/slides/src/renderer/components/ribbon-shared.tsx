@@ -267,7 +267,7 @@ export function LayoutList({
                   <span>
                     {ph.type === 'title' || ph.type === 'ctrTitle'
                       ? 'T'
-                      : ph.type === 'body' || ph.type === 'obj'
+                      : !ph.type || ph.type === 'body' || ph.type === 'obj'
                         ? '≡'
                         : ''}
                   </span>

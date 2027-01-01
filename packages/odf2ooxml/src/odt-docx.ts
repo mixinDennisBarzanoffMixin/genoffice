@@ -334,7 +334,7 @@ export async function convertOdtToDocx(odt: Uint8Array): Promise<OdtToDocxResult
     blocks.push({ kind: 'generated', block: { type: 'paragraph', runs: [] } })
   }
 
-  const parsed = await parseDocx(await buildBlankDocx())
+  const parsed = await parseDocx(await buildBlankDocx({ plainHeadings: true }))
   const docx = await saveDocx(parsed, blocks, {
     ...(section ? { section } : {}),
     ...(numbering.length > 0 ? { numbering: { newDefs: numbering } } : {}),

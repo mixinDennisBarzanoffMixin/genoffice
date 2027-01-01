@@ -159,7 +159,8 @@ const EMPTY_SPTREE =
   '<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
 
 /**
- * One empty placeholder shape (<p:sp>) slice: explicit xfrm + empty paragraph
+ * One empty placeholder shape (<p:sp>) slice: explicit xfrm + empty paragraph whose
+ * mark is stated, which gives the text typed into it the layout's size at once
  * (like a new PowerPoint slide; the click hint is drawn by the edit canvas, not persisted).
  */
 export function placeholderSpXml(
@@ -176,7 +177,7 @@ export function placeholderSpXml(
     `<p:nvPr><p:ph${typeAttr}${idxAttr}/></p:nvPr>` +
     `</p:nvSpPr>` +
     `<p:spPr><a:xfrm><a:off x="${ph.x}" y="${ph.y}"/><a:ext cx="${ph.cx}" cy="${ph.cy}"/></a:xfrm></p:spPr>` +
-    `<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>` +
+    `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody>` +
     `</p:sp>`
   )
 }
