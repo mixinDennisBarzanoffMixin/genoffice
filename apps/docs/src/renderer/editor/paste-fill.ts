@@ -14,6 +14,7 @@ import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 import { defaultParagraphStyleId, headingStyleId } from '../style-gallery'
 import type { PastedList } from './paste-word-lists'
 import { TRACK_IGNORE } from './revisions'
+import { PHASED_APPEND } from './streaming-tail-guard'
 import { touchesNode } from './touched-blocks'
 
 type Kind = 'bullet' | 'ordered'
@@ -26,6 +27,9 @@ export interface PasteFillHost {
   styles(): Map<string, StyleInfo> | undefined
   defineStyle(up: StyleUpsert): void
 }
+
+/** marks a transaction that loads a file or takes back an edit: nothing in it was pasted */
+const NOT_PASTED = ['preventUpdate', PHASED_APPEND, 'history$']
 
 const isListItem = (node: PmNode): boolean => node.type.name === 'docListItem'
 /** a heading whose look saving takes from its level's style */
@@ -80,9 +84,7 @@ export function pasteFill(host: PasteFillHost): Plugin {
   return new Plugin({
     key: new PluginKey('pasteFill'),
     appendTransaction(transactions, _old, state) {
-      // opening a file changes nothing in it, and undo and redo bring back what was there
-      if (transactions.some((tr) => tr.getMeta('preventUpdate') || tr.getMeta('history$')))
-        return null
+      if (transactions.some((tr) => NOT_PASTED.some((key) => tr.getMeta(key)))) return null
       // both can only appear in a range a step touched: walking the whole document on
       // every keystroke made long documents lag (issue #2781)
       const edits = transactions.filter((tr) => tr.docChanged)
