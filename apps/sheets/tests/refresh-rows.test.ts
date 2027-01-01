@@ -24,6 +24,8 @@ import { UniverSheetsDataValidationPlugin } from '@univerjs/sheets-data-validati
 import '@univerjs/sheets-data-validation/facade'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { afterTask } from '../src/renderer/after-task'
+import { overWholeRows, queriesStore } from '../src/renderer/queries-store'
 import { writeRows, type RefreshRows } from '../src/renderer/refresh-rows'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 
@@ -90,7 +92,7 @@ describe('writeRows', () => {
     const { rows, at, commands } = open()
     const finish = vi.fn()
     const done = writeRows({ ...rows, finish })
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await afterTask()
     expect(at(0, 0)).toBe('name 0')
     expect(at(ROWS - 1, 0)).toBeUndefined()
     expect(await done).toBe(true)
@@ -119,7 +121,7 @@ describe('writeRows', () => {
   it('writes the rest before an undo or a row change runs', async () => {
     const { rows, at, commands, worksheet } = open()
     const done = writeRows(rows)
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await afterTask()
     worksheet.deleteRow(0)
     expect(at(ROWS - 2, 0)).toBe(`name ${ROWS - 1}`)
     await done
@@ -127,6 +129,16 @@ describe('writeRows', () => {
     await commands.executeCommand(UndoCommand.id)
     await commands.executeCommand(UndoCommand.id)
     expect([at(0, 0), at(9_000, 1), at(ROWS - 1, 0)]).toEqual(['old', 'stale', undefined])
+  })
+
+  it('writes the rest before an action reads the cells it is about to write', async () => {
+    const { rows, at } = open()
+    const done = writeRows(rows)
+    await afterTask()
+    expect(at(ROWS - 1, 0)).toBeUndefined()
+    expect(overWholeRows(() => at(ROWS - 1, 0))()).toBe(`name ${ROWS - 1}`)
+    expect(await done).toBe(true)
+    expect(queriesStore.rest).toBeNull()
   })
 
   it('gives inserted rows their styles, and undo leaves taking them out to the insert', async () => {
@@ -149,7 +161,7 @@ describe('writeRows', () => {
     let here = true
     const finish = vi.fn()
     const done = writeRows({ ...rows, finish, current: () => here })
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await afterTask()
     here = false
     expect(await done).toBe(false)
     expect(at(0, 0)).toBe('name 0')
@@ -172,5 +184,22 @@ describe('writeRows', () => {
     expect(sheet.getRowHeight(1)).toBe(40)
     expect(sheet.getRowHeight(2)).toBe(33)
     expect(sheet.getSnapshot().rowData[3]).toBeUndefined()
+  })
+})
+
+describe('landed', () => {
+  it('waits again for rows that began to land while it was settling', async () => {
+    const order: string[] = []
+    const land = (name: string) =>
+      queriesStore.write(async () => {
+        await afterTask()
+        order.push(name)
+      })
+    void land('first')
+    await queriesStore.landed(async () => {
+      order.push('settled')
+      if (order.length === 2) void land('second')
+    })
+    expect(order).toEqual(['first', 'settled', 'second', 'settled'])
   })
 })

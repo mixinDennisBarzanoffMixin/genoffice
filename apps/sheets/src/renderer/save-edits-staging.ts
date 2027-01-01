@@ -4,6 +4,7 @@ import {
   SAVE_EDITS_CHUNK_SIZE,
   SAVE_EDITS_INLINE_MAX,
 } from '../shared/ipc-channels'
+import { afterTask } from './after-task'
 
 /// The slice of desktopApi the staging step needs (injectable for tests).
 export interface SaveEditsTransferApi {
@@ -51,7 +52,7 @@ export async function stageEditsForSave(
   try {
     for (let start = 0, seq = 0; start < edits.length; start += SAVE_EDITS_CHUNK_SIZE, seq += 1) {
       // Lets through what was typed while the last chunk was read.
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await afterTask()
       await api.sendSaveEditsChunk({
         sessionId,
         transferId,

@@ -22,6 +22,8 @@ import {
   SetWorksheetRowAutoHeightMutationFactory,
   SheetInterceptorService,
 } from '@univerjs/sheets'
+import { afterTask } from './after-task'
+import { queriesStore } from './queries-store'
 import { rowHeights } from './refresh-row-heights'
 import { journalSuppression, type UniverRuntime, type UniverWorksheet } from './univer-state'
 
@@ -34,7 +36,7 @@ const PART_MS = 300
 
 /** Commands that show or select something, or type into the open editor. */
 const VIEWING =
-  /^(docs?|formula|ui-sheet)\.|^univer\.command\.copy$|^sheet\.command\.(scroll|set-scroll|move-selection|expand-selection|select-|set-worksheet-activate|change-zoom|set-zoom)/
+  /^(docs?|formula|ui-sheet)\.|^sheet\.command\.(scroll|set-scroll|move-selection|expand-selection|select-|set-worksheet-activate|change-zoom|set-zoom)/
 
 export type RowStyles = Readonly<Record<string, Pick<ICellData, 's'>>>
 
@@ -71,8 +73,6 @@ function touched(params: unknown): Span | null {
   return null
 }
 
-const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
-
 /** False when the workbook went away before every row was written. */
 export async function writeRows(rows: RefreshRows): Promise<boolean> {
   const injector = rows.runtime.univer.__getInjector()
@@ -104,23 +104,28 @@ export async function writeRows(rows: RefreshRows): Promise<boolean> {
   }
 
   const write = (span: Span): void => {
-    const numbers = Array.from({ length: span.end - span.start }, (_, index) => span.start + index)
-    const line = (row: number): Record<string, ICellData> => {
-      const styles = fresh(row) ? rows.inserted?.styles : undefined
-      const values = (rows.cells[row - rows.row] as readonly ICellData[]).map((cell, index) => {
-        const column = rows.column + index
-        return [column, { ...styles?.[column], ...cell }] as const
+    const lines = rows.cells
+      .slice(span.start - rows.row, span.end - rows.row)
+      .map((cells, index) => {
+        const row = span.start + index
+        const styles = fresh(row) ? rows.inserted?.styles : undefined
+        const values = cells.map((cell, offset) => {
+          const column = rows.column + offset
+          return [column, { ...styles?.[column], ...cell }] as const
+        })
+        return {
+          row,
+          value: { ...styles, ...Object.fromEntries(values) },
+          before: heights.tallest(row, rows.column, end),
+        }
       })
-      return { ...styles, ...Object.fromEntries(values) }
-    }
-    const matrix = (list: readonly number[]) =>
-      Object.fromEntries(list.map((row) => [row, line(row)]))
-    const params = { unitId, subUnitId, cellValue: matrix(numbers) }
-    const before = new Map(numbers.map((row) => [row, heights.tallest(row, rows.column, end)]))
+    const matrix = (list: typeof lines) =>
+      Object.fromEntries(list.map((line) => [line.row, line.value]))
+    const params = { unitId, subUnitId, cellValue: matrix(lines) }
     const old = SetRangeValuesUndoMutationFactory(injector as IAccessor, {
       unitId,
       subUnitId,
-      cellValue: matrix(numbers.filter((row) => !fresh(row))),
+      cellValue: matrix(lines.filter((line) => !fresh(line.row))),
     })
     commands.syncExecuteCommand(SetRangeValuesMutation.id, params)
     // What Univer's own command does with a written cell besides: links, formats and the like.
@@ -129,8 +134,8 @@ export async function writeRows(rows: RefreshRows): Promise<boolean> {
     const info = {
       unitId,
       subUnitId,
-      rowsAutoHeightInfo: numbers.flatMap((row) => {
-        const fitted = heights.fitted(row, rows.column, end, before.get(row) as number)
+      rowsAutoHeightInfo: lines.flatMap((line) => {
+        const fitted = heights.fitted(line.row, rows.column, end, line.before)
         return fitted ? [fitted] : []
       }),
     }
@@ -159,27 +164,32 @@ export async function writeRows(rows: RefreshRows): Promise<boolean> {
       ])
       .filter((part) => part.start < part.end)
     writing = true
-    due.forEach(write)
-    writing = false
+    try {
+      due.forEach(write)
+    } finally {
+      writing = false
+    }
     if (left.length === 0 && item) rows.finish(item)
   }
+
+  const all = (): void => take({ start: 0, end: Infinity })
 
   const ahead = commands.beforeCommandExecuted(
     (info: ICommandInfo, options?: IExecutionOptions) => {
       if (writing || left.length === 0 || info.type !== CommandType.COMMAND) return
       if (journalSuppression.active || options?.fromFormula || VIEWING.test(info.id)) return
       if (!rows.current()) return
-      if (info.id !== SetRangeValuesCommand.id) return take({ start: 0, end: Infinity })
+      if (info.id !== SetRangeValuesCommand.id) return all()
       const params = info.params as { subUnitId?: string } | undefined
       if (params?.subUnitId !== undefined && params.subUnitId !== subUnitId) return
       const span = touched(params)
-      take(span ? span : { start: 0, end: Infinity })
+      return span ? take(span) : all()
     },
   )
   const run = async (): Promise<boolean> => {
     if (left.length === 0 && item) rows.finish(item)
     let size = FIRST_CELLS
-    if (rows.cells.length * width > size) await pause()
+    if (rows.cells.length * width > size) await afterTask()
     for (let next = left[0]; next; next = left[0]) {
       if (!rows.current()) return false
       const began = performance.now()
@@ -188,9 +198,15 @@ export async function writeRows(rows: RefreshRows): Promise<boolean> {
         MAX_CELLS,
         Math.max(MIN_CELLS, (size * PART_MS) / Math.max(1, performance.now() - began)),
       )
-      if (left.length > 0) await pause()
+      if (left.length > 0) await afterTask()
     }
     return true
   }
-  return run().finally(() => ahead.dispose())
+  queriesStore.rest = () => {
+    if (rows.current()) all()
+  }
+  return run().finally(() => {
+    queriesStore.rest = null
+    ahead.dispose()
+  })
 }
