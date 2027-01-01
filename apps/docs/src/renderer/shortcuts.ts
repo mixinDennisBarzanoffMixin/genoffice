@@ -483,6 +483,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
     group: 'para',
     labelKey: 'appParagraph',
     keys: '⌥⌘M',
+    win: NO_CHORD,
   },
   word('list-bullet', 'bullets', 'para', 'ribbonBullets', '⇧⌘L', 'on'),
   // Word for Mac moves a paragraph on ⌃⇧↑ / ⌃⇧↓; ⌥⇧↑ / ⌥⇧↓ extend the selection there
@@ -537,6 +538,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
     group: 'insert',
     labelKey: 'ribbonNewComment',
     keys: '⌥⌘A',
+    win: 'Ctrl+Alt+M',
   },
   {
     id: 'footnote',

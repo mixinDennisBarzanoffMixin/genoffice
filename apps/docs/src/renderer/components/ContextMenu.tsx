@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import { CellSelection, mergeCells } from '@tiptap/pm/tables'
+import { IS_MAC } from '../keybindings'
 import { platformShortcuts } from '@genoffice/i18n'
 import { redactTextBetween, type RedactableNode } from '../ai/redact-view'
 import { fetchSynonyms } from '../ai/synonyms'
@@ -624,6 +625,7 @@ export function EditorContextMenu({
     </>
   )
   const newCommentItem = item(t('appNewComment'), {
+    key: IS_MAC ? '⌥⌘A' : 'Ctrl+Alt+M',
     disabled: !canComment,
     onClick: run(() => onCommand('insert-comment')),
   })
@@ -819,7 +821,7 @@ export function EditorContextMenu({
           <div className="ctx-sep" />
           {item(t('appFontMenu'), { key: '⌘D', onClick: run(() => onCommand('font-dialog')) })}
           {item(t('appParagraphMenu'), {
-            key: '⌥⌘M',
+            key: IS_MAC ? '⌥⌘M' : undefined,
             onClick: run(() => onCommand('paragraph-dialog')),
           })}
         </>
