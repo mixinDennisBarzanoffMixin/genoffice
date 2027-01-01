@@ -126,11 +126,14 @@ const tooLong = (value: FunctionVariantType) =>
   !value.isReferenceObject() &&
   values(value).some((cell) => typeof cell === 'string' && cell.length > TEXT)
 
-/** Whether a node is a parameter that a call has just set to an error. */
+/** Whether a node stands for a parameter that a call has just set to an error. */
 function gaveError(node: Node) {
   if (node.getToken() !== PARAMETER) return false
-  const parameter = node as Parameter
-  const bound = parameter.getCurrentLambdaPrivacyVar().get(parameter.getLambdaParameter())
+  const up = (at: Node) =>
+    (at as Parameter).getCurrentLambdaPrivacyVar().get((at as Parameter).getLambdaParameter())
+  // a LET name or a lambda in the text may only hand on a parameter of the call
+  let bound = up(node)
+  while (bound?.getToken() === PARAMETER) bound = up(bound)
   const value = node.getValue()
   return (
     !bound && Boolean(value) && !value.isReferenceObject() && (value as BaseValueObject).isError()
