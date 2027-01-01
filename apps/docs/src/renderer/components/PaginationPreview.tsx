@@ -1137,9 +1137,124 @@ export function PaginationPreview({
             pageBorder &&
             !(pageBorder.display === 'firstPage' && !firstOfSection) &&
             !(pageBorder.display === 'notFirstPage' && firstOfSection)
-          // Word print-markup: uniform scale to make room for the markup strip,
-          // scaled sheet centered vertically (see MARKUP_EXTRA_W)
-          const markupOn = commentSpots.length > 0 || revSpots.length > 0
+          // Word print-markup: place balloons for this page first; pages without
+          // any balloons stay full-width with no empty markup strip
+          const contentRight = pageW - mR
+          const bubbleLeft = contentRight + BUBBLE_ENTRY
+          const bubbleW = pageW + MARKUP_EXTRA_W - BUBBLE_RIGHT_PAD - bubbleLeft
+          const headerH = slice.repeatHeader?.height ?? 0
+          // the last page opens its clip to full capacity (slice bounds can
+          // land short); its tail anchors must still balloon
+          const sliceEnd =
+            i === slices.length - 1 && vOffset <= 0.5
+              ? Math.max(slice.end, slice.start + contentH - headerH)
+              : slice.end
+          const placed =
+            commentSpots.length === 0 && revSpots.length === 0
+              ? []
+              : (() => {
+                  const inPageTopOf = (sp: { top: number }): number | null => {
+                    if (!slice.regions) {
+                      if (sp.top < slice.start - 0.5 || sp.top >= sliceEnd - 0.5) return null
+                      return mTop + vOffset + headerH + (sp.top - slice.start)
+                    }
+                    const base = slice.regions[0]?.top ?? slice.start
+                    for (const region of slice.regions) {
+                      for (const col of region.columns) {
+                        // the document's last column window opens to the region's full
+                        // capacity (see the pv-clip tail allowance): match its anchors too
+                        const colEnd =
+                          i === slices.length - 1 &&
+                          region === slice.regions.at(-1) &&
+                          col === region.columns.at(-1) &&
+                          vOffset <= 0.5
+                            ? Math.max(
+                                col.end,
+                                col.start + region.height - (col.repeatHeader?.height ?? 0),
+                              )
+                            : col.end
+                        if (sp.top >= col.start - 0.5 && sp.top < colEnd - 0.5)
+                          return (
+                            mTop +
+                            (region.top - base) +
+                            (col.repeatHeader?.height ?? 0) +
+                            (sp.top - col.start)
+                          )
+                      }
+                    }
+                    return null
+                  }
+                  type Item = Omit<BalloonItem, 'seq'> & {
+                    kind: 'comment' | 'del' | 'fmt'
+                    label: string
+                    text: string
+                    /** revision balloons: author line with the relative time (Word's header) */
+                    head?: { author: string; when: string }
+                    endY: number
+                    /** merge key: comments stay in document order even where anchors invert (next column) */
+                    orderTop: number
+                  }
+                  const items: Item[] = []
+                  let orderFloor = -Infinity
+                  for (const sp of commentSpots) {
+                    const anchorTop = inPageTopOf(sp)
+                    if (anchorTop === null) continue
+                    const root = commentById.get(sp.id)
+                    const replies = (comments ?? []).filter((r) => r.parentId === sp.id)
+                    const text = [root?.text ?? '', ...replies.map((r) => `${r.author}: ${r.text}`)]
+                      .filter(Boolean)
+                      .join('\n')
+                    // Word labels by initials + running number: "Commented [KICC1]"
+                    const label = commentBalloonLabel(root, sp.no, t('appPvCommented'))
+                    orderFloor = Math.max(orderFloor, anchorTop)
+                    items.push({
+                      key: `c${sp.id}`,
+                      kind: 'comment',
+                      label,
+                      text,
+                      anchorTop,
+                      orderTop: orderFloor,
+                      endX: sp.endX,
+                      endY: sp.endY,
+                      // the label prefix wraps with the text, so it counts toward the height
+                      height: estimateBubbleHeight(label + text, bubbleW - 16),
+                      sticky: true,
+                    })
+                  }
+                  const revItems: Item[] = []
+                  for (const sp of revSpots) {
+                    const anchorTop = inPageTopOf(sp)
+                    if (anchorTop === null) continue
+                    const label = `${t(sp.kind === 'del' ? 'editorRevDeleted' : 'editorRevFormatted')}: `
+                    const text =
+                      sp.text.length > REV_TEXT_MAX ? `${sp.text.slice(0, REV_TEXT_MAX)}…` : sp.text
+                    revItems.push({
+                      key: sp.key,
+                      kind: sp.kind,
+                      label,
+                      text,
+                      head: {
+                        author: sp.author || t('editorUnknownAuthor'),
+                        when: revWhen(sp.date),
+                      },
+                      anchorTop,
+                      orderTop: anchorTop,
+                      endX: sp.endX,
+                      endY: sp.endY,
+                      height:
+                        REV_LINE_H + estimateBubbleHeight(label + text, bubbleW - 12, REV_METRICS),
+                      compactHeight: 2 * REV_LINE_H + REV_PAD_H,
+                      sticky: false,
+                    })
+                  }
+                  return stackBalloons(
+                    mergeBalloonLists(items, revItems),
+                    mTop,
+                    mTop + contentH,
+                    (it) => (it.kind === 'comment' ? BUBBLE_STACK_GAP : REV_STACK_GAP),
+                  )
+                })()
+          const markupOn = placed.length > 0
           const markupK = pageW / (pageW + MARKUP_EXTRA_W)
           const markupOffY = (pageH - pageH * markupK) / 2
           const markupTransform = {
@@ -1694,186 +1809,71 @@ export function PaginationPreview({
                 )}
                 <div className="pv-pageno">{i + 1}</div>
               </div>
-              {markupOn &&
-                (() => {
-                  const contentRight = pageW - mR
-                  const bubbleLeft = contentRight + BUBBLE_ENTRY
-                  const bubbleW = pageW + MARKUP_EXTRA_W - BUBBLE_RIGHT_PAD - bubbleLeft
-                  const headerH = slice.repeatHeader?.height ?? 0
-                  // the last page opens its clip to full capacity (slice bounds can
-                  // land short); its tail anchors must still balloon
-                  const sliceEnd =
-                    i === slices.length - 1 && vOffset <= 0.5
-                      ? Math.max(slice.end, slice.start + contentH - headerH)
-                      : slice.end
-                  const inPageTopOf = (sp: { top: number }): number | null => {
-                    if (!slice.regions) {
-                      if (sp.top < slice.start - 0.5 || sp.top >= sliceEnd - 0.5) return null
-                      return mTop + vOffset + headerH + (sp.top - slice.start)
-                    }
-                    const base = slice.regions[0]?.top ?? slice.start
-                    for (const region of slice.regions) {
-                      for (const col of region.columns) {
-                        // the document's last column window opens to the region's full
-                        // capacity (see the pv-clip tail allowance): match its anchors too
-                        const colEnd =
-                          i === slices.length - 1 &&
-                          region === slice.regions.at(-1) &&
-                          col === region.columns.at(-1) &&
-                          vOffset <= 0.5
-                            ? Math.max(
-                                col.end,
-                                col.start + region.height - (col.repeatHeader?.height ?? 0),
-                              )
-                            : col.end
-                        if (sp.top >= col.start - 0.5 && sp.top < colEnd - 0.5)
-                          return (
-                            mTop +
-                            (region.top - base) +
-                            (col.repeatHeader?.height ?? 0) +
-                            (sp.top - col.start)
-                          )
-                      }
-                    }
-                    return null
-                  }
-                  type Item = Omit<BalloonItem, 'seq'> & {
-                    kind: 'comment' | 'del' | 'fmt'
-                    label: string
-                    text: string
-                    /** revision balloons: author line with the relative time (Word's header) */
-                    head?: { author: string; when: string }
-                    endY: number
-                    /** merge key: comments stay in document order even where anchors invert (next column) */
-                    orderTop: number
-                  }
-                  const items: Item[] = []
-                  let orderFloor = -Infinity
-                  for (const sp of commentSpots) {
-                    const anchorTop = inPageTopOf(sp)
-                    if (anchorTop === null) continue
-                    const root = commentById.get(sp.id)
-                    const replies = (comments ?? []).filter((r) => r.parentId === sp.id)
-                    const text = [root?.text ?? '', ...replies.map((r) => `${r.author}: ${r.text}`)]
-                      .filter(Boolean)
-                      .join('\n')
-                    // Word labels by initials + running number: "Commented [KICC1]"
-                    const label = commentBalloonLabel(root, sp.no, t('appPvCommented'))
-                    orderFloor = Math.max(orderFloor, anchorTop)
-                    items.push({
-                      key: `c${sp.id}`,
-                      kind: 'comment',
-                      label,
-                      text,
-                      anchorTop,
-                      orderTop: orderFloor,
-                      endX: sp.endX,
-                      endY: sp.endY,
-                      // the label prefix wraps with the text, so it counts toward the height
-                      height: estimateBubbleHeight(label + text, bubbleW - 16),
-                      sticky: true,
-                    })
-                  }
-                  const revItems: Item[] = []
-                  for (const sp of revSpots) {
-                    const anchorTop = inPageTopOf(sp)
-                    if (anchorTop === null) continue
-                    const label = `${t(sp.kind === 'del' ? 'editorRevDeleted' : 'editorRevFormatted')}: `
-                    const text =
-                      sp.text.length > REV_TEXT_MAX ? `${sp.text.slice(0, REV_TEXT_MAX)}…` : sp.text
-                    revItems.push({
-                      key: sp.key,
-                      kind: sp.kind,
-                      label,
-                      text,
-                      head: {
-                        author: sp.author || t('editorUnknownAuthor'),
-                        when: revWhen(sp.date),
-                      },
-                      anchorTop,
-                      orderTop: anchorTop,
-                      endX: sp.endX,
-                      endY: sp.endY,
-                      height:
-                        REV_LINE_H + estimateBubbleHeight(label + text, bubbleW - 12, REV_METRICS),
-                      compactHeight: 2 * REV_LINE_H + REV_PAD_H,
-                      sticky: false,
-                    })
-                  }
-                  const placed = stackBalloons(
-                    mergeBalloonLists(items, revItems),
-                    mTop,
-                    mTop + contentH,
-                    (it) => (it.kind === 'comment' ? BUBBLE_STACK_GAP : REV_STACK_GAP),
-                  )
-                  return (
-                    <div
-                      className="pv-markup"
-                      style={{
-                        width: pageW + MARKUP_EXTRA_W,
-                        height: pageH,
-                        ...markupTransform,
-                      }}
-                    >
-                      <div
-                        className="pv-markup-band"
-                        style={{
-                          left: contentRight + MARKUP_BAND_GUTTER,
-                          width: pageW + MARKUP_EXTRA_W - contentRight - MARKUP_BAND_GUTTER * 2,
-                        }}
-                      />
-                      {placed.length > 0 && (
-                        <svg
-                          className="pv-comment-leaders"
-                          width={pageW + MARKUP_EXTRA_W}
-                          height={pageH}
-                        >
-                          {placed.map((p) => {
-                            // leader runs from the range end; a range that ends on
-                            // another page falls back to the anchor's first line
-                            const endsHere =
-                              !slice.regions &&
-                              p.endY >= slice.start - 0.5 &&
-                              p.endY < sliceEnd + 0.5
-                            const ex = endsHere ? mL + p.endX : contentRight
-                            const ey = endsHere
-                              ? mTop + vOffset + headerH + (p.endY - slice.start)
-                              : p.anchorTop + BUBBLE_LINE_H - 4
-                            return (
-                              <path
-                                key={p.key}
-                                className={p.kind === 'comment' ? undefined : 'pv-leader-rev'}
-                                d={`M ${ex} ${ey} L ${contentRight + BUBBLE_ENTRY / 2} ${ey} L ${bubbleLeft} ${p.top + 10}`}
-                              />
-                            )
-                          })}
-                        </svg>
-                      )}
-                      {placed.map((p) => (
-                        <div
+              {markupOn && (
+                <div
+                  className="pv-markup"
+                  style={{
+                    width: pageW + MARKUP_EXTRA_W,
+                    height: pageH,
+                    ...markupTransform,
+                  }}
+                >
+                  <div
+                    className="pv-markup-band"
+                    style={{
+                      left: contentRight + MARKUP_BAND_GUTTER,
+                      width: pageW + MARKUP_EXTRA_W - contentRight - MARKUP_BAND_GUTTER * 2,
+                    }}
+                  />
+                  <svg
+                    className="pv-comment-leaders"
+                    width={pageW + MARKUP_EXTRA_W}
+                    height={pageH}
+                  >
+                    {placed.map((p) => {
+                      // leader runs from the range end; a range that ends on
+                      // another page falls back to the anchor's first line
+                      const endsHere =
+                        !slice.regions &&
+                        p.endY >= slice.start - 0.5 &&
+                        p.endY < sliceEnd + 0.5
+                      const ex = endsHere ? mL + p.endX : contentRight
+                      const ey = endsHere
+                        ? mTop + vOffset + headerH + (p.endY - slice.start)
+                        : p.anchorTop + BUBBLE_LINE_H - 4
+                      return (
+                        <path
                           key={p.key}
-                          className={
-                            p.kind === 'comment'
-                              ? 'pv-comment-bubble'
-                              : `pv-comment-bubble pv-rev-bubble${p.compact ? ' pv-rev-bubble-compact' : ''}`
-                          }
-                          style={{ left: bubbleLeft, top: p.top, width: bubbleW }}
-                        >
-                          {p.head && (
-                            <div className="pv-rev-head">
-                              <span className="pv-comment-label">{p.head.author}</span>
-                              <span className="pv-rev-when">{p.head.when}</span>
-                            </div>
-                          )}
-                          <div className="pv-rev-body">
-                            <span className="pv-comment-label">{p.label}</span>
-                            {p.text}
-                          </div>
+                          className={p.kind === 'comment' ? undefined : 'pv-leader-rev'}
+                          d={`M ${ex} ${ey} L ${contentRight + BUBBLE_ENTRY / 2} ${ey} L ${bubbleLeft} ${p.top + 10}`}
+                        />
+                      )
+                    })}
+                  </svg>
+                  {placed.map((p) => (
+                    <div
+                      key={p.key}
+                      className={
+                        p.kind === 'comment'
+                          ? 'pv-comment-bubble'
+                          : `pv-comment-bubble pv-rev-bubble${p.compact ? ' pv-rev-bubble-compact' : ''}`
+                      }
+                      style={{ left: bubbleLeft, top: p.top, width: bubbleW }}
+                    >
+                      {p.head && (
+                        <div className="pv-rev-head">
+                          <span className="pv-comment-label">{p.head.author}</span>
+                          <span className="pv-rev-when">{p.head.when}</span>
                         </div>
-                      ))}
+                      )}
+                      <div className="pv-rev-body">
+                        <span className="pv-comment-label">{p.label}</span>
+                        {p.text}
+                      </div>
                     </div>
-                  )
-                })()}
+                  ))}
+                </div>
+              )}
             </div>
           )
         })}

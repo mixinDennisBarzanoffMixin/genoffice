@@ -1896,6 +1896,7 @@ function RibbonInner({
 
   const convertEntries = browserHost
     ? ([
+        ['export-pdf', 'ribbonConvertPdf'],
         ['export-html', 'ribbonConvertHtml'],
         ['export-markdown', 'ribbonConvertMarkdown'],
       ] as const)
