@@ -16,7 +16,11 @@ import {
 import { FUniver } from '@univerjs/core/facade'
 import { UniverFormulaEnginePlugin } from '@univerjs/engine-formula'
 import { FontCache } from '@univerjs/engine-render'
-import { UniverSheetsPlugin } from '@univerjs/sheets'
+import {
+  ClearSelectionFormatCommand,
+  SetRangeValuesMutation,
+  UniverSheetsPlugin,
+} from '@univerjs/sheets'
 import '@univerjs/sheets/facade'
 import { UniverSheetsConditionalFormattingPlugin } from '@univerjs/sheets-conditional-formatting'
 import '@univerjs/sheets-conditional-formatting/facade'
@@ -150,6 +154,28 @@ describe('writeRows', () => {
     expect(at(ROWS - 1, 0)).toBeUndefined()
     await commands.executeCommand(all.id)
     expect(at(ROWS - 1, 0)).toBe(`name ${ROWS - 1}`)
+    await done
+  })
+
+  it('recalculates the rows written ahead of a command that only formats', async () => {
+    const { rows, commands, worksheet } = open()
+    worksheet.getRange(0, 4).activate()
+    const done = writeRows(rows)
+    await afterTask()
+    const triggers: unknown[] = []
+    const watch = commands.beforeCommandExecuted((info) => {
+      const params = info.params as { trigger?: string; cellValue?: object } | undefined
+      if (
+        info.id === SetRangeValuesMutation.id &&
+        params?.cellValue &&
+        ROWS - 1 in params.cellValue
+      )
+        triggers.push(params.trigger)
+    })
+    await commands.executeCommand(ClearSelectionFormatCommand.id)
+    watch.dispose()
+    // Univer's formulas skip a mutation triggered by the formatting command.
+    expect(triggers).toEqual(['genoffice.command.land-refresh-rows'])
     await done
   })
 

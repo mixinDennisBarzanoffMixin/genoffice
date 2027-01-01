@@ -10,6 +10,7 @@ import {
   IUndoRedoService,
   type IAccessor,
   type ICellData,
+  type ICommand,
   type ICommandInfo,
   type IExecutionOptions,
   type IMutationInfo,
@@ -51,6 +52,12 @@ const VIEWING = new RegExp(
     .map((part) => part.source)
     .join('|'),
 )
+
+/**
+ * Univer names the innermost running command as the trigger of a mutation, and leaves formulas alone when that one
+ * only formats. Rows written ahead of such a command carry this name instead.
+ */
+const LAND_ROWS_COMMAND_ID = 'genoffice.command.land-refresh-rows'
 
 export type RowStyles = Readonly<Record<string, Pick<ICellData, 's'>>>
 
@@ -179,12 +186,22 @@ export async function writeRows(rows: RefreshRows): Promise<boolean> {
       .filter((part) => part.start < part.end)
     writing = true
     try {
-      due.forEach(write)
+      commands.syncExecuteCommand(LAND_ROWS_COMMAND_ID, { due })
     } finally {
       writing = false
     }
     if (left.length === 0 && item) rows.finish(item)
   }
+
+  const land: ICommand<{ due: Span[] }> = {
+    id: LAND_ROWS_COMMAND_ID,
+    type: CommandType.COMMAND,
+    handler: (_, params) => {
+      params?.due.forEach(write)
+      return true
+    },
+  }
+  const landing = commands.registerCommand(land)
 
   const all = (): void => take({ start: 0, end: Infinity })
 
@@ -237,5 +254,6 @@ export async function writeRows(rows: RefreshRows): Promise<boolean> {
   return run().finally(() => {
     queriesStore.rest = null
     ahead.dispose()
+    landing.dispose()
   })
 }
