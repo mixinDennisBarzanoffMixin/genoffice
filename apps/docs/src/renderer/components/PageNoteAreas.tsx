@@ -97,15 +97,16 @@ export function PageFootnotes({
   const { t } = useI18n()
   const shown = notes.filter((n) => !skipIds.has(n.id))
   if (shown.length === 0) return null
-  const style: CSSProperties | undefined = box
-    ? ({
-        left: box.left,
-        width: box.width,
-        ...(box.top !== undefined ? { top: box.top } : { bottom: box.bottom }),
-        '--note-sep-h': `${noteSeparatorPx('footnote')}px`,
-        '--note-sep-rule': `${noteSeparatorRulePx('footnote')}px`,
-      } as CSSProperties)
-    : undefined
+  const style: (CSSProperties & { '--note-sep-h': string; '--note-sep-rule': string }) | undefined =
+    box
+      ? {
+          left: box.left,
+          width: box.width,
+          ...(box.top !== undefined ? { top: box.top } : { bottom: box.bottom }),
+          '--note-sep-h': `${noteSeparatorPx('footnote')}px`,
+          '--note-sep-rule': `${noteSeparatorRulePx('footnote')}px`,
+        }
+      : undefined
   return (
     <div
       className={box ? 'page-notes page-notes-anchored' : 'page-notes'}
