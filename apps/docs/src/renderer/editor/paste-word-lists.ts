@@ -27,9 +27,12 @@ function cssText(value: string): string {
   return value
     .trim()
     .replace(/^(["'])([\s\S]*)\1$/, '$2')
-    .replace(/\\(?:([0-9a-f]{4,6})\s?|([\s\S]))/gi, (_, code: string, char: string) =>
-      code ? String.fromCodePoint(parseInt(code, 16)) : char,
-    )
+    .replace(/\\(?:([0-9a-f]{4,6})\s?|([\s\S]))/gi, (_, code: string, char: string) => {
+      if (!code) return char
+      const point = parseInt(code, 16)
+      // CSS reads a number beyond Unicode as the replacement character
+      return String.fromCodePoint(point > 0x10ffff ? 0xfffd : point)
+    })
 }
 
 function levelOf(rule: string, ilvl: number): CustomNumberingLevel {
@@ -62,8 +65,11 @@ export interface PastedList {
   levels: CustomNumberingLevel[]
 }
 
-/** the attribute that carries a PastedList from the cleaned HTML to the parsed item */
-export const PASTED_LIST = 'data-pasted-list'
+/**
+ * The attribute that carries a PastedList from the cleaned HTML to the parsed item.
+ * Its name is new in every session, so HTML from elsewhere cannot hold it.
+ */
+export const PASTED_LIST = `data-pasted-list-${crypto.randomUUID()}`
 
 /**
  * Word's clipboard HTML with its list paragraphs as list items, each naming the

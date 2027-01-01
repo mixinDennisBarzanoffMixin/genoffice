@@ -97,6 +97,17 @@ describe('wordLists', () => {
   })
 })
 
+it('does not fail on HTML that only looks like Word’s', () => {
+  const rule = '<style>@list l0:level1 {mso-level-text:"\\FFFFFF%1";}</style>'
+  const editor = open(
+    wordLists(rule + item('l0 level1 lfo1', '1.', 'Odd sign')) +
+      '<div class="doc-li" data-pasted-list="{broken">Foreign</div>',
+  )
+  expect(made[0]![0]).toMatchObject({ lvlText: '\ufffd%1' })
+  expect(blocks(editor.state.doc).map((node) => node.textContent)).toEqual(['Odd sign', 'Foreign'])
+  editor.destroy()
+})
+
 describe('pasted tables', () => {
   const table = (attrs: string, cell: string) => {
     const editor = open(`<table ${attrs}><tr><td ${cell}>x</td></tr></table>`)
