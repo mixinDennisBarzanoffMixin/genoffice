@@ -506,7 +506,9 @@ export function parseMasterTextStyles(
  *  `<p:ph type="obj" idx="1"/>`), so it stays — but it skips FUNCTION_TYPES, since those
  *  never render slide text and would otherwise donate their style by index collision.
  *  findInMap's geometry step applies the same skip, so style and geometry resolve to the
- *  same placeholder. */
+ *  same placeholder. A placeholder that is there without a style of its own takes the
+ *  master's, not a same-type sibling's (the content of "Comparison" must not get the bold
+ *  of its captions). */
 function findStyleInMap(
   map: PlaceholderMap | undefined,
   type: string | undefined,
@@ -517,7 +519,10 @@ function findStyleInMap(
   const i = idx ?? ''
   const styled = map.entries.filter((e) => e.textStyle)
   let hit = styled.find((e) => e.type === t && e.idx === i)
-  if (!hit && i !== '') hit = styled.find((e) => e.idx === i && !FUNCTION_TYPES.has(e.type))
+  const own = (e: PlaceholderMap['entries'][number]) =>
+    i !== '' && e.idx === i && !FUNCTION_TYPES.has(e.type)
+  if (!hit) hit = styled.find(own)
+  if (!hit && map.entries.some(own)) return undefined
   if (!hit) hit = styled.find((e) => e.type === t)
   if (!hit && TITLE_TYPES.has(t)) hit = styled.find((e) => TITLE_TYPES.has(e.type))
   if (!hit && BODY_TYPES.has(t)) hit = styled.find((e) => BODY_TYPES.has(e.type))

@@ -80,7 +80,7 @@ function shapeXml(shape: Shape, id: number): string {
     `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${shape.name} ${id - 1}"/>` +
     `<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph ${shape.ph}/></p:nvPr></p:nvSpPr>` +
     `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm></p:spPr>` +
-    `<p:txBody>${shape.body ?? '<a:bodyPr/>'}${levels}${shape.text}</p:txBody></p:sp>`
+    `<p:txBody>${shape.body ? shape.body : '<a:bodyPr/>'}${levels}${shape.text}</p:txBody></p:sp>`
   )
 }
 
@@ -279,7 +279,7 @@ const TITLE_STYLE =
   '<a:spcBef><a:spcPct val="0"/></a:spcBef><a:buNone/>' +
   `<a:defRPr sz="4400" kern="1200">${FONT('mj')}</a:defRPr></a:lvl1pPr></p:titleStyle>`
 const BODY_STYLE = `<p:bodyStyle>${Array.from({ length: 9 }, (_, i) => {
-  const size = [2800, 2400, 2000][i] ?? 1800
+  const size = [2800, 2400, 2000, 1800][Math.min(i, 3)]!
   return (
     `<a:lvl${i + 1}pPr marL="${228600 + i * 457200}" indent="-228600" ${FLOW}>` +
     `<a:lnSpc><a:spcPct val="90000"/></a:lnSpc><a:spcBef><a:spcPts val="${i ? 500 : 1000}"/></a:spcBef>` +

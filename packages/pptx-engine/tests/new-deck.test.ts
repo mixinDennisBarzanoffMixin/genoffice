@@ -53,6 +53,16 @@ describe('createNewPptx', () => {
     expect(body!.text!.paragraphs[0]!.bullet).toMatchObject({ type: 'char', char: '•' })
   })
 
+  it('the texts under the captions of Comparison look like text, not like captions', async () => {
+    const opened = await openPptx(await createNewPptx())
+    const layout = listSlideLayouts(opened.archive).find((l) => l.name === 'Comparison')!
+    insertSlideWithLayout(opened, 0, layout.path)
+    const shapes = opened.deck.slides[1]!.elements as TextElement[]
+    const runs = shapes.map((shape) => shape.text!.paragraphs[0]!.runs[0]!)
+    expect(runs.map((run) => run.fontSize)).toEqual([44, 24, 28, 24, 28])
+    expect(runs.map((run) => !!run.bold)).toEqual([false, true, false, true, false])
+  })
+
   it.skipIf(!xmllintAvailable() && !process.env.CI)('is valid OOXML', async () => {
     expect(await validatePptx(await createNewPptx())).toEqual([])
   })
