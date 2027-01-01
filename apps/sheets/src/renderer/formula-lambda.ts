@@ -68,6 +68,15 @@ function declare(node: LexerNode) {
   return required
 }
 
+/** A call's arguments with blanks for the optional ones it left out; nothing when the count is wrong. */
+export function filled(keys: string[], args: BaseValueObject[]): BaseValueObject[] | undefined {
+  const required = needed.get(keys)
+  if (args.length > keys.length || args.length < (required === undefined ? keys.length : required))
+    return undefined
+  const missing = Array.from({ length: keys.length - args.length }, () => NullValueObject.create())
+  return [...args, ...missing]
+}
+
 export function installLambdaFix(): { dispose(): void } {
   const factory = LambdaNodeFactory.prototype as unknown as Factory
   const lambda = LambdaValueObjectObject.prototype as unknown as Lambda
@@ -87,13 +96,8 @@ export function installLambdaFix(): { dispose(): void } {
     return result
   }
   const execute: Lambda['execute'] = function (this: Lambda, ...args) {
-    const keys = this._lambdaPrivacyVarKeys
-    const required = needed.get(keys)
-    if (required === undefined || args.length < required) return original.execute.apply(this, args)
-    const missing = Array.from({ length: keys.length - args.length }, () =>
-      NullValueObject.create(),
-    )
-    return original.execute.apply(this, [...args, ...missing])
+    const all = filled(this._lambdaPrivacyVarKeys, args)
+    return original.execute.apply(this, all || args)
   }
 
   // FILTER, and MAP and the others that hand cells to a lambda, cut them out of a range.
