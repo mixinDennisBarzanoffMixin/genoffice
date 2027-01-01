@@ -154,6 +154,7 @@ import { buildChartexPartXml } from './chartex-build'
 import { parseLayoutPlaceholders, placeholderSpXml, prepareInsertSlideWithLayout } from './layout'
 import {
   chooseLayout,
+  collectNotes,
   collectPart,
   collectSlideBundle,
   importClipboardParts,
@@ -162,7 +163,9 @@ import {
   materializeSlideBundle,
   type SlideBundle,
   type SlideBundleRel,
+  writeNotes,
 } from './slide-transfer'
+import { appendRelationship } from './part-registry'
 import { moveSlide } from './sections'
 import { MODEL3D_REL_TYPE, syncModel3dFrame } from './model3d'
 import { cleanupSupersededSlideResources, removePartWithOwnedResources } from './resource-cleanup'
@@ -2969,7 +2972,8 @@ function registerNewSlide(opened: OpenedPptx, sourceIndex: number, newPath: stri
  * new slide model.
  *
  * The new slideK.xml includes the source slide's unsaved patches; rels are copied
- * verbatim but with notesSlide removed, so two slides don't share the same notes.
+ * verbatim except for the notes page: the copy gets one of its own, so the two
+ * slides don't share notes. A `clearText` copy is a new slide and starts with none.
  */
 export function duplicateSlide(
   opened: OpenedPptx,
@@ -2988,6 +2992,13 @@ export function duplicateSlide(
   if (srcRels) {
     const cleaned = srcRels.replace(/<Relationship\s[^>]*\/notesSlide"[^>]*\/>/g, '')
     archive.entries.set(relsPathFor(newPath), Buffer.from(cleaned, 'utf8'))
+  }
+  const parts: Record<string, string> = {}
+  const types: Record<string, string> = {}
+  const notes = opts?.clearText ? undefined : collectNotes(archive, src.path, parts, types)
+  if (notes) {
+    const path = writeNotes(archive, notes, newPath, importClipboardParts(archive, parts, types))
+    appendRelationship(archive, newPath, notes.rel.type, `../${path.slice('ppt/'.length)}`)
   }
   // a diagram's parts are edited in place: the copy gets parts of its own
   cloneSlideDiagramParts(archive, newPath)
