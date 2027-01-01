@@ -106,7 +106,6 @@ import {
   CellValueType,
   ICommandService,
   CommandType,
-  getNumfmtParseValueFilter,
   BooleanNumber,
   DOCS_NORMAL_EDITOR_UNIT_ID_KEY,
   InterceptorEffectEnum,
@@ -457,7 +456,7 @@ import {
 } from './large-filter'
 import { resetLargeFilter } from './large-filter-state'
 import { prepareLargeFilterPanel, streamedFilterTarget } from './LargeFilterPanel'
-import { installForceStringMarkGate, installLongTextRender } from './long-text-render'
+import { installForceStringMarkGate, installLongTextRender, numfmtParsed } from './long-text-render'
 import { installAutofitWrapBudget } from './autofit-wrap-budget'
 import { installAutofitLinePitch } from './autofit-line-pitch'
 import {
@@ -708,7 +707,7 @@ function dateTextKind(value: string): 'date-like' | 'text' {
   let kind: 'date-like' | 'text' = 'text'
   if (isNumericIdentifierText(value)) kind = 'date-like'
   else if (!isRealNum(value)) {
-    const parsed = getNumfmtParseValueFilter(value)
+    const parsed = numfmtParsed(value)
     if (parsed?.z && /[ymdhs]/i.test(parsed.z)) kind = 'date-like'
   }
   if (dateTextKinds.size >= 50_000) dateTextKinds.clear()
@@ -2749,7 +2748,7 @@ export function App({
     const sortFormulaRefsDisposable = installSortFormulaRefs(runtime)
     const spillReleaseDisposable = installSpillRelease(runtime)
     // Excel-compatible TSV plain text (TRUE/FALSE, quoted newlines).
-    const tsvClipboardDisposable = installTsvClipboardFix(runtime)
+    const tsvClipboardDisposable = installTsvClipboardFix(runtime, setMessage)
     // Formula view: swap formula cells to their formula text per sheet.
     const formulaViewDisposable = installFormulaViewInterceptor(runtime, lazyWorkbookRef)
     // Formula bar shows harvested formula text on streamed workbooks whose
