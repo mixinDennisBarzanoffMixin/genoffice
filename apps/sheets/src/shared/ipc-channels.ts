@@ -13,13 +13,16 @@ export const MAX_SAVE_EDITS = 1_000_000
 export const SAVE_EDITS_INLINE_MAX = 10_000
 
 /// Chunked save-edit transfer: the renderer uploads the edits as
-/// JSON-serialized slices of SAVE_EDITS_CHUNK_MAX edits (a flat string per
+/// JSON-serialized slices of at most SAVE_EDITS_CHUNK_MAX edits (a flat string per
 /// IPC message instead of a structured-clone spike), then sends the save
 /// request with an editsTransferId instead of an inline edits array. The
 /// absolute ceiling is MAX_SAVE_EDITS_TOTAL — roughly "one bulk action over
 /// an entire very large sheet"; past that the bottleneck is main-process
 /// memory, not transport.
 export const SAVE_EDITS_CHUNK_MAX = 100_000
+/// What the renderer puts in one chunk. In Veritly the receiving side runs in
+/// the same page, so the page answers again after each.
+export const SAVE_EDITS_CHUNK_SIZE = 5_000
 export const MAX_SAVE_EDITS_TOTAL = 10_000_000
 /// Byte-scale sanity cap on one serialized chunk (typical 100k-edit chunks
 /// serialize to ~10–20MB; styles and rich runs can grow them further).
@@ -44,6 +47,10 @@ export const MAX_PDF_TEMPLATE_CHARS = 12_000_000
 /// VML shape id of a header/footer picture slot: left/center/right ×
 /// header/footer, with an EVEN or FIRST suffix for the page variants.
 export const HEADER_FOOTER_PICTURE_POSITION = /^[LCR][HF](EVEN|FIRST)?$/
+
+/// The rows of a sheet, and so the most one insert or removal can move: a
+/// query's refresh inserts all its new rows at once.
+export const MAX_SHEET_LINES = 1_048_576
 
 export const IPC_CHANNELS = {
   selectWorkbook: 'workbook:select',

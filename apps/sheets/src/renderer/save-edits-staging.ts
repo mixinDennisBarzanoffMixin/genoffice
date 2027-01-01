@@ -1,9 +1,10 @@
 import type { WorkbookCellEdit } from '../shared/desktop-api'
 import {
   MAX_SAVE_EDITS_TOTAL,
-  SAVE_EDITS_CHUNK_MAX,
+  SAVE_EDITS_CHUNK_SIZE,
   SAVE_EDITS_INLINE_MAX,
 } from '../shared/ipc-channels'
+import { afterTask } from './after-task'
 
 /// The slice of desktopApi the staging step needs (injectable for tests).
 export interface SaveEditsTransferApi {
@@ -49,12 +50,14 @@ export async function stageEditsForSave(
   const transferId = crypto.randomUUID()
   await api.beginSaveEditsTransfer({ sessionId, transferId, total: edits.length })
   try {
-    for (let start = 0, seq = 0; start < edits.length; start += SAVE_EDITS_CHUNK_MAX, seq += 1) {
+    for (let start = 0, seq = 0; start < edits.length; start += SAVE_EDITS_CHUNK_SIZE, seq += 1) {
+      // Lets through what was typed while the last chunk was read.
+      await afterTask()
       await api.sendSaveEditsChunk({
         sessionId,
         transferId,
         seq,
-        editsJson: JSON.stringify(edits.slice(start, start + SAVE_EDITS_CHUNK_MAX)),
+        editsJson: JSON.stringify(edits.slice(start, start + SAVE_EDITS_CHUNK_SIZE)),
       })
     }
   } catch (error) {

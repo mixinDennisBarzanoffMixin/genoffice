@@ -86,6 +86,7 @@ import {
   MAX_PDF_TEMPLATE_CHARS,
   MAX_SAVE_EDITS,
   MAX_SAVE_EDITS_TOTAL,
+  MAX_SHEET_LINES,
   SAVE_EDITS_CHUNK_JSON_MAX,
 } from '../shared/ipc-channels'
 import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
@@ -3321,7 +3322,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
       !isNonnegativeInteger(index) ||
       !isNonnegativeInteger(count) ||
       count === 0 ||
-      count > 10_000
+      count > MAX_SHEET_LINES
     ) {
       throw new Error('Invalid workbook structural operation.')
     }

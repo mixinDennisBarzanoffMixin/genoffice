@@ -11,6 +11,7 @@ import {
   FORMULA_REFERENCE_PATTERN,
   qualifierMatches,
 } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
+import { MAX_SHEET_LINES } from '../shared/ipc-channels'
 
 export interface FormulaCostSheet {
   readonly name: string
@@ -21,7 +22,7 @@ export interface FormulaCostSheet {
 
 /// Excel grid maximums — the clamp when a whole-axis reference targets a
 /// sheet we know nothing about (conservative: unknown big beats unknown ok).
-export const MAX_SHEET_ROWS = 1_048_576
+export const MAX_SHEET_ROWS = MAX_SHEET_LINES
 const MAX_SHEET_COLUMNS = 16_384
 
 /// Above this many element operations for one formula, evaluation visibly
