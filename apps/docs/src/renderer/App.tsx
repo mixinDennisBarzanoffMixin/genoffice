@@ -280,7 +280,7 @@ import {
 import { CommentsPanel } from './components/CommentsPanel'
 import { EquationModal, type MathEditTarget } from './components/EquationModal'
 import { HeaderFooterArea } from './components/HeaderFooterArea'
-import { PageFootnotes, PageEndnotes } from './components/PageNoteAreas'
+import { PageFootnotes, PageEndnotes, type FootnoteAreaBox } from './components/PageNoteAreas'
 import {
   endnoteHomesOf,
   groupSectionEndnotes,
@@ -1862,6 +1862,7 @@ export function App({
   const [endnotes, setEndnotes] = useState<NoteInfo[]>([])
   /** Endnote-area anchor: measured flow-end Y (layout px from the page-wrap top); null until measured */
   const [endnotesAreaTop, setEndnotesAreaTop] = useState<number | null>(null)
+  const [footnoteBox, setFootnoteBox] = useState<FootnoteAreaBox | null>(null)
   const [notesDirty, setNotesDirty] = useState(false)
   const [sources, setSources] = useState<SourceInfo[]>([])
   const [sourcesDirty, setSourcesDirty] = useState(false)
@@ -6818,7 +6819,13 @@ export function App({
                 (id) => editNote('footnote', id),
                 noteCols,
               )
-              notesKey = `${noteCols ? `c${noteCols.count}:${Math.round(noteCols.gapPx)}:` : ''}${Math.round(fnH)}:${notesLeft.toFixed(1)}:${noteSettings.footnote.numFmt ?? ''}${notesBeneathText ? 'b' : ''}:${items.map((n) => `${n.no}${n.fmt ?? ''}${n.text}`).join('|')}:h${docHyphenationSig()}`
+              if (notesBeneathText) {
+                notes.style.top = '0px'
+              } else {
+                notes.style.top = 'auto'
+                notes.style.bottom = `${GAP_BAND + metrics.marginTop + metrics.marginBottom}px`
+              }
+              notesKey = `${noteCols ? `c${noteCols.count}:${Math.round(noteCols.gapPx)}:` : ''}${Math.round(fnH)}:${Math.round(metrics.marginBottom)}:${notesLeft.toFixed(1)}:${noteSettings.footnote.numFmt ?? ''}${notesBeneathText ? 'b' : ''}:${items.map((n) => `${n.no}${n.fmt ?? ''}${n.text}`).join('|')}:h${docHyphenationSig()}`
               notesMetrics = {
                 ...notesMetrics,
                 marginBottom: metrics.marginBottom + fnH,
@@ -6840,8 +6847,6 @@ export function App({
                 missCut('block lead without element')
                 return
               }
-              // footnotes sit at the paper bottom (Word): shift past the padding
-              if (notes && pad > 0 && !notesBeneathText) notes.style.top = `${5 + pad}px`
               gaps.push({
                 el,
                 page: k + 1,
@@ -6884,6 +6889,7 @@ export function App({
                         }
                       : notesMetrics,
                   ...(pullUp > 0.5 ? { pullUp } : {}),
+                  ...(notes ? { notes, notesKey } : {}),
                   ...hfProps,
                 })
                 markShown()
@@ -7587,9 +7593,20 @@ export function App({
         // extend the canvas to that page's paper bottom, measured from the last gap
         const bands = pagePaperEdges(cuts, mTopPx).filter((e) => e.gap.kind !== 'cut')
         const lastBand = bands[bands.length - 1]
+        const lastIdx = slices.length - 1
+        const last = slices[lastIdx]
+        const lastCut = cuts[lastIdx]
+        const lastSec = last ? (secList?.[last.section]?.settings ?? section) : section
+        const lastNotes = lastIdx >= 0 ? (pageNotes[lastIdx] ?? []) : []
+        const lastCols = lastNotes[0]?.cols ?? null
+        const lastNotesH =
+          lastNotes.length > 0 ? noteAreaPx(lastNotes, lastCols) + noteSeparatorPx('footnote') : 0
+        const lastBottom = lastCut && lastSec ? effectiveBottomPx(lastSec, lastCut.hf.footerPx) : 0
+        const wrapTop = (pm.closest('.page-wrap') ?? pm).getBoundingClientRect().top
+        const flowEnd =
+          endnoteItems.length > 0 || lastNotesH > 0 ? endnotesAnchorY(pm, wrapTop, factor) : null
+        let lastPaperH: number | null = null
         if (lastBand && slices.length > 1) {
-          const last = slices[slices.length - 1]
-          const lastSec = secList?.[last.section]?.settings ?? section
           const lastHf = hfHs?.[last.section] ?? singleHfPx
           const paperTop = lastBand.gapBottom - effectiveTopPx(lastSec, lastHf.headerPx)
           if (pageReaderShadow.enabled) {
@@ -7603,15 +7620,47 @@ export function App({
             if (!(Math.abs(domTop - paperTop) <= 1))
               pageReaderShadow.report('lastPaper', domTop.toFixed(1), paperTop.toFixed(1))
           }
-          const paperH = Math.round(paperTop + twipsToPx(lastSec.pageHeight))
+          const baseH = Math.round(paperTop + twipsToPx(lastSec.pageHeight))
+          const needH =
+            lastNotesH > 0 && flowEnd !== null ? Math.ceil(flowEnd + lastNotesH + lastBottom) : 0
+          lastPaperH = Math.max(baseH, needH)
           // a mixed-column last page keeps its columns stacked in the flow with no
           // following gap to pull up over the vacated space: pin the box to the
           // paper bottom (the stacked tail below holds nothing visible)
           const stackedTail = last.regions && colMode === 'mixed' && (last.physHeight ?? 0) > 0
-          setPaperBox(pm, paperH, !!stackedTail)
+          setPaperBox(pm, lastPaperH, !!stackedTail)
+        } else if (lastNotesH > 0 && lastSec && flowEnd !== null) {
+          const baseH = Math.round(twipsToPx(lastSec.pageHeight))
+          const needH = Math.ceil(flowEnd + lastNotesH + lastBottom)
+          lastPaperH = Math.max(baseH, needH)
+          setPaperBox(pm, lastPaperH > baseH ? lastPaperH : null, false)
         } else {
           setPaperBox(pm, null)
         }
+        const nextFnBox: FootnoteAreaBox | null =
+          viewMode === 'print' && !readMode && lastNotes.length > 0 && lastCut && lastSec
+            ? {
+                left:
+                  pageLeftOf(lastSec) +
+                  twipsToPx(pageMargins(lastSec, lastCut.pageNo, mirrorMargins).left),
+                width: twipsToPx(lastSec.pageWidth - lastSec.marginLeft - lastSec.marginRight),
+                bottom: lastBottom,
+                ...(notesBeneathText && flowEnd !== null && lastPaperH !== null
+                  ? { top: Math.min(flowEnd, lastPaperH - lastBottom - lastNotesH) }
+                  : {}),
+              }
+            : null
+        setFootnoteBox((prev) =>
+          prev === nextFnBox ||
+          (prev &&
+            nextFnBox &&
+            prev.left === nextFnBox.left &&
+            prev.width === nextFnBox.width &&
+            prev.bottom === nextFnBox.bottom &&
+            prev.top === nextFnBox.top)
+            ? prev
+            : nextFnBox,
+        )
         {
           // stored, not run: the boxes are read when gridlines or a snapping drag ask for them
           const firstSet = secList?.[0]?.settings ?? section
@@ -7629,15 +7678,7 @@ export function App({
         }
         // endnote area: Word puts it right after the last body line, not at the page
         // bottom — anchor it to the flow end measured in the final display state
-        setEndnotesAreaTop(
-          endnoteItems.length > 0
-            ? endnotesAnchorY(
-                pm,
-                (pm.closest('.page-wrap') ?? pm).getBoundingClientRect().top,
-                factor,
-              )
-            : null,
-        )
+        setEndnotesAreaTop(endnoteItems.length > 0 ? flowEnd : null)
         // for real-device verification/troubleshooting: current slices and block geometry (read-only snapshot, no functional dependency)
         ;(window as unknown as Record<string, unknown>).__pageDebug = {
           ...(hasNoteColumns ? { noteColumns: { ...noteColumnsStatsRef.current } } : {}),
@@ -12540,6 +12581,7 @@ export function App({
                         <PageFootnotes
                           notes={footnotes}
                           skipIds={gapNoteIds}
+                          box={footnoteBox}
                           numberOf={(n, i) => noteNo('footnote', n.id, i)}
                           fmtOf={(n) => noteFmt('footnote', n.id)}
                           onEdit={(id) => editNote('footnote', id)}
