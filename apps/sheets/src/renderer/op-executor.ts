@@ -50,6 +50,7 @@ import { untilCellDone } from './cell-done'
 import { showToast } from './toast-bus'
 import type { PivotActionContext } from './pivot-actions'
 import { refreshPivotTables } from './pivot-actions'
+import { queriesStore } from './queries-store'
 import {
   carryCopyFormulasPlan,
   collectStreamedFormulaPrecedents,
@@ -352,6 +353,7 @@ export function planFromOps(
   workbook: ActiveWorkbook,
   summary: string,
 ): ChangePlan {
+  queriesStore.landRest()
   return buildLazyChangePlan(
     {
       dslVersion: 1,
@@ -418,6 +420,7 @@ async function applyChangePlanNow(
   ctx: OpExecutorContext,
   options: ApplyPlanOptions,
 ): Promise<ApplyOutcome> {
+  queriesStore.landRest()
   const { runtime, workbook, state, lazyWorkbookRef, setMessage, setPendingEdits } = ctx
   const plannedOps = plan.structuralChanges.map((structural) => structural.op)
   const notices: string[] = []

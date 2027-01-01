@@ -5,6 +5,7 @@ import {
   a1RangeToTarget,
   type RefreshTarget,
 } from '@genoffice/xlsx-gateway/gateway/xlsx-connection-refresh'
+import { FormulaDataModel } from '@univerjs/engine-formula'
 import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 import type { WorkbookConnection } from '../shared/desktop-api'
 import { fileTableId } from './file-tables'
@@ -160,16 +161,33 @@ export function a1(target: RefreshTarget): string {
   return `${start}:${end}`
 }
 
+/// Read from the cells as they are stored, and from what array formulas spill: a refresh looks at a lot of them.
 export function emptyRows(
+  runtime: UniverRuntime,
   worksheet: UniverWorksheet,
   row: number,
   count: number,
   target: RefreshTarget,
 ): boolean {
-  const values = worksheet.getRange(row, target.startColumn, count, target.width).getValues()
-  return values.every((cells) =>
-    cells.every((value) => value === null || value === undefined || value === ''),
-  )
+  const sheet = worksheet.getSheet()
+  const cells = sheet.getCellMatrix().getMatrix()
+  const spilled = runtime.univer.__getInjector().get(FormulaDataModel).getArrayFormulaCellData()[
+    sheet.getUnitId()
+  ]?.[sheet.getSheetId()]
+  const columns = Array.from({ length: target.width }, (_, index) => target.startColumn + index)
+  for (let at = row; at < row + count; at += 1) {
+    const taken = columns.some((column) =>
+      [cells[at]?.[column], spilled?.[at]?.[column]].some(
+        (cell) =>
+          cell?.p ||
+          cell?.f ||
+          cell?.si ||
+          (cell?.v !== undefined && cell.v !== null && cell.v !== ''),
+      ),
+    )
+    if (taken) return false
+  }
+  return true
 }
 
 /// Points the query's defined name at its new range, so the next refresh and the saved file find every row.
