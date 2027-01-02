@@ -5968,7 +5968,8 @@ export function App({
         // mixed-column pages pull their gap (and everything below) up over the
         // vacated stacked space: add that back to land in the gapless coordinates
         let pullUpAbove = 0
-        let insideGap = false
+        // inside a gap box: -1 still on the closing page's paper, 1 under it
+        let side = 0
         for (const gap of pm.querySelectorAll<HTMLElement>(
           `${PAGE_TURN_SEL}, .page-repeat-header`,
         )) {
@@ -5977,22 +5978,23 @@ export function App({
           if (r.top < midScreen) {
             gapAbove += Math.min(r.height, midScreen - r.top)
             pullUpAbove += Math.max(0, -parseFloat(gap.style.marginTop) || 0)
-            if (midScreen < r.bottom && isPageTurn(gap)) insideGap = true
+            if (midScreen < r.bottom && isPageTurn(gap)) {
+              const mb = parseFloat(gap.style.getPropertyValue('--gap-mb')) || 0
+              side = midScreen < r.top + mb * factor ? -1 : 1
+            }
           }
         }
-        // a midpoint inside a gap band lands on the band's top, i.e. the page
-        // boundary itself: nudge it onto the page below (sub-pixel ties)
+        // a midpoint inside a gap box lands on the box's top, i.e. the page
+        // boundary itself: nudge it onto its side (sub-pixel ties)
         const y = (midScreen - origin - gapAbove) / factor + pullUpAbove
-        return pageAt(slices, insideGap ? y + 1 : y)
+        return pageAt(slices, y + side)
       }
-      // the page whose gap box starts at or above the midpoint (inside a gap band
-      // the page below it is current, where the DOM sum lands too)
+      // a page lasts to the bottom of its paper, past the unused rest that its gap box holds
+      // (under it, the page below is current, where the DOM sum lands too)
       const fromCuts = () => {
         let page = 1
         for (const e of pagePaperEdges(pageCuts, mTopPx)) {
-          // a long footnote is drawn down its gap: the page holding it lasts to its paper's bottom
-          const edge = numbering?.long.has(e.page - 1) ? e.prevBottom : e.gapTop
-          if (pmRect.top + edge * factor > midScreen) break
+          if (pmRect.top + e.prevBottom * factor > midScreen) break
           page = e.page + 1
         }
         return page

@@ -188,7 +188,6 @@ export function editorPages(cuts: NoteSlice[], opts: NoteOptions) {
       total: visiblePageCount(cuts),
       sections: sectionPageCounts(cuts),
       numbers: drawn.filter(Boolean).map((_, i) => i + 1),
-      long: new Set<number>(),
     }
   sheets.forEach((sheet, i) => {
     if (sheet.dropped) return
@@ -198,8 +197,6 @@ export function editorPages(cuts: NoteSlice[], opts: NoteOptions) {
   })
   return {
     ...sheetTotals(cuts, sheets),
-    /** pages whose footnote area takes sheets of their own */
-    long: new Set(sheets.flatMap((sheet, i) => (sheet.more.length > 0 ? [i] : []))),
     // a blank the sheets dropped stands on the canvas for the sheet before it
     numbers: sheets.flatMap((sheet, i) =>
       drawn[i] ? [sheet.dropped ? sheet.ordinal - 1 : sheet.ordinal] : [],
