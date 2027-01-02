@@ -27,6 +27,7 @@ import {
   CaretIcon,
   CopilotMark,
   RedoIcon,
+  SaveAsIcon,
   SaveIcon,
   UndoIcon,
 } from './ribbon-icons'
@@ -433,6 +434,7 @@ interface ExcelShellProps {
   readonly onToggleStatusBarFunc: (func: StatusBarFunc) => void
   /// True when the edit journal has unsaved changes (enables the QAT Save).
   readonly canSave: boolean
+  readonly onSaveAs: () => void
   readonly onSave: () => void
   /// QAT redo (workbook history, same path as the app menu's ⇧⌘Z).
   readonly onRedo: () => void
@@ -713,6 +715,7 @@ export function ExcelShell({
   statusBarFuncs,
   onToggleStatusBarFunc,
   canSave,
+  onSaveAs,
   onSave,
   onRedo,
   canUndo,
@@ -1124,6 +1127,18 @@ export function ExcelShell({
           >
             <SaveIcon />
           </button>
+          {/* the browser has no File menu, so its copy to download stays here */}
+          {browserHost && (
+            <button
+              type="button"
+              className="qa-btn"
+              data-tip={t('appSaveAs')}
+              aria-label={t('appSaveAs')}
+              onClick={onSaveAs}
+            >
+              <SaveAsIcon />
+            </button>
+          )}
           <button
             type="button"
             className="qa-btn"
