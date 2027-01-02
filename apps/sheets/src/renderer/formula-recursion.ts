@@ -40,8 +40,6 @@ const TEXT = 32_767
 /** What Univer calls a parameter where a lambda uses it. */
 const PARAMETER = 'LR_1'
 
-const LAMBDA = /^=?\s*LAMBDA\s*\(/i
-
 interface Content {
   id: string
   name: string
@@ -231,7 +229,7 @@ export function installRecursion(univer: Univer): { dispose(): void } {
   interface Plan {
     /** What a call of a name in its own text is called. */
     self: string | undefined
-    /** The arguments to hold back until it is known which one is given. */
+    /** The arguments to hold back until it is known which one is given; the others are its conditions. */
     branches: number[] | undefined
   }
 
@@ -244,7 +242,7 @@ export function installRecursion(univer: Univer): { dispose(): void } {
   }
   /** The names whose text is being written out, and whether they came up again in it. */
   const open: { content: Content; again: boolean }[] = []
-  let found: { content: Content; sign: string } | undefined
+  let found: Content | undefined
   const watched = new WeakSet<Names>()
 
   lexer._handleDefinedName = function (this: Lexer, sequence, names) {
@@ -252,13 +250,11 @@ export function installRecursion(univer: Univer): { dispose(): void } {
     const watch: Names = {
       ...names,
       getValueByName(unit, name) {
-        // `-FACTORIAL(3)` comes here with its minus
-        const minus = name.startsWith('-')
-        const content = names.getValueByName(unit, minus ? name.slice(1) : name)
-        if (!content || (minus && !LAMBDA.test(content.formulaOrRefString))) return undefined
+        const content = names.getValueByName(unit, name)
+        if (!content) return undefined
         const outer = open.find((entry) => entry.content.id === content.id)
         if (outer) outer.again = true
-        found = { content, sign: minus ? '-' : '' }
+        found = content
         return outer ? { ...content, formulaOrRefString: tokenOf(content) } : content
       },
     }
@@ -271,25 +267,25 @@ export function installRecursion(univer: Univer): { dispose(): void } {
     names.unitId != null && names.getDirtyDefinedNameMap()[names.unitId] !== undefined
   lexer._handleNestedDefinedName = function (this: Lexer, text, names) {
     // the one just looked up
-    const { content, sign } = found!
-    if (text.includes(MARK)) return sign + text
+    const content = found!
+    if (text.includes(MARK)) return text
     const entry = { content, again: false }
     open.push(entry)
     const result = original.nested.call(this, text, names)
     open.pop()
     if (typeof result === 'string') return result
-    const signed = {
+    const written = {
       ...result,
-      sequenceString: sign + result.sequenceString.replace(/^=/, ''),
+      sequenceString: result.sequenceString.replace(/^=/, ''),
       // Univer leaves the name itself out, and a cell then kept its value when the name changed
       definedNames: [...result.definedNames, content.name],
     }
-    if (!entry.again) return signed
+    if (!entry.again) return written
     const token = tokenOf(content)
     const known = functions.getExecutor(token)
     if (!(known instanceof SelfCall) || known.text !== result.sequenceString)
       functions.registerExecutors(new SelfCall(token, result.sequenceString))
-    return signed
+    return written
   }
 
   /** What there is to do for a node with such a call in it; null for any other. */
@@ -304,7 +300,7 @@ export function installRecursion(univer: Univer): { dispose(): void } {
     const self = token.includes(MARK) ? token : undefined
     const made =
       self || within.includes(true)
-        ? { self, branches: may.some((index) => within[index]) ? may : undefined }
+        ? { self, branches: may.length && within.includes(true, 1) ? may : undefined }
         : null
     plans.set(node, made)
     return made
@@ -331,25 +327,38 @@ export function installRecursion(univer: Univer): { dispose(): void } {
       yield self.call(args, (value) => node.setValue(value))
       return
     }
-    // With a mark in place of each branch the function itself tells which it gives.
-    const held = may.map((index) => children[index]!.getValue())
-    for (let index = 0; index < children.length; index += 1) {
-      if (may.includes(index)) children[index]!.setValue(StringValueObject.create(MARK + index))
-      else yield walk(children[index]!, x, y)
+    // With a mark in place of each branch the function itself tells which it gives. IFS and SWITCH
+    // pass over an empty condition, so one they have not come to is left empty.
+    const held = children.map((child) => child.getValue())
+    const restore = (index: number) => children[index]!.setValue(held[index]!)
+    const conditions = [...children.keys()].filter((index) => !may.includes(index))
+    for (const index of may) children[index]!.setValue(StringValueObject.create(MARK + index))
+    for (const index of conditions) children[index]!.setValue(NullValueObject.create())
+    // what SWITCH gives when no case fits has no case before it
+    const last = children.length - 1
+    const otherwise = may.includes(last - 1) ? MARK + last : undefined
+    let given: unknown[] = []
+    while (conditions.length) {
+      const index = conditions.shift()!
+      restore(index)
+      yield walk(children[index]!, x, y)
+      node.execute()
+      given = values(node.getValue())
+      const more = given.some((cell) => cell === ErrorType.NA || cell === otherwise)
+      if (!more || plain(children[index]!.getValue()).isError()) break
     }
-    node.execute()
-    const given = values(node.getValue())
-    may.forEach((index, at) => children[index]!.setValue(held[at]!))
     const chosen = may.filter((index) => given.includes(MARK + index))
+    const rest = may.filter((index) => !chosen.includes(index))
     // none for an error, or for the value IFERROR was given
-    if (!chosen.length) return
-    for (const index of chosen) yield walk(children[index]!, x, y)
-    for (const index of may)
-      if (!chosen.includes(index)) children[index]!.setValue(NullValueObject.create())
-    node.execute()
-    may.forEach((index, at) => {
-      if (!chosen.includes(index)) children[index]!.setValue(held[at]!)
-    })
+    if (chosen.length) {
+      for (const index of chosen) {
+        restore(index)
+        yield walk(children[index]!, x, y)
+      }
+      for (const index of rest) children[index]!.setValue(NullValueObject.create())
+      node.execute()
+    }
+    for (const index of [...rest, ...conditions]) restore(index)
   }
 
   runner._execute = function (this: Runner, node, x, y) {
