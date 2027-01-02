@@ -1664,7 +1664,8 @@ export function App({
     restingHfAreaVariant(kind, {
       titlePg,
       evenOddHf,
-      pageCount: pageInfo.total,
+      // the pages the canvas draws: a long footnote's extra sheets are not among them
+      pageCount: pageInfo.canvas,
       ...(lastPageNo ? { lastPageNo: lastPageNo.num } : {}),
     })
   const headerAreaView = areaView('header')
