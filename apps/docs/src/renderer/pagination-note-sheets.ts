@@ -6,6 +6,7 @@ import { noteSeparatorPx } from './line-metrics'
 import { noteAreaPx } from './note-columns'
 import { formatPageNumber, hfVariantOf, hfVariantReservedPx, type HfVariant } from './pagination-hf'
 import {
+  drawsPage,
   pageNoAfterOf,
   sectionFirstPages,
   sectionPageCounts,
@@ -181,8 +182,7 @@ export function sheetTotals(slices: PageSlice[], sheets: NoteSheet[]) {
  */
 export function editorPages(cuts: NoteSlice[], opts: NoteOptions) {
   const sheets = noteSheets(cuts, opts)
-  /** the canvas draws a page for slice `i` (as visiblePageCount counts them) */
-  const drawn = cuts.map((_, i) => visiblePageCount(cuts, i + 1) > visiblePageCount(cuts, i))
+  const drawn = cuts.map((_, i) => drawsPage(cuts, i))
   if (!sheets.some((sheet) => sheet.more.length > 0))
     return {
       total: visiblePageCount(cuts),

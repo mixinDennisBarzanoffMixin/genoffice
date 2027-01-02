@@ -7,8 +7,16 @@
 import type { Mark, Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
-import { BlockIndex } from '../pagination-index'
-import type { FlowCarry, PageCut } from '../pagination-cuts'
+import type { FlowCarry, PageCut, PageLead } from '../pagination-cuts'
+import {
+  createLineRectsCache,
+  nextLineAnchor,
+  outerTableRows,
+  posFromAnchor,
+  type DomLineRectsFn,
+} from '../pagination-lines'
+import { drawsPage } from '../pagination-slices'
+import { canvasZoomOf } from './pagination-gaps'
 import type { PreparedFlow } from '../pagination-pass'
 import type {
   BlockBox,
@@ -171,21 +179,13 @@ export function listGoToItems(doc: PmNode, target: GoToTarget): GoToItem[] {
   return items
 }
 
-/** first block of each visible page (parity blanks share a start and draw nothing) */
-export function visiblePageStartBlocks(layout: PageLayout): number[] {
-  const { blocks, slices } = layout
-  if (blocks.length === 0) return []
-  const index = new BlockIndex(blocks)
-  const starts = [0]
-  for (let i = 1; i < slices.length; i++) {
-    const s = slices[i]
-    const prev = slices[i - 1]
-    const visible = s.start !== prev.start || prev.end === prev.start
-    if (!visible) continue
-    const b = index.firstAtTop(s.start)
-    if (b >= 0 && b !== starts[starts.length - 1]) starts.push(b)
-  }
-  return starts
+/** the pages Go To can land on, with the number each prints: a blank page holds no
+ *  text, but the one a closing page break leaves holds the end of the document */
+export function goToPages(layout: PageLayout): Array<{ lead: PageLead; number: number }> {
+  const drawn = layout.cuts.filter((_, i) => drawsPage(layout.cuts, i))
+  return drawn.flatMap((cut, i) =>
+    cut.blank && cut.lead.kind !== 'tail' ? [] : [{ lead: cut.lead, number: layout.numbers[i] }],
+  )
 }
 
 const blockPos = (view: EditorView, block: BlockBox | undefined): number | null => {
@@ -208,16 +208,25 @@ export function blockIndexAtPos(view: EditorView, layout: PageLayout, pos: numbe
   return layout.blocks.findIndex((b) => b.el && b.el.contains(node))
 }
 
-/** 1-based visible page of a block */
-export function pageOfBlock(layout: PageLayout, blockIndex: number): number {
-  const starts = visiblePageStartBlocks(layout)
-  let page = 1
-  for (let i = 1; i < starts.length; i++) if (starts[i] <= blockIndex) page = i + 1
-  return page
-}
-
-export function pagePositions(view: EditorView, layout: PageLayout): Array<number | null> {
-  return visiblePageStartBlocks(layout).map((i) => blockPos(view, layout.blocks[i]))
+/** where a page's first content stands in the document: a block, a table row, or the
+ *  line a paragraph or a cell goes on with */
+function leadPosition(
+  view: EditorView,
+  layout: PageLayout,
+  lead: PageLead,
+  rectsOf: DomLineRectsFn,
+): number | null {
+  if (lead.kind === 'tail') return view.state.doc.content.size
+  const block = layout.blocks[lead.block]
+  const start = blockPos(view, block)
+  if (start === null || lead.kind === 'block' || !block.el) return start
+  if (lead.kind === 'row') {
+    const row = outerTableRows(block.el)[lead.row ?? -1]
+    return row ? view.posAtDOM(row, 0) : null
+  }
+  const zoom = canvasZoomOf(block.el.closest<HTMLElement>('.doc-zoom'), 1)
+  const anchor = nextLineAnchor(block.el, lead.lineOffset ?? 0, zoom, rectsOf)
+  return anchor ? (posFromAnchor(view, anchor) ?? null) : null
 }
 
 export function sectionPositions(view: EditorView, layout: PageLayout): Array<number | null> {
@@ -333,24 +342,31 @@ export function goToPosition(
   input = '',
 ): number | null {
   const caret = view.state.selection.from
-  // a typed page number is a printed one: a number on a footnote's extra sheet
-  // goes to the page holding the footnote
-  if (target === 'page' && /^\d+$/.test(input.trim())) {
+  if (target === 'page') {
     if (!layout) return null
-    const positions = pagePositions(view, layout)
-    // the numbers only grow: the last page numbered at or below the typed one
-    const page = layout.numbers.filter((n) => n <= Number(input)).length - 1
-    return positions[Math.max(0, Math.min(page, positions.length - 1))] ?? null
+    const pages = goToPages(layout)
+    const rectsOf = createLineRectsCache()
+    const at = (i: number) => (pages[i] ? leadPosition(view, layout, pages[i].lead, rectsOf) : null)
+    // a typed page number is a printed one, and the numbers only grow: one on a
+    // footnote's extra sheet or a blank page goes to the page before it
+    if (/^\d+$/.test(input.trim()))
+      return at(Math.max(0, pages.filter((p) => p.number <= Number(input)).length - 1))
+    const current = Math.max(
+      0,
+      lastAtOrBefore(
+        pages.map((_, i) => at(i)),
+        caret,
+      ),
+    )
+    const idx = resolveGoToIndex(input, current, pages.length, dir)
+    return idx === null ? null : at(idx)
   }
   let positions: Array<number | null>
   let current: number
-  if (target === 'page' || target === 'section') {
+  if (target === 'section') {
     if (!layout) return null
-    positions = target === 'page' ? pagePositions(view, layout) : sectionPositions(view, layout)
-    current =
-      target === 'page'
-        ? pageOfBlock(layout, Math.max(blockIndexAtPos(view, layout, caret), 0)) - 1
-        : Math.max(0, lastAtOrBefore(positions, caret))
+    positions = sectionPositions(view, layout)
+    current = Math.max(0, lastAtOrBefore(positions, caret))
   } else if (target === 'line') {
     if (!layout) return null
     const total = lineCounts(layout).reduce((a, b) => a + b, 0)
@@ -378,9 +394,17 @@ export function jumpTo(view: EditorView, pos: number): void {
   const whole = at && at.isAtom && !at.isText && NodeSelection.isSelectable(at)
   const sel = whole ? NodeSelection.create(state.doc, clamped) : TextSelection.near($pos, 1)
   view.dispatch(state.tr.setSelection(sel).scrollIntoView())
-  const dom = whole ? view.nodeDOM(clamped) : view.domAtPos(sel.from).node
-  const el = dom instanceof HTMLElement ? dom : dom?.parentElement
-  el?.scrollIntoView({ block: 'center' })
+  const el = whole ? view.nodeDOM(clamped) : null
+  if (el instanceof HTMLElement) {
+    el.scrollIntoView({ block: 'center' })
+    return
+  }
+  // the line, not its paragraph: that one can run over several pages
+  const scroller = view.dom.closest('.editor-scroll')
+  if (!scroller) return
+  const line = view.coordsAtPos(sel.from, 1)
+  const box = scroller.getBoundingClientRect()
+  scroller.scrollTop += (line.top + line.bottom - box.top - box.bottom) / 2
 }
 
 /** what Word's Browse Next / Previous steps through: pages until a Find or a Go To says otherwise */

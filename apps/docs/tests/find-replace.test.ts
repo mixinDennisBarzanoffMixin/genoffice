@@ -16,13 +16,15 @@ import {
 import {
   lineAtOffset,
   lineIndexAtPos,
+  goToPages,
+  goToPosition,
   listGoToItems,
   resolveGoToIndex,
-  visiblePageStartBlocks,
   type PageLayout,
 } from '../src/renderer/editor/goto'
 import type { EditorView } from '@tiptap/pm/view'
 import { findMatches } from '../src/renderer/components/FindPanel'
+import type { PageCut } from '../src/renderer/pagination-cuts'
 
 // non-ASCII fixtures are built from code points (public-hygiene: no CJK literals in tests)
 const cp = (...codes: number[]) => String.fromCodePoint(...codes)
@@ -344,19 +346,50 @@ describe('go to', () => {
     expect(resolveGoToIndex('1', 0, 0)).toBe(null)
   })
 
-  it('maps visible pages to their first blocks, skipping parity blanks', () => {
-    const blocks = [
-      { top: 0, height: 100 },
-      { top: 100, height: 100 },
-      { top: 200, height: 100 },
-      { top: 300, height: 100 },
+  // five paragraphs on pages 1, 3, 4, 5 and a closing empty one; page 2 is a parity blank
+  const paged = () => {
+    const editor = createEditor(['one', 'three', 'four', 'five'].map((text) => para(text)))
+    const blocks = Array.from(editor.view.dom.children, (el, i) => ({
+      el: el as HTMLElement,
+      top: i * 100,
+      height: 100,
+    }))
+    const page = (start: number, end: number, lead: PageCut['lead']) =>
+      ({ start, end, section: 0, lead, blank: start === end }) as PageCut
+    const cuts = [
+      page(0, 100, { block: 0, kind: 'block' }),
+      page(100, 100, { block: 1, kind: 'block' }),
+      page(100, 200, { block: 1, kind: 'block' }),
+      page(200, 300, { block: 2, kind: 'block' }),
+      page(300, 400, { block: 3, kind: 'block' }),
+      page(400, 400, { block: -1, kind: 'tail' }),
     ]
-    const slices = [
-      { start: 0, end: 200, section: 0 },
-      { start: 200, end: 200, section: 0 },
-      { start: 200, end: 400, section: 0 },
-    ]
-    expect(visiblePageStartBlocks(layoutOf({ blocks, slices, sections: [] }))).toEqual([0, 2])
+    const layout = { ...layoutOf({ blocks, slices: cuts, sections: [] }), cuts }
+    layout.numbers = cuts.map((_, i) => i + 1)
+    const goes = (input: string, dir: 1 | -1 = 1) => {
+      const pos = goToPosition(editor.view, layout, 'page', dir, input)
+      return pos === null ? null : editor.state.doc.resolve(pos).parent.textContent
+    }
+    return { editor, layout, goes }
+  }
+
+  it('leaves parity blanks out of the pages, and keeps the page a closing break leaves', () => {
+    expect(goToPages(paged().layout).map((p) => p.number)).toEqual([1, 3, 4, 5, 6])
+  })
+
+  it('lands on the page that prints the typed number, past a parity blank', () => {
+    const { editor, layout, goes } = paged()
+    expect(['1', '3', '4', '5'].map((n) => goes(n))).toEqual(['one', 'three', 'four', 'five'])
+    // the blank's own number: the page before it
+    expect(goes('2')).toBe('one')
+    expect(goToPosition(editor.view, layout, 'page', 1, '99')).toBe(editor.state.doc.content.size)
+  })
+
+  it('steps over a parity blank in both directions', () => {
+    const { editor, goes } = paged()
+    expect(goes('')).toBe('three')
+    editor.commands.setTextSelection(7)
+    expect([goes(''), goes('', -1)]).toEqual(['four', 'one'])
   })
 
   it('resolves the caret line inside its block, not the block start', () => {

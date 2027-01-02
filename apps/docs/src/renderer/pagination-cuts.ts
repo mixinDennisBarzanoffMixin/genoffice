@@ -394,16 +394,11 @@ export function hoistWindow(
   return null
 }
 
-/** page number of each heading element: its block by element identity, else
- *  by data-idx (a pagination pass can restamp the node, like the caret-page
- *  lookup); a heading with no block counts as a miss and takes the first page */
-export function headingPagesOf(
+/** the block of a top-level element: by element identity, else by data-idx (a
+ *  pagination pass can restamp the node, like the caret-page lookup) */
+export function blockOfElement(
   blocks: readonly BlockBox[],
-  cuts: readonly PageCut[],
-  headings: ReadonlyArray<HTMLElement | null>,
-  /** `bottom`: the page each block ends on instead of the one it starts on */
-  edge: 'top' | 'bottom' = 'top',
-): { pages: number[]; misses: number } {
+): (el: HTMLElement | null) => BlockBox | undefined {
   const byEl = new Map<HTMLElement, BlockBox>()
   const byIdx = new Map<string, BlockBox>()
   for (const b of blocks) {
@@ -412,12 +407,26 @@ export function headingPagesOf(
     if (b.docxIndex !== undefined && !byIdx.has(String(b.docxIndex)))
       byIdx.set(String(b.docxIndex), b)
   }
+  return (el) => {
+    if (!el) return undefined
+    const idx = el.dataset.idx
+    return byEl.get(el) ?? (idx !== undefined ? byIdx.get(idx) : undefined)
+  }
+}
+
+/** page number of each heading element (blockOfElement); a heading with no
+ *  block counts as a miss and takes the first page */
+export function headingPagesOf(
+  blocks: readonly BlockBox[],
+  cuts: readonly PageCut[],
+  headings: ReadonlyArray<HTMLElement | null>,
+  /** `bottom`: the page each block ends on instead of the one it starts on */
+  edge: 'top' | 'bottom' = 'top',
+): { pages: number[]; misses: number } {
+  const blockOf = blockOfElement(blocks)
   let misses = 0
   const pages = headings.map((el) => {
-    const idx = el?.dataset.idx
-    const block = el
-      ? (byEl.get(el) ?? (idx !== undefined ? byIdx.get(idx) : undefined))
-      : undefined
+    const block = blockOf(el)
     if (!block) {
       misses++
       return cuts[0].pageNo
