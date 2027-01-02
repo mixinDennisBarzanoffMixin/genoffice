@@ -26,7 +26,7 @@ import {
 import { isSheetRemoved, journalSize, recordStructuralOp } from './edit-journal'
 import { clearOutline, toggleOutlineGroup, type OutlineAxis } from './outline-actions'
 import { groupLevelOps, outlineGroups } from './outline-model'
-import { goToRefExtent, resolveGoToRef, type GoToNameEntry } from './goto'
+import { goToRefExtent, resolveGoToRef, wholeSpanCells, type GoToNameEntry } from './goto'
 import { growGridTo, selectionGridTarget } from './grid-growth'
 import { getLang, t } from './i18n/locale'
 import { appendSymbol } from './SymbolDialog'
@@ -182,13 +182,13 @@ export function goToReference(ctx: DataToolsContext, ref: string): string | null
     }
     const raw = worksheet.getRange(resolved)
     const target = workbook.getSheetBySheetId(raw.getSheetId()) ?? worksheet
-    // Univer returns a rowless range for whole-column A1 spans (e.g. G:G),
-    // which fails full-height column checks and hands NaN rows to scroll/load.
-    const body = resolved.includes('!') ? resolved.slice(resolved.lastIndexOf('!') + 1) : resolved
-    const span = /^\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})$/.exec(body)
-    const range = span
-      ? target.getRange(`${span[1]}1:${span[2]}${target.getMaxRows()}`)
-      : raw
+    // Univer returns a range with NaN on the other axis for whole columns (G:G)
+    // and whole rows (2:5), which Delete row, scroll and load can't work with.
+    const span = wholeSpanCells(resolved, {
+      rows: target.getMaxRows(),
+      columns: target.getMaxColumns(),
+    })
+    const range = span ? target.getRange(span.row, span.column, span.rows, span.columns) : raw
     workbook.setActiveRange(range)
     void revealCellBelowFreeze(target, range.getRow(), range.getColumn())
     // Hand keyboard focus back to the grid (Univer's hidden editor host, the

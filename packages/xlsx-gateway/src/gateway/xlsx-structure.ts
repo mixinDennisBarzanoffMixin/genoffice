@@ -2009,6 +2009,20 @@ export function shiftCellArea(area: CellArea, ops: readonly StructuralOp[]): Cel
   return current
 }
 
+/// What a formula on `sheetName` says after the journaled ops of `editedSheet`, as a save writes it.
+export function shiftFormula(
+  formula: string,
+  sheetName: string,
+  editedSheet: string,
+  ops: readonly StructuralOp[],
+): string {
+  return rowColumnShifts(ops).reduce(
+    (text, { shift, axis }) =>
+      shiftFormulaText(text, editedSheet, shift, axis, sheetName !== editedSheet),
+    formula,
+  )
+}
+
 // A1-style token, optionally sheet-qualified: cell, cell range, whole-column
 // range, or whole-row range. The leading guard keeps defined-name characters
 // from being misread as references. The unquoted sheet qualifier accepts any

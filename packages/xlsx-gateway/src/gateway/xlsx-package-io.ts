@@ -119,6 +119,10 @@ export interface StreamingSaveRequest {
   readonly slicerState?: SheetSlicerState | null | undefined
   /// Recalculated formula-cell values written into <v>, or the work that is still getting them
   readonly formulaValues?: readonly SheetFormulaValues[] | PendingFormulaValues | undefined
+  /// Formula results that can only be calculated from the file at `path`, which has everything
+  /// else of this save. It is then written again with them, unless it is too large for that.
+  readonly writtenFormulaValues?:
+    ((path: string) => Promise<readonly SheetFormulaValues[]>) | undefined
   /// External-link breaks and source retargets, resolved on the final contents
   readonly externalLinkOps?: ExternalLinkOps | null | undefined
   readonly themeState?: WorkbookThemeState | null | undefined
@@ -138,6 +142,21 @@ export type PendingFormulaValues = (
 /// Uncompressed bytes one read-ahead request may ask for, well inside what a host
 /// hands out at once. A part beyond it is read on its own, when it is needed.
 const READ_AHEAD_BYTES = 8 * 1024 * 1024
+
+/// A host keeps all that a save reads and sends until it ends, and refuses the save at 64 MiB.
+const WRITE_TWICE_BYTES = 48 * 1024 * 1024
+
+/// Whether a save that wrote these parts can write them, and the archive, a second time.
+export function fitsTwice(
+  plan: Pick<MutationPlan, 'replaced' | 'added' | 'addedBinary'>,
+  manifest: readonly ArchiveEntry[],
+): boolean {
+  const parts = [...plan.replaced.values(), ...plan.added.values(), ...plan.addedBinary.values()]
+  const sent = parts.reduce((total, content) => total + Buffer.byteLength(content), 0)
+  const archive = manifest.reduce((total, entry) => total + entry.compressedSize, 0)
+  // The parts are also read once, and the archive is there before the save.
+  return 3 * (sent + archive) <= WRITE_TWICE_BYTES
+}
 
 export interface StreamingSaveResult {
   readonly touchedEntries: readonly string[]
@@ -198,18 +217,18 @@ export async function saveWorkbookViaSidecar(
   request: StreamingSaveRequest,
 ): Promise<StreamingSaveResult> {
   const workDir = await mkdtemp(join(tmpdir(), 'ai-excel-save-'))
-  const temporaryTarget = join(
-    dirname(request.targetPath),
-    `${basename(request.targetPath)}.${randomUUID()}.tmp`,
-  )
+  const temporary: string[] = []
   let opened: ReturnType<typeof openSource> | undefined
   const open = () => (opened ??= openSource(request, workDir))
-  try {
-    const formulaValues =
-      typeof request.formulaValues === 'function'
-        ? await request.formulaValues(open)
-        : (request.formulaValues ?? [])
+  /// Writes the whole save, with these formula results, next to the target.
+  const write = async (values: readonly SheetFormulaValues[]) => {
     const { manifest, source } = await open()
+    const path = join(
+      dirname(request.targetPath),
+      `${basename(request.targetPath)}.${randomUUID()}.tmp`,
+    )
+    temporary.push(path)
+    const prefix = temporary.length
     const plan = await planCellEditsToXlsx(
       source,
       request.edits,
@@ -231,7 +250,7 @@ export async function saveWorkbookViaSidecar(
       request.pivotRefreshUpdates ?? [],
       request.visualEdits ?? [],
       request.sparklineAdditions ?? [],
-      formulaValues,
+      values,
       request.themeState ?? null,
       request.workbookProtectionState ?? null,
       request.protectedRangeStates ?? [],
@@ -246,15 +265,15 @@ export async function saveWorkbookViaSidecar(
       request.projectQueries ?? [],
     )
 
-    const replacements = await writePlanContents(workDir, 'replace', plan.replaced)
+    const replacements = await writePlanContents(workDir, `replace-${prefix}`, plan.replaced)
     const additions = [
-      ...(await writePlanContents(workDir, 'add', plan.added)),
-      ...(await writePlanContents(workDir, 'add-bin', plan.addedBinary)),
+      ...(await writePlanContents(workDir, `add-${prefix}`, plan.added)),
+      ...(await writePlanContents(workDir, `add-bin-${prefix}`, plan.addedBinary)),
     ]
     const result = saveArchiveResultSchema.parse(
       await request.client.saveArchive({
         sourcePath: request.sourcePath,
-        targetPath: temporaryTarget,
+        targetPath: path,
         replacements,
         removals: plan.removedEntries,
         additions,
@@ -267,18 +286,29 @@ export async function saveWorkbookViaSidecar(
       throw new Error('The workbook changed on disk while saving — aborted.')
     }
     assertManifestPreserved(plan, result.beforeEntries, result.afterEntries)
-
-    await promoteFileAtomically(temporaryTarget, request.targetPath)
+    return { path, plan, manifest }
+  }
+  try {
+    const values =
+      typeof request.formulaValues === 'function'
+        ? await request.formulaValues(open)
+        : (request.formulaValues ?? [])
+    const first = await write(values)
+    const more =
+      request.writtenFormulaValues && fitsTwice(first.plan, first.manifest)
+        ? await request.writtenFormulaValues(first.path)
+        : []
+    const { path, plan } = more.length > 0 ? await write([...values, ...more]) : first
+    await promoteFileAtomically(path, request.targetPath)
     return {
       touchedEntries: plan.touchedEntries,
       removedEntries: plan.removedEntries,
       addedEntries: plan.addedEntries,
     }
-  } catch (error: unknown) {
-    await rm(temporaryTarget, { force: true })
-    throw error
   } finally {
-    await rm(workDir, { recursive: true, force: true })
+    await Promise.all(
+      [...temporary, workDir].map((path) => rm(path, { recursive: true, force: true })),
+    )
   }
 }
 

@@ -72,7 +72,11 @@ describe('extractFunctionNames', () => {
 
 describe('formulaKeepsCache with the engine registry probe', () => {
   const install = (): void => {
-    setSupportedFunctionProbe({ ready: () => true, supports: (name) => ENGINE_FUNCTIONS.has(name) })
+    setSupportedFunctionProbe({
+      ready: () => true,
+      supports: (name) => ENGINE_FUNCTIONS.has(name),
+      definition: (name) => (name === 'total' ? 'Data!$A$1+Data!$A$2' : null),
+    })
   }
 
   it('keeps the cache for a bare unsupported call', () => {
@@ -112,6 +116,7 @@ describe('formulaKeepsCache with the engine registry probe', () => {
     setSupportedFunctionProbe({
       ready: () => true,
       supports: (name) => ['LET', 'LAMBDA'].includes(name),
+      definition: () => null,
     })
     expect(formulaKeepsCache('LET(f,LAMBDA(a,a+1),f(A1))')).toBe(false)
     expect(formulaKeepsCache('LET(f,LAMBDA(a,a+1),-f(A1))')).toBe(false)
@@ -154,7 +159,7 @@ describe('formulaKeepsCache with the engine registry probe', () => {
     expect(formulaKeepsCache('IFERROR(FOOBARFN(A1),0)')).toBe(false)
     install()
     expect(formulaKeepsCache('IFERROR(FOOBARFN(A1),0)')).toBe(true)
-    setSupportedFunctionProbe({ ready: () => true, supports: () => true })
+    setSupportedFunctionProbe({ ready: () => true, supports: () => true, definition: () => null })
     expect(formulaKeepsCache('IFERROR(FOOBARFN(A1),0)')).toBe(false)
   })
 
@@ -165,6 +170,12 @@ describe('formulaKeepsCache with the engine registry probe', () => {
     expect(formulaKeepsCache('SUM(Revenue)')).toBe(true)
     expect(formulaKeepsCache('[1]Sheet1!A1*2')).toBe(true)
   })
+
+  it('recalculates a name that the workbook defines', () => {
+    install()
+    expect(formulaKeepsCache('2*Total')).toBe(false)
+    expect(formulaKeepsCache('2*Missing')).toBe(true)
+  })
 })
 
 describe('installSupportedFunctionProbe', () => {
@@ -173,6 +184,9 @@ describe('installSupportedFunctionProbe', () => {
     const functionService = {
       hasExecutor: (name: string) => executors.has(name),
       getExecutors: () => new Map([...executors].map((name) => [name, {}])),
+      // no workbook is open
+      getCurrentUnitOfType: () => null,
+      update$: { subscribe: () => ({ unsubscribe() {} }) },
     }
     return {
       univer: { __getInjector: () => ({ get: () => functionService }) },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { isA1Reference, resolveGoToRef } from '../src/renderer/goto'
+import { isA1Reference, resolveGoToRef, wholeSpanCells } from '../src/renderer/goto'
 
 const NAMES = [
   { name: 'SalesData', ref: 'Sheet1!$A$1:$B$2' },
@@ -67,5 +67,21 @@ describe('resolveGoToRef', () => {
     expect(resolveGoToRef('Moving', NAMES)).toBeNull()
     expect(resolveGoToRef('   ', NAMES)).toBeNull()
     expect(resolveGoToRef('C5', [])).toBe('C5')
+  })
+})
+
+describe('wholeSpanCells', () => {
+  const sheet = { rows: 500, columns: 26 }
+
+  it('has every column of whole rows and every row of whole columns', () => {
+    const rows = { row: 1, column: 0, rows: 300, columns: 26 }
+    expect(wholeSpanCells('2:301', sheet)).toEqual(rows)
+    expect(wholeSpanCells("'Q1: new'!$301:$2", sheet)).toEqual(rows)
+    expect(wholeSpanCells('g:H', sheet)).toEqual({ row: 0, column: 6, rows: 500, columns: 2 })
+  })
+
+  it('is nothing for cells', () => {
+    expect(wholeSpanCells('A2:B5', sheet)).toBeNull()
+    expect(wholeSpanCells('Data!C5', sheet)).toBeNull()
   })
 })

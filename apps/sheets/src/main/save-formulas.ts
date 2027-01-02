@@ -1,4 +1,5 @@
 import { spillsDynamicArray } from '@genoffice/xlsx-gateway/gateway/future-functions'
+import { movedFormulas } from './moved-formulas'
 import { input } from '../shared/recalc-input'
 import { containsUnresolvedNames, parseFormulaReferences, unquote } from '../shared/formula-references'
 import { SharedFormulaLookup, indexedFormulas } from '../shared/shared-formula-index'
@@ -213,16 +214,74 @@ function outdated(formulas: readonly Formula[], written: readonly Cell[], kept: 
   return false
 }
 
+type Access = Pick<ReturnType<XlsxSidecarClient['forSave']>, 'formulas' | 'recalc'>
+
+const grouped = (cells: Iterable<Value>): Cache[] => {
+  const values = new Map<string, Cache['cells']>()
+  for (const { sheet, ...cell } of cells) {
+    const list = values.get(sheet) ?? []
+    values.set(sheet, list)
+    list.push(cell)
+  }
+  return [...values].map(([sheetName, cells]) => ({ sheetName, cells }))
+}
+
+/** What the server's engine gives for `wanted`, and the formulas it has no result for; null when it gives nothing. */
+async function calculate(
+  recalc: Access['recalc'],
+  path: string,
+  edits: Parameters<Access['recalc']>[0]['edits'],
+  wanted: ReadonlyMap<string, Formula>,
+) {
+  // A workbook the engine cannot recalculate is still saved: its cached values stay and the person is told.
+  const answer = await recalc({
+    path, edits,
+    reads: [...wanted.values()].map(cell => ({ sheet: cell.sheet, range: { startRow: cell.row, endRow: cell.row, startColumn: cell.column, endColumn: cell.column } })),
+  }).catch((error: unknown) => {
+    console.warn('Formula values were not refreshed', error)
+    return null
+  })
+  if (answer === null) return null
+  const seen = new Set<string>()
+  const found = new Map<string, Value>()
+  const failed: Formula[] = []
+  for (const cell of recalculated.parse(answer).cells) {
+    const id = key(cell.sheet, cell.row, cell.column)
+    const formula = wanted.get(id)
+    if (!formula || seen.has(id)) throw new Error('Formula result coordinates mismatch')
+    seen.add(id)
+    const locale = formula.formula.split('"').some((text, index) => index % 2 === 0 && /(?:^|[^A-Z0-9_.])(?:NUMBERSTRING|DOLLAR)\s*\(/.test(text.toUpperCase()))
+    if (!cell.isFormula || cell.value === null || cell.reason !== null || (cell.isError && (cell.formatted === '#NAME?' || cell.formatted === '#ERROR!')) || locale) { failed.push(formula); continue }
+    found.set(id, { sheet: cell.sheet, row: cell.row, column: cell.column, value: cell.value.kind === 'error' ? { error: cell.value.value } : cell.value.value })
+  }
+  if (seen.size !== wanted.size) throw new Error('Formula result coordinates missing')
+  return { found, failed }
+}
+
+/**
+ * The results for the formulas that `refresh` left: the server's engine reads them from
+ * the file as written, since it can't insert or delete rows itself.
+ */
+export async function complete(access: Pick<Access, 'recalc'>, path: string, rest: ReadonlyMap<string, Formula>): Promise<{ values: Cache[]; status: Status }> {
+  const result = await calculate(access.recalc, path, [], rest)
+  const left = result ? result.failed.length : rest.size
+  return {
+    values: result ? grouped(result.found.values()) : [],
+    status: left ? { kind: 'not_refreshed', reason: 'unsupported', count: left } : { kind: 'refreshed', reason: 'complete', count: 0 },
+  }
+}
+
 /**
  * The results a save stores, over the complete formula inventory of the
  * snapshot: the editor's own where it has them, the server's for the rest.
+ * `rest` is what can only be asked once the file is written, see `complete`.
  */
 export async function refresh(
-  access: Pick<ReturnType<XlsxSidecarClient['forSave']>, 'formulas' | 'recalc'>,
+  access: Access,
   session: { snapshotPath: string; sheetNames: ReadonlyMap<string, string> },
   request: WorkbookSaveRequest,
   meanwhile: () => Promise<unknown>,
-): Promise<{ values: Cache[]; status: Status }> {
+): Promise<{ values: Cache[]; status: Status; rest?: ReadonlyMap<string, Formula> }> {
   const partial = (reason: Status['reason']) => ({ values: [], status: { kind: 'not_refreshed' as const, reason, count: 0 } })
   // The inventory is asked of the host, which may be a server, one sheet at a
   // time: only the waiting for it to index is bounded, never the asking.
@@ -252,7 +311,7 @@ export async function refresh(
   // With no formula in the file and none written, nothing can be out of date.
   const none = inventory.every(({ result }) => result.indexingComplete && !result.truncated && !result.unsupported && !result.cells.length)
   if (none && !request.edits.some(cell => cell.writeValue && cell.formula)) return { values: [], status: { kind: 'refreshed', reason: 'complete', count: 0 } }
-  if (request.sheetOps.length || request.structuralOps.length) return partial('structure')
+  if (request.sheetOps.length) return partial('structure')
   const name = (id: string) => {
     const sheet = session.sheetNames.get(id)
     if (sheet === undefined) throw new Error('Unknown formula worksheet')
@@ -264,26 +323,28 @@ export async function refresh(
     const sheet = name(cell.sheetId)
     return [key(sheet, cell.row, cell.column), { sheet, row: cell.row, column: cell.column, value: cell.value }]
   }))
-  const save = (reason: Status['reason'], count = 0, found: Value[] = []) => {
-    const values = new Map<string, Cache['cells']>()
-    for (const { sheet, ...cell } of [...held.values(), ...found]) {
-      let list = values.get(sheet)
-      if (!list) { list = []; values.set(sheet, list) }
-      list.push(cell)
-    }
-    return {
-      values: [...values].map(([sheetName, cells]) => ({ sheetName, cells })),
-      status: { kind: reason === 'complete' ? 'refreshed' as const : 'not_refreshed' as const, reason, count },
-    }
-  }
+  const save = (reason: Status['reason'], count = 0, found: Iterable<Value> = []) => ({
+    values: grouped([...held.values(), ...found]),
+    status: { kind: reason === 'complete' ? 'refreshed' as const : 'not_refreshed' as const, reason, count },
+  })
+  const moves = movedFormulas(request.structuralOps.flatMap(op => 'index' in op ? [{ sheet: name(op.sheetId), op }] : []))
   const formulas = new Map<string, Formula>()
+  const list = (formula: Formula) => {
+    const cell = moves.move(formula)
+    if (cell) formulas.set(key(cell.sheet, cell.row, cell.column), cell)
+  }
   for (const { sheet, result } of inventory) {
     if (!result.indexingComplete || result.truncated) return save('inventory')
     for (const cell of result.cells) {
       if (cell.formula === undefined) throw new Error('Formula inventory omitted formula')
-      formulas.set(key(sheet, cell.row, cell.column), { sheet, row: cell.row, column: cell.column, formula: cell.formula, spill: cell.arrayRef })
+      list({ sheet, row: cell.row, column: cell.column, formula: cell.formula, spill: cell.arrayRef })
     }
   }
+  // A shared formula's followers are not in `formulas`: without a value from the editor they keep the file's result.
+  const followers = inventory.flatMap(({ sheet, result }) =>
+    indexedFormulas([], new SharedFormulaLookup(result.sharedGroups)).map(cell => ({ sheet, ...cell })))
+  // After rows are moved they have a formula of their own, and no result.
+  if (moves.any) followers.forEach(list)
   const edits: { sheet: string; row: number; column: number; input: string }[] = []
   // What a written cell held before: a spill it anchored changes with it.
   const cleared: Area[] = []
@@ -308,9 +369,13 @@ export async function refresh(
     }
   }
   const missing = unsettled(formulas, held)
-  // A shared formula's followers are not in `formulas`: without a value from the editor they keep the file's result.
-  const followers = inventory.flatMap(({ sheet, result }) =>
-    indexedFormulas([], new SharedFormulaLookup(result.sharedGroups)).map(cell => ({ sheet, ...cell })))
+  if (moves.any) {
+    if (!missing.size) return save('complete')
+    // The file as written has the moved rows, but the result of an array formula takes more than its own cell.
+    const array = [...missing.values()].some(cell => cell.spill !== undefined)
+    if (array || size > 10_000 || missing.size > READS) return save('structure', missing.size)
+    return { ...save('structure', missing.size), rest: missing }
+  }
   const written = new Set(edits.map(cell => key(cell.sheet, cell.row, cell.column)))
   const loose = followers.filter(cell => !held.has(key(cell.sheet, cell.row, cell.column)) && !written.has(key(cell.sheet, cell.row, cell.column)))
   if (!missing.size && !loose.length) return save('complete')
@@ -334,30 +399,9 @@ export async function refresh(
   // Shared, array and data-table formulas need coverage beyond ordinary formula coordinates.
   if (inventory.some(({ result }) => result.unsupported)) return settle('unsupported', [...missing.values()])
   if (missing.size > READS) return settle('limit', [...missing.values()])
-  // A workbook the engine cannot recalculate is still saved: its cached values stay and the person is told.
-  const answer = await access.recalc({
-    path: session.snapshotPath, edits,
-    reads: [...missing.values()].map(cell => ({ sheet: cell.sheet, range: { startRow: cell.row, endRow: cell.row, startColumn: cell.column, endColumn: cell.column } })),
-  }).catch((error: unknown) => {
-    console.warn('Formula values were not refreshed', error)
-    return null
-  })
-  if (answer === null) return settle('unsupported', [...missing.values()])
-  const result = recalculated.parse(answer)
-  const seen = new Set<string>()
-  const found: Value[] = []
-  const failed: Formula[] = []
-  for (const cell of result.cells) {
-    const id = key(cell.sheet, cell.row, cell.column)
-    const formula = missing.get(id)
-    if (!formula || seen.has(id)) throw new Error('Formula result coordinates mismatch')
-    seen.add(id)
-    const locale = formula.formula.split('"').some((text, index) => index % 2 === 0 && /(?:^|[^A-Z0-9_.])(?:NUMBERSTRING|DOLLAR)\s*\(/.test(text.toUpperCase()))
-    if (!cell.isFormula || cell.value === null || cell.reason !== null || (cell.isError && (cell.formatted === '#NAME?' || cell.formatted === '#ERROR!')) || locale) { failed.push(formula); continue }
-    // the server's answer replaces what the editor calculated from a kept result
-    held.delete(id)
-    found.push({ sheet: cell.sheet, row: cell.row, column: cell.column, value: cell.value.kind === 'error' ? { error: cell.value.value } : cell.value.value })
-  }
-  if (seen.size !== missing.size) throw new Error('Formula result coordinates missing')
-  return settle('unsupported', failed, found)
+  const result = await calculate(access.recalc, session.snapshotPath, edits, missing)
+  if (!result) return settle('unsupported', [...missing.values()])
+  // the server's answer replaces what the editor calculated from a kept result
+  for (const id of result.found.keys()) held.delete(id)
+  return settle('unsupported', result.failed, [...result.found.values()])
 }
