@@ -13148,6 +13148,7 @@ export function App({
                 pending={styleUpserts}
                 onUpsert={upsertStyleDef}
                 onNotice={setStatus}
+                onOrganizer={browserHost ? () => setShowStyleOrganizer(true) : undefined}
                 onClose={() => setShowStylesPane(false)}
               />
             )}

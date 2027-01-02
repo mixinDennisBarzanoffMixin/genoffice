@@ -106,6 +106,8 @@ interface Props {
   /** pending style definition, written to styles.xml on save; returns an error message or null */
   onUpsert: (up: StyleUpsert) => string | null
   onNotice: (message: string) => void
+  /** the browser only: the desktop has the organizer in its Tools menu */
+  onOrganizer?: () => void
   onClose: () => void
 }
 
@@ -123,6 +125,7 @@ export function StylesPane({
   pending,
   onUpsert,
   onNotice,
+  onOrganizer,
   onClose,
 }: Props) {
   const { t } = useI18n()
@@ -297,6 +300,16 @@ export function StylesPane({
         >
           {t('ribbonGroupDelete')}
         </button>
+        {onOrganizer && (
+          <button
+            className="styles-pane-new"
+            name="organizer"
+            disabled={!canEdit}
+            onClick={onOrganizer}
+          >
+            {t('ribbonStyleOrganizer')}
+          </button>
+        )}
       </div>
       <div className="styles-pane-section">{t('ribbonStylesApply')}</div>
       <input
