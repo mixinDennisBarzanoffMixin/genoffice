@@ -14,13 +14,16 @@ import {
   createEditJournal,
   fileCellImageAt,
   journalSize,
+  keepPictures,
   recordCellImageAdd,
+  recordSetRangeValues,
   recordSheetRemove,
   recordStructuralOp,
   setCellImagesCleared,
   shownCellImages,
   toSaveCellImageAdds,
   toSaveCellImageRemovals,
+  toSaveEdits,
   type EditJournal,
 } from '../src/renderer/edit-journal'
 import { CELL_IMAGE_CLEAR_MUTATION, carriableSuffix } from '../src/renderer/undo-carry'
@@ -88,6 +91,23 @@ describe('clearing a cell takes its picture', () => {
     expect(shownCellImages(journal, 's1', FILE_IMAGES)).toHaveLength(2)
     expect(toSaveCellImageRemovals(journal)).toEqual([])
     expect(journalSize(journal)).toBe(0)
+  })
+
+  it('the blank an undone delete leaves is not written over the picture', () => {
+    const journal = createEditJournal()
+    const write = (value: unknown) => recordSetRangeValues(journal, 's1', { 2: { 1: value } })
+    const saved = () => keepPictures(journal, toSaveEdits(journal), () => FILE_IMAGES)
+    const targets = clear(journal, cell(2, 1))
+    write({ v: null })
+    expect(saved()).toMatchObject([{ writeValue: true, value: null }])
+
+    setCellImagesCleared(journal, 's1', targets!, false)
+    expect(saved()).toEqual([
+      { sheetId: 's1', row: 2, column: 1, writeValue: false, value: null, style: {} },
+    ])
+    write(null)
+    expect(saved()).toMatchObject([{ writeValue: false, styleReset: true }])
+    expect(saved()[0]).not.toHaveProperty('style')
   })
 
   it('a range takes every picture inside it and leaves the rest', () => {

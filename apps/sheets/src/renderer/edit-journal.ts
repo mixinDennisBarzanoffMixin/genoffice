@@ -2557,6 +2557,23 @@ function shifted(ops: readonly StructuralJournalOp[]): boolean {
   return left.length > 0
 }
 
+
+/// A picture in a cell is its content, which the grid does not know of. Undoing the delete of one
+/// leaves the cell blank in the journal, and written as a blank the cell would lose the picture:
+/// only the style of such a cell is written.
+export function keepPictures(
+  journal: EditJournal,
+  edits: readonly WorkbookCellEdit[],
+  images: (sheetId: string) => readonly FileCellImage[],
+): WorkbookCellEdit[] {
+  return edits.map((edit) => {
+    if (!edit.writeValue || edit.value !== null || edit.formula !== undefined) return edit
+    if (!fileCellImageAt(journal, edit.sheetId, images(edit.sheetId), edit.row, edit.column))
+      return edit
+    return { ...edit, writeValue: false, ...(edit.style || edit.styleReset ? {} : { style: {} }) }
+  })
+}
+
 /// An undo gave a cell the stored result of the file's formula back. While the
 /// file still has that cell as it was, nothing is written; once a save may have
 /// replaced it, both are written again. An array formula, or one that may name

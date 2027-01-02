@@ -9,6 +9,7 @@ import type { WorkbookFile, WorkbookFilterState, WorkbookSaveRequest } from '../
 import {
   isSheetRemoved,
   journalSize,
+  keepPictures,
   type JournalCellSnapshot,
   type StructuralJournalOp,
   toSaveChartEdits,
@@ -48,7 +49,7 @@ import {
 } from './save-handover'
 import { untilTyped } from './typed-before-load'
 import { takenBack } from './saved-address'
-import { rebaseJournal, snapshotSent, underSavedIds } from './saved-journal'
+import { rebaseJournal, savedSheet, snapshotSent, underSavedIds } from './saved-journal'
 import type { WorkbookTransition } from './formula-runtime'
 import type { CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
@@ -399,7 +400,12 @@ async function save(
     return { ok: false }
   }
   const aliases = state.editJournal.aliases
-  const edits = underSavedIds(toSaveEdits(state.editJournal), aliases)
+  const kept = keepPictures(
+    state.editJournal,
+    toSaveEdits(state.editJournal),
+    (sheetId) => savedSheet(state.editJournal, state.file, sheetId)?.cellImages ?? [],
+  )
+  const edits = underSavedIds(kept, aliases)
   const cellsAtSave = snapshotSent(state.editJournal)
   // From here an undo is a change of its own: the request already holds the op it takes back.
   if (mode !== 'recovery') markSending(state.editJournal, cellsAtSave)
