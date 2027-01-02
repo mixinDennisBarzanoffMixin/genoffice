@@ -1119,9 +1119,10 @@ export function footnoteContinuationChunks(
   while (offset < ends[ends.length - 1].y - 0.5) {
     const limit = offset + (chunks.length === 0 ? avail : room(chunks.length)) - sepH
     const fits = (line: NoteLineEnd) => line.y > offset + 0.5 && line.y <= limit + 0.5
+    const inside = ends.filter(fits)
     const end = (
-      ends.findLast((line) => line.clean && fits(line) && line.y > (offset + limit) / 2) ??
-      ends.findLast(fits) ??
+      [...inside].reverse().find((line) => line.clean && line.y > (offset + limit) / 2) ??
+      inside.at(-1) ??
       ends.find((line) => line.y > offset + 0.5)!
     ).y
     chunks.push({ offset, height: end - offset })

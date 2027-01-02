@@ -481,6 +481,8 @@ export function PaginationPreview({
   const [blockTops, setBlockTops] = useState<Array<[string, number]>>([])
   /** per section, the strip heights the slicer reserved by variant */
   const [hfHeights, setHfHeights] = useState<SectionHfHeights[]>([])
+  /** per section, the numbering and odd/even-page facts the slicer used */
+  const [geoms, setGeoms] = useState<SectionGeom[]>([])
   /** per slice whose footnotes run past their page: where each drawn note line ends */
   const [noteEnds, setNoteEnds] = useState<Record<string, NoteLineEnd[]>>({})
   /** per-page flow-coordinate bottom of the body text (beneathText footnote anchor) */
@@ -909,6 +911,7 @@ export function PaginationPreview({
       }
       setPageNotes(pass.pageNotes)
       setHfHeights(liveHfHs)
+      setGeoms(liveGeoms)
       setTextEnds(footnotesBeneathText ? pageTextEnds(blocks, computed) : [])
       // comment anchors, measured in the same neutralized geometry as the blocks;
       // content-relative X: the pm element is the padded .doc-page, but the
@@ -1086,6 +1089,7 @@ export function PaginationPreview({
   // every sheet's number, with the continuation sheets of long footnotes counted in
   const sheets = noteSheets(slices, {
     sections: secs,
+    geoms,
     heights: hfHeights,
     // a lone section follows the live Different First Page toggle
     titlePg: (si) => (multiSection ? secs[Math.min(si, secs.length - 1)].titlePg : hf.titlePg),
@@ -1117,15 +1121,14 @@ export function PaginationPreview({
       return sectionPageBox(s).height - effectiveTopPx(s, headerPx) - effectiveBottomPx(s, footerPx)
     },
   })
-  const added = sheets.reduce((n, sheet) => n + sheet.more.length, 0)
-  const total = slices.length + added
-  const sectionTotals = sectionPages.map(
-    (count, i) =>
-      count +
-      sheets.reduce(
-        (n, sheet, j) => (slices[j].section === slices[i].section ? n + sheet.more.length : n),
-        0,
-      ),
+  /** what a slice's sheets add to the slicer's own page count */
+  const addedBy = (sheet: (typeof sheets)[number]) => sheet.more.length - (sheet.dropped ? 1 : 0)
+  const total = sheets.reduce((n, sheet) => n + addedBy(sheet), slices.length)
+  const sectionTotals = sectionPages.map((count, i) =>
+    sheets.reduce(
+      (n, sheet, j) => (slices[j].section === slices[i].section ? n + addedBy(sheet) : n),
+      count,
+    ),
   )
 
   return (
@@ -1156,6 +1159,7 @@ export function PaginationPreview({
       <div className="pv-scroll" aria-hidden="true">
         {slices.map((slice, i) => {
           const sheet = sheets[i]
+          if (sheet.dropped) return null
           const parts = hfFor(i, sheet.variant)
           const s = settingsOf(slice)
           // this page's side margins: a mirrored document swaps them on even pages
@@ -1903,7 +1907,7 @@ export function PaginationPreview({
                     )
                   })()}
                   {strips.footer}
-                  <div className="pv-pageno">{i + 1 + sheet.before}</div>
+                  <div className="pv-pageno">{sheet.ordinal}</div>
                 </div>
                 {markupOn && (
                   <div
@@ -1970,7 +1974,8 @@ export function PaginationPreview({
                 )}
               </div>
               {sheet.more.map((next, ci) => {
-                const chunk = fnChunks![ci + 1]
+                // none on a parity blank, which follows the chunks
+                const chunk = fnChunks?.[ci + 1]
                 const sides = pageMargins(s, next.pageNo, mirrorMargins)
                 const box = {
                   mL: twipsToPx(sides.left),
@@ -2010,22 +2015,24 @@ export function PaginationPreview({
                       {strips.marks}
                       {strips.floats}
                       {strips.header}
-                      <div
-                        className="pv-footnotes"
-                        style={{
-                          left: box.mL,
-                          width: pageW - box.mL - box.mR,
-                          top: box.mTop,
-                          height: sepH + chunk.height,
-                          ...separatorVars('footnote'),
-                        }}
-                      >
-                        <div style={{ height: chunk.height, overflow: 'hidden' }}>
-                          <div style={{ marginTop: -chunk.offset }}>{fnRows}</div>
+                      {chunk && (
+                        <div
+                          className="pv-footnotes"
+                          style={{
+                            left: box.mL,
+                            width: pageW - box.mL - box.mR,
+                            top: box.mTop,
+                            height: sepH + chunk.height,
+                            ...separatorVars('footnote'),
+                          }}
+                        >
+                          <div style={{ height: chunk.height, overflow: 'hidden' }}>
+                            <div style={{ marginTop: -chunk.offset }}>{fnRows}</div>
+                          </div>
                         </div>
-                      </div>
+                      )}
                       {strips.footer}
-                      <div className="pv-pageno">{i + 2 + sheet.before + ci}</div>
+                      <div className="pv-pageno">{sheet.ordinal + 1 + ci}</div>
                     </div>
                   </div>
                 )
