@@ -18,7 +18,6 @@ import {
   generateExecuteAstNodeData,
   IFunctionService,
   Interpreter,
-  isReferenceStringWithEffectiveColumn,
   LexerNode,
   LexerTreeBuilder,
   NullValueObject,
@@ -41,9 +40,6 @@ const TEXT = 32_767
 /** What Univer calls a parameter where a lambda uses it. */
 const PARAMETER = 'LR_1'
 
-/** A minus that Univer leaves on the name behind it. */
-const MINUS = /^\s*-\s*/
-
 interface Content {
   id: string
   name: string
@@ -61,7 +57,6 @@ type Expanded = { sequenceString: string; definedNames: string[] } | string
 interface Lexer {
   _handleDefinedName(sequence: unknown, names: Names): Expanded
   _handleNestedDefinedName(text: string, names: Names): Expanded
-  _getHasSheetNameDefinedName(token: string, unit: string, names: Names): string
   _simpleCheckDefinedName(formula: string, names: Names): boolean
 }
 
@@ -119,19 +114,6 @@ function branches(token: string, count: number): number[] {
   return []
 }
 
-/**
- * A name's text with the minus that stood before the name. A reference can still be part of a
- * range, and a function may be a lambda that is called, `-DOUBLE(2)`: they keep a plain minus.
- * Any other text would lose it to its first part.
- */
-function negated(text: string) {
-  const tree = new LexerTreeBuilder().treeBuilder(`=${text}`, false)
-  const parts = tree instanceof LexerNode ? tree.getChildren() : []
-  const call =
-    parts.length === 1 && parts[0] instanceof LexerNode && /^\s*[A-Z_]/i.test(parts[0].getToken())
-  return call || isReferenceStringWithEffectiveColumn(text.trim()) ? `-${text}` : `MINUS(0,${text})`
-}
-
 const plain = (value: FunctionVariantType) =>
   value.isReferenceObject()
     ? (value as BaseReferenceObject).toArrayValueObject()
@@ -177,7 +159,6 @@ export function installRecursion(univer: Univer): { dispose(): void } {
   const original = {
     names: lexer._handleDefinedName,
     nested: lexer._handleNestedDefinedName,
-    sheet: lexer._getHasSheetNameDefinedName,
     changed: lexer._simpleCheckDefinedName,
     visit: runner._execute,
     execute: runner.execute,
@@ -261,7 +242,7 @@ export function installRecursion(univer: Univer): { dispose(): void } {
   }
   /** The names whose text is being written out, and whether they came up again in it. */
   const open: { content: Content; again: boolean }[] = []
-  let found: { content: Content; minus: boolean } | undefined
+  let found: Content | undefined
   const watched = new WeakSet<Names>()
 
   lexer._handleDefinedName = function (this: Lexer, sequence, names) {
@@ -269,23 +250,16 @@ export function installRecursion(univer: Univer): { dispose(): void } {
     const watch: Names = {
       ...names,
       getValueByName(unit, name) {
-        // `-Sales` comes here with its minus
-        const minus = MINUS.test(name)
-        const content = names.getValueByName(unit, name.replace(MINUS, ''))
+        const content = names.getValueByName(unit, name)
         if (!content) return undefined
         const outer = open.find((entry) => entry.content.id === content.id)
         if (outer) outer.again = true
-        found = { content, minus }
+        found = content
         return outer ? { ...content, formulaOrRefString: tokenOf(content) } : content
       },
     }
     watched.add(watch)
     return original.names.call(this, sequence, watch)
-  }
-  // Univer drops the minus of `-Sheet1!Sales`
-  lexer._getHasSheetNameDefinedName = function (this: Lexer, token, unit, names) {
-    const name = original.sheet.call(this, token.replace(MINUS, ''), unit, names)
-    return MINUS.test(token) ? `-${name}` : name
   }
   // Univer reads a cell again only when it has a changed name in its own text, not one
   // inside another name, and the tree it kept is already rewritten for the engine.
@@ -293,26 +267,25 @@ export function installRecursion(univer: Univer): { dispose(): void } {
     names.unitId != null && names.getDirtyDefinedNameMap()[names.unitId] !== undefined
   lexer._handleNestedDefinedName = function (this: Lexer, text, names) {
     // the one just looked up
-    const { content, minus } = found!
-    if (text.includes(MARK)) return minus ? `-${text}` : text
+    const content = found!
+    if (text.includes(MARK)) return text
     const entry = { content, again: false }
     open.push(entry)
     const result = original.nested.call(this, text, names)
     open.pop()
     if (typeof result === 'string') return result
-    const written = result.sequenceString.replace(/^=/, '')
-    const signed = {
+    const written = {
       ...result,
-      sequenceString: minus ? negated(written) : written,
+      sequenceString: result.sequenceString.replace(/^=/, ''),
       // Univer leaves the name itself out, and a cell then kept its value when the name changed
       definedNames: [...result.definedNames, content.name],
     }
-    if (!entry.again) return signed
+    if (!entry.again) return written
     const token = tokenOf(content)
     const known = functions.getExecutor(token)
     if (!(known instanceof SelfCall) || known.text !== result.sequenceString)
       functions.registerExecutors(new SelfCall(token, result.sequenceString))
-    return signed
+    return written
   }
 
   /** What there is to do for a node with such a call in it; null for any other. */
@@ -371,8 +344,8 @@ export function installRecursion(univer: Univer): { dispose(): void } {
       yield walk(children[index]!, x, y)
       node.execute()
       given = values(node.getValue())
-      const open = given.some((cell) => cell === ErrorType.NA || cell === otherwise)
-      if (!open || plain(children[index]!.getValue()).isError()) break
+      const more = given.some((cell) => cell === ErrorType.NA || cell === otherwise)
+      if (!more || plain(children[index]!.getValue()).isError()) break
     }
     const chosen = may.filter((index) => given.includes(MARK + index))
     const rest = may.filter((index) => !chosen.includes(index))
@@ -412,7 +385,6 @@ export function installRecursion(univer: Univer): { dispose(): void } {
     dispose() {
       lexer._handleDefinedName = original.names
       lexer._handleNestedDefinedName = original.nested
-      lexer._getHasSheetNameDefinedName = original.sheet
       lexer._simpleCheckDefinedName = original.changed
       runner._execute = original.visit
       runner.execute = original.execute

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { installDefinedNameOperandFix } from '../src/renderer/defined-name-operand'
 import { installExcel365Functions } from '../src/renderer/excel-365-functions'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 import { workbook } from './formula-workbook'
@@ -35,13 +36,6 @@ const names = {
   ROWTESTS: '=LAMBDA(n,SUM(IFS(SEQUENCE(3)>n,1,SEQUENCE(3)>n-1,ROWTESTS(n-1)*10,TRUE,100)))',
   CASES: '=LAMBDA(n,SWITCH(n,0,1,CASES(n-1)+n-1,2,CASES(n+1),3))',
   OTHER: '=LAMBDA(n,SWITCH(n,0,1,OTHER(n-1),5,"other"))',
-  SALES: '=Sheet1!$B$1',
-  BOTH: '=Sheet1!$B$1+Sheet1!$B$2',
-  LIST: '=Sheet1!$B$1:$B$2',
-  TOTAL: '=SUM(Sheet1!$B$1:$B$2)',
-  OWED: '=-SALES',
-  GONE: '=Sheet1!#REF!',
-  OWES: '=LAMBDA(a,a*-SALES)',
   LOOPA: '=LOOPB+1',
   LOOPB: '=LOOPA+1',
 }
@@ -98,34 +92,13 @@ const formulas: [formula: string, expected: unknown][] = [
   ['=ROWTESTS(1)', 32],
   ['=IFS(TRUE,1,ENDLESS(1)>0,2)', 1],
   ['=SWITCH(2,1,5,ENDLESS(1),2)', '#NUM!'],
-  // a minus belongs to the whole name, whatever its text is, and comes before ^ and %
-  ['=-SALES', -10],
-  ['=5*-SALES', -50],
-  ['=-SALES%', -0.1],
-  ['=-SALES^2', 100],
-  ['=5--SALES', 15],
-  ['=+SALES', 10],
-  ['=- sales', -10],
-  ['=-Sheet1!SALES', -10],
-  ['=SUM(-SALES:B2)', -15],
-  ['=-BOTH', -15],
-  ['=-BOTH*2', -30],
-  ['=-BOTH%', -0.15],
-  ['=SUM(-LIST)', -15],
-  ['=-TOTAL', -15],
-  ['=-OWED', 10],
-  ['=-GONE', '#REF!'],
-  ['=-NOSUCH', '#NAME?'],
-  ['=5*-PLAIN(1)', -10],
-  ['=+PLAIN(1)', 2],
-  ['=OWES(2)', -20],
   ['=LOOPA', '#NAME?'],
   ['=SUM(B1:B2)', 15],
 ]
 
 describe('a named LAMBDA that calls itself', () => {
   let book: ReturnType<typeof workbook>
-  let installed: { dispose(): void }
+  let installed: { dispose(): void }[]
   const value = (row: number) =>
     book.api.getActiveWorkbook()!.getActiveSheet().getRange(row, 4).getCellData()?.v
 
@@ -137,13 +110,14 @@ describe('a named LAMBDA that calls itself', () => {
         s1: {
           id: 's1',
           name: 'Sheet1',
-          rowCount: 120,
+          rowCount: 80,
           columnCount: 10,
           cellData: { 0: { 1: { v: 10 } }, 1: { 1: { v: 5 } } },
         },
       },
     })
-    installed = installExcel365Functions({ univer: book.univer } as unknown as UniverRuntime)
+    const runtime = { univer: book.univer } as unknown as UniverRuntime
+    installed = [installExcel365Functions(runtime), installDefinedNameOperandFix(runtime)]
     await new Promise((resolve) => setTimeout(resolve, 0))
     const active = book.api.getActiveWorkbook()!
     for (const [name, text] of Object.entries(names)) active.insertDefinedName(name, text)
@@ -153,7 +127,7 @@ describe('a named LAMBDA that calls itself', () => {
   }, 30_000)
 
   afterAll(() => {
-    installed.dispose()
+    for (const fix of installed) fix.dispose()
     book.dispose()
   })
 
