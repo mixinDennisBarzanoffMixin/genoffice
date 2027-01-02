@@ -674,6 +674,8 @@ export function PaginationPreview({
       ) ||
       pm.querySelector('.doc-col-block') !== null
     if (measureNeutralize) pm.classList.add('measuring-columns')
+    // the pass measured its blocks in this state, and the clones are spaced by it
+    pm.classList.add('measuring-natural')
     try {
       const origin = canvasFlowOrigin(pm, canvasTop, factor)
       // the sheets position against the very flow the pass sliced (its blocks,
@@ -1094,6 +1096,7 @@ export function PaginationPreview({
       }
       snappedPass.current = pass
     } finally {
+      pm.classList.remove('measuring-natural')
       if (measureNeutralize) pm.classList.remove('measuring-columns')
       if (zoomHost) zoomHost.style.zoom = savedZoom
     }

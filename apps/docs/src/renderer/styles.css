@@ -6813,6 +6813,15 @@ th[data-rev-fmt] {
   margin-top: 0;
 }
 
+/* the preview's sheets (and the PDF made of them) show that same flow: with the margin their
+   text stood 14pt a break below the cuts, so lines were clipped or printed a page late */
+:where(.app:not(.read-mode):has(.view-print) .pv-clip)
+  .doc-page
+  > :where(*)
+  ~ .page-break-before {
+  margin-top: 0;
+}
+
 .doc-page .page-break-before:where(:not(.doc-li))::before,
 .doc-page .doc-li.page-break-before::after {
   content: attr(data-page-break-label);

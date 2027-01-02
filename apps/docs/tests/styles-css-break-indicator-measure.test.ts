@@ -22,6 +22,7 @@ const specificity = (selector: string) => {
 
 const indicator = rule(/\.doc-page \.page-break-before/)
 const measuring = rule(/:where\(\.app:not\(\.read-mode\) \.view-print\)[^{]*~ \.page-break-before/)
+const sheet = rule(/:where\(\.app:not\(\.read-mode\):has\(\.view-print\) \.pv-clip\)[^{]*~ \.page-break-before/)
 
 describe('styles.css break indicator while measuring', () => {
   it('drops the indicator margin for blocks after the first', () => {
@@ -34,5 +35,12 @@ describe('styles.css break indicator while measuring', () => {
   it('weighs the same as the indicator rule, so a style-declared space before still wins', () => {
     expect(specificity(measuring!.selector)).toBe(specificity(indicator!.selector))
     expect(measuring!.index).toBeGreaterThan(indicator!.index)
+  })
+
+  it('drops it on the preview sheets too, which are cut from the measured flow', () => {
+    expect(sheet?.body).toMatch(/margin-top:\s*0\b/)
+    expect(sheet?.selector).toMatch(/\.doc-page\s*>\s*:where\(\*\)\s*~/)
+    expect(specificity(sheet!.selector)).toBe(specificity(indicator!.selector))
+    expect(sheet!.index).toBeGreaterThan(indicator!.index)
   })
 })
