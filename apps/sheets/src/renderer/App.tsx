@@ -85,11 +85,10 @@ import {
 import { isNumericIdentifierText } from './cell-warning'
 import {
   consumePendingUndoCarry,
-  topRedo,
   topUndo,
   undoStackDepth,
 } from './undo-carry'
-import { installUndoParts } from './undo-parts'
+import { installUndoParts, isUndoMutation } from './undo-parts'
 import {
   rememberChange,
   rememberUnloaded,
@@ -2760,6 +2759,29 @@ export function App({
     const undoPartsDisposable = installUndoParts(
       runtime,
       () => lazyWorkbookRef.current?.flags.preloadComplete === true,
+      (item, undo) => {
+        if (!undo) return
+        const state = lazyWorkbookRef.current
+        if (!state) return
+        if (state.flags.preloadComplete) {
+          for (const gap of restoredPreloadGaps(item)) {
+            void reloadRestoredGap(runtime, lazyWorkbookRef, gap.sheet, gap.op).catch(
+              (error: unknown) => setMessage(error instanceof Error ? error.message : String(error)),
+            )
+          }
+        }
+        const sheets = restoreUnloaded(state, item)
+        if (sheets.size === 0) return
+        setPendingEdits(journalSize(state.editJournal))
+        // The undo left the cells blank in the grid.
+        for (const id of sheets) {
+          state.loadedRanges.delete(id)
+          state.frozenStripKeys.delete(id)
+          state.frozenRowStripKeys.delete(id)
+        }
+        const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
+        if (sheet) void loadVisibleRange(runtime, lazyWorkbookRef, sheet, setMessage)
+      },
     )
     // Excel-compatible TSV plain text (TRUE/FALSE, quoted newlines).
     const tsvClipboardDisposable = installTsvClipboardFix(runtime, setMessage)
@@ -3680,7 +3702,7 @@ export function App({
             structuralSheetId,
             structuralOp,
             structuralSheetName,
-            reverting ? 'undo' : undefined,
+            isUndoMutation(params) ? 'undo' : undefined,
           )
           if (structuralOp.kind === 'move-rows') {
             const outline = sheetOutline(state, structuralSheetId)
@@ -3846,14 +3868,12 @@ export function App({
         }
       },
     )
-    let undoing: ReturnType<typeof topUndo> = null
-    let reverting = false
     const undoDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.BeforeUndo,
       (event) => {
         const state = lazyWorkbookRef.current
         if (!state) return
-        undoing = topUndo(runtime)
+        const undoing = topUndo(runtime)
         // The file being written no longer holds a deleted sheet's cells. Rows a full load
         // has read are not read again, so an undo would leave them blank.
         const message = state.editJournal.deleting.size
@@ -3863,37 +3883,11 @@ export function App({
               (wroteUnloaded(undoing) || restoredPreloadGaps(undoing).length > 0)
             ? 'appUndoCellsUnloaded'
             : null
-        if (message) {
-          event.cancel = true
-          showToast(t(message), 'info')
-          return
-        }
-        reverting = true
+        if (!message) return
+        event.cancel = true
+        showToast(t(message), 'info')
       },
     )
-    const undoneDisposable = runtime.univerAPI.addEvent(runtime.univerAPI.Event.Undo, () => {
-      reverting = false
-      const state = lazyWorkbookRef.current
-      if (!state || !undoing || undoing !== topRedo(runtime)) return
-      if (state.flags.preloadComplete) {
-        for (const gap of restoredPreloadGaps(undoing)) {
-          void reloadRestoredGap(runtime, lazyWorkbookRef, gap.sheet, gap.op).catch(
-            (error: unknown) => setMessage(error instanceof Error ? error.message : String(error)),
-          )
-        }
-      }
-      const sheets = restoreUnloaded(state, undoing)
-      if (sheets.size === 0) return
-      setPendingEdits(journalSize(state.editJournal))
-      // The undo left the cells blank in the grid.
-      for (const id of sheets) {
-        state.loadedRanges.delete(id)
-        state.frozenStripKeys.delete(id)
-        state.frozenRowStripKeys.delete(id)
-      }
-      const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
-      if (sheet) void loadVisibleRange(runtime, lazyWorkbookRef, sheet, setMessage)
-    })
     const structuralDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.BeforeCommandExecute,
       (event) => {
@@ -4557,7 +4551,6 @@ export function App({
       journalDisposable.dispose()
       structuralDisposable.dispose()
       undoDisposable.dispose()
-      undoneDisposable.dispose()
       selectionDisposable.dispose()
       formatEchoDisposable.dispose()
       clickDisposable.dispose()

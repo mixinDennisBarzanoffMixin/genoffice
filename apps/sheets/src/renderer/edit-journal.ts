@@ -1644,6 +1644,16 @@ export function removeStructuralOp(
   if (ops.length === 0) journal.structuralOps.delete(sheetId)
 }
 
+interface DroppedByRemoval {
+  readonly cells: JournalEntry[]
+  readonly fills: JournalBulkConstantFill[]
+  readonly hyperlinks: [string, string | null][]
+  readonly cellImages: CellImageAdd[]
+  readonly breaks: number[]
+}
+
+const removedEdits = new WeakMap<StructuralJournalOp, DroppedByRemoval>()
+
 export function recordStructuralOp(
   journal: EditJournal,
   sheetId: string,
@@ -1713,6 +1723,9 @@ export function recordStructuralOp(
     }
     return position >= index ? position + count : position
   }
+  const dropped: DroppedByRemoval | null = removing
+    ? { cells: [], fills: [], hyperlinks: [], cellImages: [], breaks: [] }
+    : null
   const sheetEntries = journal.cells.get(sheetId)
   if (sheetEntries && sheetEntries.size > 0) {
     const shifted = new Map<string, JournalEntry>()
@@ -1720,6 +1733,7 @@ export function recordStructuralOp(
       const moved = movePosition(axis === 'row' ? entry.row : entry.column)
       if (moved === null) {
         if (isWritten(journal, entry)) journal.opened.lost = true
+        if (dropped) dropped.cells.push(entry)
         continue
       }
       const next = axis === 'row' ? { ...entry, row: moved } : { ...entry, column: moved }
@@ -1735,6 +1749,17 @@ export function recordStructuralOp(
     for (const fill of fills) {
       const start = axis === 'row' ? fill.startRow : fill.startColumn
       const end = axis === 'row' ? fill.endRow : fill.endColumn
+      if (dropped) {
+        const cutStart = Math.max(start, rowColumnOp.index)
+        const cutEnd = Math.min(end, rowColumnOp.index + rowColumnOp.count - 1)
+        if (cutEnd >= cutStart) {
+          dropped.fills.push(
+            axis === 'row'
+              ? { ...fill, startRow: cutStart, endRow: cutEnd }
+              : { ...fill, startColumn: cutStart, endColumn: cutEnd },
+          )
+        }
+      }
       let segmentStart: number | null = null
       let segmentEnd: number | null = null
       const flush = () => {
@@ -1776,7 +1801,10 @@ export function recordStructuralOp(
       const [row, column] = key.split(':').map(Number)
       if (row === undefined || column === undefined) continue
       const moved = movePosition(axis === 'row' ? row : column)
-      if (moved === null) continue
+      if (moved === null) {
+        if (dropped) dropped.hyperlinks.push([key, target])
+        continue
+      }
       const next = axis === 'row' ? `${moved}:${column}` : `${row}:${moved}`
       shiftedLinks.set(next, target)
     }
@@ -1788,6 +1816,11 @@ export function recordStructuralOp(
   const breaksKey = axis === 'row' ? 'rowBreaks' : 'colBreaks'
   const breaks = pageSetup?.[breaksKey]
   if (pageSetup && breaks !== undefined) {
+    if (dropped) {
+      for (const position of breaks) {
+        if (movePosition(position) === null) dropped.breaks.push(position)
+      }
+    }
     const moved = [
       ...new Set(
         breaks
@@ -1808,9 +1841,48 @@ export function recordStructuralOp(
     const entry = journal.cellImageAdds[at]
     if (!entry || entry.sheetId !== sheetId) continue
     const moved = movePosition(axis === 'row' ? entry.row : entry.column)
-    if (moved === null) journal.cellImageAdds.splice(at, 1)
-    else if (axis === 'row') journal.cellImageAdds[at] = { ...entry, row: moved }
+    if (moved === null) {
+      if (dropped) dropped.cellImages.push(entry)
+      journal.cellImageAdds.splice(at, 1)
+    } else if (axis === 'row') journal.cellImageAdds[at] = { ...entry, row: moved }
     else journal.cellImageAdds[at] = { ...entry, column: moved }
+  }
+  if (
+    dropped &&
+    (dropped.cells.length > 0 ||
+      dropped.fills.length > 0 ||
+      dropped.hyperlinks.length > 0 ||
+      dropped.cellImages.length > 0 ||
+      dropped.breaks.length > 0)
+  ) {
+    removedEdits.set(op, dropped)
+  }
+  const restored = cancels && last !== undefined ? removedEdits.get(last) : undefined
+  if (restored) {
+    if (restored.cells.length > 0) {
+      const cells = journal.cells.get(sheetId) ?? new Map<string, JournalEntry>()
+      for (const entry of restored.cells) cells.set(`${entry.row}:${entry.column}`, entry)
+      journal.cells.set(sheetId, cells)
+    }
+    if (restored.fills.length > 0) {
+      const existing = journal.bulkConstantFills.get(sheetId) ?? []
+      journal.bulkConstantFills.set(sheetId, [...existing, ...restored.fills])
+    }
+    if (restored.hyperlinks.length > 0) {
+      const existing = journal.hyperlinks.get(sheetId) ?? new Map<string, string | null>()
+      for (const [key, target] of restored.hyperlinks) existing.set(key, target)
+      journal.hyperlinks.set(sheetId, existing)
+    }
+    if (restored.cellImages.length > 0) journal.cellImageAdds.push(...restored.cellImages)
+    if (restored.breaks.length > 0) {
+      const setup = journal.pageSetup.get(sheetId)
+      if (setup) {
+        const merged = [...new Set([...(setup[breaksKey] ?? []), ...restored.breaks])].sort(
+          (a, b) => a - b,
+        )
+        journal.pageSetup.set(sheetId, { ...setup, [breaksKey]: merged })
+      }
+    }
   }
   for (const [id, entry] of journal.visualEdits) {
     if (entry.sheetId !== sheetId || entry.anchor === undefined) continue
