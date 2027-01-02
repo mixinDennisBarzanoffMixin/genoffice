@@ -103,14 +103,24 @@ class QueriesStore {
     return next
   }
 
+  private waiting = 0
+
+  /// Whether nothing is writing its rows or waits to.
+  get idle(): boolean {
+    return this.waiting === 0
+  }
+
   /// Rows land one query at a time: a row insert moves what the next one reads.
   write<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.writing.then(work, work)
+    this.waiting += 1
+    const next = this.writing.then(work, work).finally(() => {
+      this.waiting -= 1
+    })
     this.writing = next
     return next
   }
 
-  /// Waits until no refresh is writing its rows, then for `settle`, and for both again when a refresh began
+  /// Waits until no refresh, undo or redo is writing its rows, then for `settle`, and for both again when a refresh began
   /// meanwhile: a save or a reopen in the middle would hold half of the rows.
   async landed<T>(settle: () => Promise<T>): Promise<T> {
     const last = this.writing
@@ -119,10 +129,10 @@ class QueriesStore {
     return last === this.writing ? value : this.landed(settle)
   }
 
-  /// Writes at once the rows the running refresh still has to write; null when there is none.
+  /// Writes at once the rows the running refresh, undo or redo still has to write; null when there is none.
   rest: (() => void) | null = null
 
-  /// Such an action must not see some of a refresh's rows and miss the others.
+  /// Such an action must not see some of the rows and miss the others.
   landRest(): void {
     this.rest?.()
   }

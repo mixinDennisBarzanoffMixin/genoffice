@@ -89,6 +89,7 @@ import {
   topUndo,
   undoStackDepth,
 } from './undo-carry'
+import { installUndoParts } from './undo-parts'
 import { rememberChange, rememberUnloaded, restoreUnloaded, wroteUnloaded } from './undo-unloaded'
 import { createSaveGate, shouldRunSaveTick } from './save-scheduler'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -2750,6 +2751,10 @@ export function App({
     // A sort that cuts a shared formula group keeps the rest of the group (sort-formula-refs.ts).
     const sortFormulaRefsDisposable = installSortFormulaRefs(runtime)
     const spillReleaseDisposable = installSpillRelease(runtime)
+    const undoPartsDisposable = installUndoParts(
+      runtime,
+      () => lazyWorkbookRef.current?.flags.preloadComplete === true,
+    )
     // Excel-compatible TSV plain text (TRUE/FALSE, quoted newlines).
     const tsvClipboardDisposable = installTsvClipboardFix(runtime, setMessage)
     // Formula view: swap formula cells to their formula text per sheet.
@@ -4448,6 +4453,7 @@ export function App({
       filteredCopyDisposable.dispose()
       sortFormulaRefsDisposable.dispose()
       spillReleaseDisposable.dispose()
+      undoPartsDisposable.dispose()
       tsvClipboardDisposable.dispose()
       formulaViewDisposable.dispose()
       formulaTextDisposable.dispose()
@@ -5385,7 +5391,8 @@ export function App({
       return
     }
     // Remove duplicates, flash fill and the like read the cells before their command runs.
-    if (!viewing(command)) queriesStore.landRest()
+    // An undo or redo takes its turn by itself.
+    if (!viewing(command) && !/^(undo|redo)/.test(command)) queriesStore.landRest()
     if (command === 'workbook-change-password') {
       if (lazyWorkbookRef.current?.file.passwordProtected) {
         setChangeWorkbookPasswordOpen(true)
