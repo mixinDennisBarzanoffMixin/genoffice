@@ -1,14 +1,23 @@
 // The sheets Page Preview adds for a footnote longer than its page are pages of
-// their own: this numbers every sheet with them counted in.
-import type { SectionInfo } from '@genoffice/docx-engine'
+// their own: this numbers every sheet with them counted in, for the preview's
+// sheets and for the editor's pages.
+import type { SectionInfo, SectionSettings } from '@genoffice/docx-engine'
+import { noteSeparatorPx } from './line-metrics'
+import { noteAreaPx } from './note-columns'
 import { formatPageNumber, hfVariantOf, hfVariantReservedPx, type HfVariant } from './pagination-hf'
-import { pageNoAfterOf, sectionFirstPages } from './pagination-slices'
+import {
+  pageNoAfterOf,
+  sectionFirstPages,
+  sectionPageCounts,
+  visiblePageCount,
+} from './pagination-slices'
 import {
   footnoteContinuationChunks,
   type FootnoteChunk,
   type NoteLineEnd,
 } from './pagination-measure'
-import type { PageSlice, SectionGeom, SectionHfHeights } from './pagination-types'
+import { effectiveBottomPx, effectiveTopPx, sectionPageBox } from './pagination-sections'
+import type { PageNoteItem, PageSlice, SectionGeom, SectionHfHeights } from './pagination-types'
 
 export type NotePage = {
   pageNo: number
@@ -37,22 +46,41 @@ type NoteSlice = PageSlice & {
   hf: { variant: HfVariant; headerPx: number; footerPx: number }
 }
 
-export function noteSheets(
-  slices: NoteSlice[],
-  opts: {
-    sections: SectionInfo[]
-    geoms: SectionGeom[]
-    heights: SectionHfHeights[]
-    titlePg: (section: number) => boolean | undefined
-    evenOddHf: boolean
-    /** what the page's footnote area needs; null when it cannot continue (none, or in columns) */
-    area: (
-      index: number,
-    ) => { height: number; avail: number; sepH: number; ends: NoteLineEnd[] } | null
-    /** room for note text and separator on a continuation sheet with these strip heights */
-    room: (index: number, headerPx: number, footerPx: number) => number
-  },
-): NoteSheet[] {
+type NoteOptions = {
+  sections: SectionInfo[]
+  geoms: SectionGeom[]
+  heights: SectionHfHeights[]
+  titlePg: (section: number) => boolean | undefined
+  evenOddHf: boolean
+  settings: (slice: PageSlice) => SectionSettings
+  /** footnotes of each page */
+  notes: PageNoteItem[][]
+  /** where the drawn lines of a page's over-long footnote area end */
+  ends: (index: number) => NoteLineEnd[]
+}
+
+export function noteSheets(slices: NoteSlice[], opts: NoteOptions): NoteSheet[] {
+  /** body height of page `i` with these strip heights */
+  const room = (i: number, headerPx: number, footerPx: number) => {
+    const s = opts.settings(slices[i])
+    return sectionPageBox(s).height - effectiveTopPx(s, headerPx) - effectiveBottomPx(s, footerPx)
+  }
+  /** what the page's footnote area needs, when it runs past the page; columns cannot continue */
+  const overflow = (i: number) => {
+    const notes = opts.notes[i]
+    if (!notes?.length || notes[0].cols) return null
+    const slice = slices[i]
+    const content = room(i, slice.hf.headerPx, slice.hf.footerPx)
+    const sepH = noteSeparatorPx('footnote')
+    const height = noteAreaPx(notes, null) + sepH
+    const avail = Math.max(
+      sepH + 18,
+      content -
+        (slice.repeatHeader?.height ?? 0) -
+        Math.min(Math.max(0, slice.end - slice.start), content),
+    )
+    return height > avail + 1 ? { height, avail, sepH } : null
+  }
   const firsts = sectionFirstPages(slices)
   const geomOf = (s: number) => opts.geoms[Math.min(s, opts.geoms.length - 1)]
   const sheets: NoteSheet[] = []
@@ -113,15 +141,15 @@ export function noteSheets(
       last = { ...last, pageNo: empty.pageNo }
     }
     const own = page(i, pageNoAfterOf(geomOf, last.pageNo, last.section, slice.section), firsts[i])
-    const area = dropped ? null : opts.area(i)
+    const area = dropped ? null : overflow(i)
     const chunks =
       area &&
-      footnoteContinuationChunks(area.height, area.avail, area.sepH, area.ends, (k) => {
+      footnoteContinuationChunks(area.height, area.avail, area.sepH, opts.ends(i), (k) => {
         const next = page(i, own.pageNo + k, false)
-        return opts.room(i, next.headerPx, next.footerPx)
+        return room(i, next.headerPx, next.footerPx)
       })
     const more = (chunks ?? []).slice(1).map((_, k) => page(i, own.pageNo + k + 1, false))
-    const long = !!area && area.height > area.avail + 1
+    const long = !!area
     sheets.push({ ...own, long, ordinal: count + 1, dropped, chunks, more })
     if (dropped) return
     count += 1 + more.length
@@ -131,4 +159,50 @@ export function noteSheets(
 
   slices.forEach((_, i) => add(i))
   return sheets
+}
+
+/** page counts with the extra sheets in: the document's, and each page's section */
+export function sheetTotals(slices: PageSlice[], sheets: NoteSheet[]) {
+  /** what a slice's sheets add to the slicer's own page count */
+  const added = sheets.map((sheet) => sheet.more.length - (sheet.dropped ? 1 : 0))
+  return {
+    total: added.reduce((n, count) => n + count, slices.length),
+    sections: sectionPageCounts(slices).map((count, i) =>
+      added.reduce((n, more, j) => (slices[j].section === slices[i].section ? n + more : n), count),
+    ),
+  }
+}
+
+/**
+ * The editor's page counts. `numbers` is the printed number of each page the
+ * canvas draws, in order. When a long footnote takes extra sheets, the cuts
+ * take the numbers those sheets are printed with (in place, as the gap ledger
+ * does), so page strips, fields and the contents table read them.
+ */
+export function editorPages(cuts: NoteSlice[], opts: NoteOptions) {
+  const sheets = noteSheets(cuts, opts)
+  /** the canvas draws a page for slice `i` (as visiblePageCount counts them) */
+  const drawn = cuts.map((_, i) => visiblePageCount(cuts, i + 1) > visiblePageCount(cuts, i))
+  if (!sheets.some((sheet) => sheet.more.length > 0))
+    return {
+      total: visiblePageCount(cuts),
+      sections: sectionPageCounts(cuts),
+      numbers: drawn.filter(Boolean).map((_, i) => i + 1),
+      long: new Set<number>(),
+    }
+  sheets.forEach((sheet, i) => {
+    if (sheet.dropped) return
+    cuts[i].pageNo = sheet.pageNo
+    cuts[i].display = sheet.display
+    cuts[i].hf = { ...cuts[i].hf, variant: sheet.variant }
+  })
+  return {
+    ...sheetTotals(cuts, sheets),
+    /** pages whose footnote area takes sheets of their own */
+    long: new Set(sheets.flatMap((sheet, i) => (sheet.more.length > 0 ? [i] : []))),
+    // a blank the sheets dropped stands on the canvas for the sheet before it
+    numbers: sheets.flatMap((sheet, i) =>
+      drawn[i] ? [sheet.dropped ? sheet.ordinal - 1 : sheet.ordinal] : [],
+    ),
+  }
 }

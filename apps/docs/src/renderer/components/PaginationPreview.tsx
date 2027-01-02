@@ -33,7 +33,6 @@ import {
   anchorShiftPx,
   sectionBidi,
   sectionColGeom,
-  sectionPageCounts,
   sectionVertical,
   blockInlineExtraPx,
   sectionPageBox,
@@ -52,7 +51,7 @@ import {
   type SectionHfHeights,
   type SliceOutputs,
 } from '../pagination'
-import { noteSheets, type NotePage } from '../pagination-note-sheets'
+import { noteSheets, sheetTotals, type NotePage } from '../pagination-note-sheets'
 import { applyFloatPullUps, sliceFlow, type PassContext } from '../pagination-pass'
 import type { PageLayout } from '../editor/goto'
 import { hfVariantHeightsPx, sectionHfHeights } from '../hf-heights'
@@ -1023,7 +1022,6 @@ export function PaginationPreview({
   const multiSection = secs.length > 1
   const commentById = useMemo(() => new Map((comments ?? []).map((c) => [c.id, c])), [comments])
   const effRefs = useMemo(() => effectiveHfRefs(secs), [secs])
-  const sectionPages = useMemo(() => sectionPageCounts(slices), [slices])
 
   // line positions of endnote entries in virtual coordinates (matching appendEndnotesBlock's line boxes)
   const endnoteSepPx = noteSeparatorPx('endnote')
@@ -1094,42 +1092,11 @@ export function PaginationPreview({
     // a lone section follows the live Different First Page toggle
     titlePg: (si) => (multiSection ? secs[Math.min(si, secs.length - 1)].titlePg : hf.titlePg),
     evenOddHf: !!hf.evenOddHf,
-    area: (i) => {
-      const notes = pageNotes[i] ?? []
-      if (notes.length === 0 || notes[0].cols) return null
-      const slice = slices[i]
-      const s = settingsOf(slice)
-      const contentH =
-        sectionPageBox(s).height -
-        effectiveTopPx(s, slice.hf.headerPx) -
-        effectiveBottomPx(s, slice.hf.footerPx)
-      const sepH = noteSeparatorPx('footnote')
-      return {
-        height: noteAreaPx(notes, null) + sepH,
-        avail: Math.max(
-          sepH + 18,
-          contentH -
-            (slice.repeatHeader?.height ?? 0) -
-            Math.min(Math.max(0, slice.end - slice.start), contentH),
-        ),
-        sepH,
-        ends: noteEnds[i] ?? [],
-      }
-    },
-    room: (i, headerPx, footerPx) => {
-      const s = settingsOf(slices[i])
-      return sectionPageBox(s).height - effectiveTopPx(s, headerPx) - effectiveBottomPx(s, footerPx)
-    },
+    settings: settingsOf,
+    notes: pageNotes,
+    ends: (i) => noteEnds[i] ?? [],
   })
-  /** what a slice's sheets add to the slicer's own page count */
-  const addedBy = (sheet: (typeof sheets)[number]) => sheet.more.length - (sheet.dropped ? 1 : 0)
-  const total = sheets.reduce((n, sheet) => n + addedBy(sheet), slices.length)
-  const sectionTotals = sectionPages.map((count, i) =>
-    sheets.reduce(
-      (n, sheet, j) => (slices[j].section === slices[i].section ? n + addedBy(sheet) : n),
-      count,
-    ),
-  )
+  const { total, sections: sectionTotals } = sheetTotals(slices, sheets)
 
   return (
     <div

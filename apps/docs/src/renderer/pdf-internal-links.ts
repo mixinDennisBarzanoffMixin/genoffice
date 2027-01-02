@@ -37,11 +37,13 @@ const norm = (s: string) => s.replace(/\s+/g, '')
 
 function flowWindows(pvPages: HTMLElement[]): FlowWindow[] {
   const out: FlowWindow[] = []
-  for (const pageEl of pvPages) {
+  // the PDF page is the sheet's place in the print job: a footnote's extra sheets
+  // are pages too, and a dropped parity blank is not one
+  for (const [index, pageEl] of pvPages.entries()) {
     const r = pageEl.getBoundingClientRect()
     if (r.width <= 0 || r.height <= 0) continue
     const page: PageBox = {
-      index: Number(pageEl.dataset.pvPage),
+      index,
       left: r.left,
       top: r.top,
       width: r.width,

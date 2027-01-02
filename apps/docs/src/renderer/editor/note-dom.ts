@@ -1,5 +1,6 @@
 import type { DocGrid, NoteRun } from '@genoffice/docx-engine'
 import type { PageNoteItem } from '../pagination-types'
+import { noteLineEnds, type NoteLineEnd } from '../pagination-measure'
 import { noteMarkText, type NoteKind } from '../note-format'
 import { t } from '../i18n/locale'
 import { textColorValue } from './text-color'
@@ -118,26 +119,22 @@ export function appendNoteRuns(
  * overprinted each other), so reservation and drawing share the DOM wrap truth.
  */
 let noteMeasureHost: HTMLDivElement | null = null
-export function measureNoteHeightDom(
-  entry: Pick<PageNoteItem, 'no' | 'fmt' | 'text' | 'richParas' | 'noRefMark'>,
-  kind: NoteKind,
-  widthPx: number,
-  lineHeightPx: number,
-  fontSizePt: number,
-  fontFamily?: string,
-): number | null {
-  if (typeof document === 'undefined' || !document.body || widthPx <= 0) return null
+function measureHost(widthPx: number): HTMLDivElement {
   if (!noteMeasureHost || !noteMeasureHost.isConnected) {
     noteMeasureHost = document.createElement('div')
     noteMeasureHost.style.cssText =
       'position:absolute;left:-99999px;top:0;visibility:hidden;pointer-events:none;text-align:left;text-indent:0;'
     document.body.appendChild(noteMeasureHost)
   }
-  noteMeasureHost.style.fontFamily =
-    fontFamily ?? "Calibri, 'DengXian', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
   noteMeasureHost.style.width = `${widthPx}px`
-  noteMeasureHost.style.fontSize = `${fontSizePt}pt`
-  noteMeasureHost.style.lineHeight = `${lineHeightPx}px`
+  return noteMeasureHost
+}
+
+/** a footnote row as the renderers draw it, for the detached measuring host */
+function measureRow(
+  entry: Pick<PageNoteItem, 'no' | 'fmt' | 'text' | 'richParas' | 'noRefMark'>,
+  kind: NoteKind,
+): HTMLDivElement {
   const row = document.createElement('div')
   // the same row box as the renderers (direction and wrapping decide the wrap)
   for (const [k, v] of Object.entries(noteRowBox({ richParas: entry.richParas }).style)) {
@@ -151,9 +148,51 @@ export function measureNoteHeightDom(
     sup.style.fontSize = '0.65em'
     sup.style.marginRight = '4px'
   }
-  noteMeasureHost.replaceChildren(row)
+  return row
+}
+
+const NOTE_FONT = "Calibri, 'DengXian', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+
+/** where the drawn lines of a footnote area `widthPx` wide end, for the editor's
+ *  page count: it must cut a long area where the preview's sheets do */
+export function measureNoteLineEndsDom(items: PageNoteItem[], widthPx: number): NoteLineEnd[] {
+  const host = measureHost(widthPx)
+  host.style.fontFamily = NOTE_FONT
+  host.style.fontSize = '10pt'
+  const rows = items.map((item) => {
+    const box = noteRowBox(item)
+    const row = measureRow(item, 'footnote')
+    row.style.minHeight = `${item.height}px`
+    for (const [k, v] of Object.entries(box.style)) {
+      if (k.startsWith('--')) row.style.setProperty(k, v)
+      else row.style[k as 'lineHeight'] = v
+    }
+    return row
+  })
+  host.style.lineHeight = `${items[0]?.lineHeightPx}px`
+  host.replaceChildren(...rows)
+  const ends = noteLineEnds(rows)
+  host.replaceChildren()
+  return ends
+}
+
+export function measureNoteHeightDom(
+  entry: Pick<PageNoteItem, 'no' | 'fmt' | 'text' | 'richParas' | 'noRefMark'>,
+  kind: NoteKind,
+  widthPx: number,
+  lineHeightPx: number,
+  fontSizePt: number,
+  fontFamily?: string,
+): number | null {
+  if (typeof document === 'undefined' || !document.body || widthPx <= 0) return null
+  const host = measureHost(widthPx)
+  host.style.fontFamily = fontFamily ?? NOTE_FONT
+  host.style.fontSize = `${fontSizePt}pt`
+  host.style.lineHeight = `${lineHeightPx}px`
+  const row = measureRow(entry, kind)
+  host.replaceChildren(row)
   const h = row.getBoundingClientRect().height
-  noteMeasureHost.replaceChildren()
+  host.replaceChildren()
   return h > 0 ? h : null
 }
 

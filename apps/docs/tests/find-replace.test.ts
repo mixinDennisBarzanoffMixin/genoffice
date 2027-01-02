@@ -69,6 +69,9 @@ const texts = (editor: Editor, query: string, o: Partial<FindOptions> = {}) =>
 const layoutOf = (l: Pick<PageLayout, 'blocks' | 'slices' | 'sections'>): PageLayout => ({
   passGen: 1,
   cuts: [],
+  pageCount: 0,
+  sectionPages: [],
+  numbers: [],
   geoms: [],
   hfHeights: [],
   rowSplits: [],

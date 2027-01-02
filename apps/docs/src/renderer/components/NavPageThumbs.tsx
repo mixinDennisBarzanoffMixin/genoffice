@@ -125,12 +125,15 @@ function Thumb({
   snap,
   index,
   scale,
+  number,
   active,
   hit,
   onPick,
 }: {
   snap: ThumbSnapshot
   index: number
+  /** the number the page prints */
+  number: number
   scale: number
   active: boolean
   hit: boolean
@@ -186,7 +189,7 @@ function Thumb({
       type="button"
       className={`nav-thumb${active ? ' on' : ''}${hit ? ' hit' : ''}`}
       style={{ width: snap.pageW * scale, height: page.height * scale }}
-      aria-label={t('appNavPage', { n: index + 1 })}
+      aria-label={t('appNavPage', { n: number })}
       aria-current={active ? 'page' : undefined}
       onClick={() => onPick(index)}
     >
@@ -203,7 +206,7 @@ function Thumb({
           aria-hidden
         />
       )}
-      <span className="nav-thumb-num">{index + 1}</span>
+      <span className="nav-thumb-num">{number}</span>
     </button>
   )
 }
@@ -225,6 +228,7 @@ export function NavPageThumbs({
   currentPage,
   hitPositions,
   cuts,
+  pageNumbers,
 }: {
   editor: Editor
   zoom: number
@@ -233,7 +237,9 @@ export function NavPageThumbs({
   layoutVersion: number
   /** the current pass's page cuts (page edges); the gap widgets are the fallback */
   cuts?: () => readonly PageCut[] | undefined
-  /** 1-based visible page under the viewport middle (status bar page) */
+  /** the current pass's printed number of each page */
+  pageNumbers: () => readonly number[] | undefined
+  /** printed number of the page under the viewport middle (status bar page) */
   currentPage: number
   /** search hit positions: when non-null the tab lists only pages with a hit */
   hitPositions: number[] | null
@@ -312,19 +318,25 @@ export function NavPageThumbs({
   const scale = Math.max(0.05, Math.min(width - THUMB_GUTTER * 2, THUMB_MAX_W) / snap.pageW)
   const indices = snap.pages.map((_, i) => i).filter((i) => !hitPages || hitPages.has(i))
   if (indices.length === 0) return <div className="nav-empty">{t('appNavNoResults')}</div>
+  const numbers = pageNumbers()
   return (
     <div className="nav-pages">
-      {indices.map((i) => (
-        <Thumb
-          key={i}
-          snap={snap}
-          index={i}
-          scale={scale}
-          active={currentPage === i + 1}
-          hit={!!hitPages?.has(i)}
-          onPick={pick}
-        />
-      ))}
+      {indices.map((i) => {
+        // before the first pass the pages come from the DOM and count from one
+        const number = numbers && i < numbers.length ? numbers[i] : i + 1
+        return (
+          <Thumb
+            key={i}
+            snap={snap}
+            index={i}
+            number={number}
+            scale={scale}
+            active={currentPage === number}
+            hit={!!hitPages?.has(i)}
+            onPick={pick}
+          />
+        )
+      })}
     </div>
   )
 }
