@@ -137,7 +137,8 @@ describe('print dialog', () => {
 
   it('prints a document of one orientation with the sheets and the paper it had', async () => {
     const r = await printSheets([L, L, L])
-    expect(r.during).toEqual(r.before)
+    // the last sheet is only marked, so that no blank page follows it
+    expect(r.during.map((html) => html.replace(' pv-print-tail', ''))).toEqual(r.before)
     expect(r.after).toEqual(r.before)
     expect(r.paper).toEqual({ widthTwips: 1056 * 15, heightTwips: 816 * 15 })
   })
