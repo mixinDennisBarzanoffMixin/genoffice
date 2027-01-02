@@ -90,7 +90,13 @@ import {
   undoStackDepth,
 } from './undo-carry'
 import { installUndoParts } from './undo-parts'
-import { rememberChange, rememberUnloaded, restoreUnloaded, wroteUnloaded } from './undo-unloaded'
+import {
+  rememberChange,
+  rememberUnloaded,
+  restoredPreloadGaps,
+  restoreUnloaded,
+  wroteUnloaded,
+} from './undo-unloaded'
 import { createSaveGate, shouldRunSaveTick } from './save-scheduler'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
@@ -659,7 +665,7 @@ import { WatchWindowPanel, watchKey, type WatchCell, type WatchRowValue } from '
 import { ExternalLinksPanel } from './ExternalLinksPanel'
 import { breakExternalLinkFlow, updateExternalLinksFlow } from './external-links-flow'
 import { externalFileTarget } from './external-link-target'
-import { applyExternalLinkValues, journalExternalLinkLiterals } from './univer-sync'
+import { applyExternalLinkValues, journalExternalLinkLiterals, reloadRestoredGap } from './univer-sync'
 import { TimelineFieldPicker, TimelinePanels, type TimelineUiState } from './TimelinePanel'
 import type { DefinedNameAction, DefinedNameRow } from './NameManagerDialog'
 import { workbookMediaDataUrl } from './workbook-media'
@@ -3674,6 +3680,7 @@ export function App({
             structuralSheetId,
             structuralOp,
             structuralSheetName,
+            reverting ? 'undo' : undefined,
           )
           if (structuralOp.kind === 'move-rows') {
             const outline = sheetOutline(state, structuralSheetId)
@@ -3840,6 +3847,7 @@ export function App({
       },
     )
     let undoing: ReturnType<typeof topUndo> = null
+    let reverting = false
     const undoDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.BeforeUndo,
       (event) => {
@@ -3850,17 +3858,28 @@ export function App({
         // has read are not read again, so an undo would leave them blank.
         const message = state.editJournal.deleting.size
           ? 'appUndoSheetBeingDeleted'
-          : state.flags.preloadRunning && undoing && wroteUnloaded(undoing)
+          : state.flags.preloadRunning &&
+              undoing &&
+              (wroteUnloaded(undoing) || restoredPreloadGaps(undoing).length > 0)
             ? 'appUndoCellsUnloaded'
             : null
-        if (!message) return
-        event.cancel = true
-        showToast(t(message), 'info')
+        if (message) {
+          event.cancel = true
+          showToast(t(message), 'info')
+          return
+        }
+        reverting = true
       },
     )
     const undoneDisposable = runtime.univerAPI.addEvent(runtime.univerAPI.Event.Undo, () => {
+      reverting = false
       const state = lazyWorkbookRef.current
       if (!state || !undoing || undoing !== topRedo(runtime)) return
+      if (state.flags.preloadComplete) {
+        for (const gap of restoredPreloadGaps(undoing)) {
+          void reloadRestoredGap(runtime, lazyWorkbookRef, gap.sheet, gap.op)
+        }
+      }
       const sheets = restoreUnloaded(state, undoing)
       if (sheets.size === 0) return
       setPendingEdits(journalSize(state.editJournal))

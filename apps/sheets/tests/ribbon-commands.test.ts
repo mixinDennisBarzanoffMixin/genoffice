@@ -270,3 +270,53 @@ describe('in-cell editor inline formatting', () => {
     expect(cellWrites.fontSize).toHaveLength(0)
   })
 })
+
+describe('toolbar row and column delete/insert', () => {
+  function makeRowColHarness(ranges: { startRow: number; endRow: number; startColumn: number; endColumn: number }[]) {
+    const ops: unknown[] = []
+    const list = ranges.map((range) => ({ getRange: () => range }))
+    const active = { getRange: () => ranges[0]! }
+    const worksheet = {
+      getSheetId: () => 'sheet-1',
+      getSelection: () => ({ getActiveRangeList: () => list }),
+    }
+    const workbook = {
+      getActiveSheet: () => worksheet,
+      getActiveRange: () => active,
+    }
+    const ctx = {
+      univerRef: { current: { univerAPI: { getActiveWorkbook: () => workbook } } },
+      lazyWorkbookRef: { current: {} },
+      runOps: (batch: unknown[]) => {
+        ops.push(...batch)
+        return Promise.resolve()
+      },
+      setMessage: () => {},
+    } as unknown as RibbonCommandContext
+    return { ctx, ops }
+  }
+
+  it.each([
+    ['delete-row-here', { op: 'delete_rows', sheetId: 'sheet-1', row: 2, count: 3 }],
+    ['insert-row-here', { op: 'insert_rows', sheetId: 'sheet-1', row: 2, count: 3 }],
+    ['delete-col-here', { op: 'delete_cols', sheetId: 'sheet-1', column: 'B', count: 3 }],
+    ['insert-col-here', { op: 'insert_cols', sheetId: 'sheet-1', column: 'B', count: 3 }],
+  ])('%s spans the whole selected range', (command, expected) => {
+    const { ctx, ops } = makeRowColHarness([{ startRow: 1, endRow: 3, startColumn: 1, endColumn: 3 }])
+    handleRibbonCommand(ctx, command)
+    expect(ops).toEqual([expected])
+  })
+
+  it('merges overlapping selections and applies non-contiguous row deletes bottom-to-top', () => {
+    const { ctx, ops } = makeRowColHarness([
+      { startRow: 1, endRow: 2, startColumn: 0, endColumn: 0 },
+      { startRow: 5, endRow: 6, startColumn: 0, endColumn: 0 },
+      { startRow: 2, endRow: 3, startColumn: 0, endColumn: 0 },
+    ])
+    handleRibbonCommand(ctx, 'delete-row-here')
+    expect(ops).toEqual([
+      { op: 'delete_rows', sheetId: 'sheet-1', row: 6, count: 2 },
+      { op: 'delete_rows', sheetId: 'sheet-1', row: 2, count: 3 },
+    ])
+  })
+})

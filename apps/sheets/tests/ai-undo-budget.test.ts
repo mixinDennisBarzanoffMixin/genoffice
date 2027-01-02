@@ -36,6 +36,7 @@ describe('AI bulk-apply undo budget', () => {
     aiBulkUndoGate.dropped = false
     aiBulkUndoGate.cells = 0
     aiBulkUndoGate.pushed = 0
+    aiBulkUndoGate.unit = null
   })
 
   it('counts payload cells with a bounded walk', () => {
@@ -100,5 +101,34 @@ describe('AI bulk-apply undo budget', () => {
       setRangeItem(AI_UNDO_CELL_BUDGET + 10),
     )
     expect(stack.length).toBe(1)
+  })
+
+  it('orders batched undo mutations LIFO by command while keeping each command order', () => {
+    const stack: { undoMutations: string[]; redoMutations: string[] }[] = []
+    const service = {
+      ...fakeService(stack),
+      _batchingStatus: new Map([['wb', 0]]),
+      _tryBatchingElements(
+        item: { undoMutations: string[]; redoMutations: string[] },
+        next: { undoMutations: string[]; redoMutations: string[] },
+      ) {
+        item.redoMutations.push(...next.redoMutations)
+        item.undoMutations.push(...next.undoMutations)
+      },
+    }
+    const push = (undoMutations: string[], redoMutations: string[]) =>
+      (LocalUndoRedoService.prototype.pushUndoRedo as (i: unknown) => void).call(service, {
+        unitID: 'wb',
+        undoMutations,
+        redoMutations,
+      })
+    aiBulkUndoGate.active = true
+    aiBulkUndoGate.unit = 'wb'
+    push(['a1', 'a2'], ['ra1'])
+    push(['b1', 'b2'], ['rb1'])
+    push(['c1'], ['rc1'])
+    expect(stack).toHaveLength(1)
+    expect(stack[0]!.redoMutations).toEqual(['ra1', 'rb1', 'rc1'])
+    expect(stack[0]!.undoMutations).toEqual(['c1', 'b1', 'b2', 'a1', 'a2'])
   })
 })

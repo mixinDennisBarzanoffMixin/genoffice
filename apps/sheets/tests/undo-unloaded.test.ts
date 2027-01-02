@@ -11,6 +11,7 @@ import { carriableSuffix } from '../src/renderer/undo-carry'
 import {
   rememberChange,
   rememberUnloaded,
+  restoredPreloadGaps,
   restoreUnloaded,
   wroteUnloaded,
 } from '../src/renderer/undo-unloaded'
@@ -159,5 +160,21 @@ describe('the undo of a write to rows that are not loaded', () => {
     const state = workbook()
     const steps = [[2], [500], [3]].map((rows) => write(state, rows, 'typed').step)
     expect(carriableSuffix(steps)).toEqual([steps[2]])
+  })
+
+  it('tracks rows or columns deleted before a full load and ignores post-load deletes', () => {
+    const partial = workbook()
+    const full = workbook({ preloadComplete: true })
+    const preDelete = { subUnitId: SHEET }
+    const preInsert = { subUnitId: SHEET }
+    const postDelete = { subUnitId: SHEET }
+    rememberChange(partial, preDelete, SHEET, { kind: 'remove-rows', index: 1, count: 20 })
+    rememberChange(partial, preInsert, SHEET, { kind: 'insert-rows', index: 1, count: 2 })
+    rememberChange(full, postDelete, SHEET, { kind: 'remove-rows', index: 1, count: 5 })
+    expect(
+      restoredPreloadGaps({
+        redoMutations: [preDelete, preInsert, postDelete].map((params) => ({ id: SET, params })),
+      }),
+    ).toEqual([{ sheet: SHEET, op: { kind: 'remove-rows', index: 1, count: 20 } }])
   })
 })

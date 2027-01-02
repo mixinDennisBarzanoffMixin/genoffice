@@ -293,11 +293,18 @@ export const AI_UNDO_CELL_BUDGET = 100_000
 /// Raised around an AI plan apply. Batching merges each command's small item
 /// into the stack-top entry, so the budget must be tracked cumulatively over
 /// the activation; `dropped` reports the batch entry was discarded.
-export const aiBulkUndoGate = { active: false, dropped: false, cells: 0, pushed: 0 }
+export const aiBulkUndoGate = {
+  active: false,
+  dropped: false,
+  cells: 0,
+  pushed: 0,
+  unit: null as string | null,
+}
 
 export interface UndoRedoItemLike {
   readonly unitID: string
   readonly redoMutations?: readonly { params?: unknown }[]
+  readonly undoMutations?: unknown[]
 }
 
 /// Bounded: stops counting past `cap` (the budget check needs no exact total).
@@ -359,7 +366,24 @@ export function installJournalSuppressionUndoFilter(): void {
       }
       aiBulkUndoGate.pushed += 1
     }
+    const added = item.undoMutations ? item.undoMutations.length : 0
+    const reorder =
+      aiBulkUndoGate.active &&
+      aiBulkUndoGate.pushed > 1 &&
+      aiBulkUndoGate.unit === item.unitID &&
+      added > 0
     originalPush.call(this, item)
+    if (!reorder) return
+    // Univer's _tryBatchingElements appends new undoMutations onto the merged item,
+    // so Undo would replay batched commands in forward order instead of LIFO.
+    const top = (
+      this as { _pitchUndoElement?: (unitId: string) => UndoRedoItemLike | null }
+    )._pitchUndoElement?.(item.unitID)
+    if (top && Array.isArray(top.undoMutations) && top.undoMutations.length > added) {
+      top.undoMutations.unshift(
+        ...top.undoMutations.splice(top.undoMutations.length - added, added),
+      )
+    }
   }
 }
 

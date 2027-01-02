@@ -1649,12 +1649,12 @@ export function recordStructuralOp(
   sheetId: string,
   op: StructuralJournalOp,
   sheetName?: string,
+  source?: 'undo',
 ): void {
   const ops = journal.structuralOps.get(sheetId) ?? []
-  // Undo of a just-recorded insert arrives as its exact inverse remove: cancel the
-  // pair instead of stacking two shifting ops. Otherwise a refused insert (e.g. the
-  // structural-shift guard) could never be cleared from the journal and every later
-  // save would keep hitting the same guard.
+  // Undo of a just-recorded insert arrives as its exact inverse remove, and undo of a
+  // just-recorded remove arrives as its exact inverse insert: cancel the pair instead of
+  // stacking two shifting ops (which would make a restored row read as newly inserted/blank).
   const last = ops[ops.length - 1]
   const cancels =
     'index' in op &&
@@ -1666,12 +1666,18 @@ export function recordStructuralOp(
     last.index === op.index &&
     last.count === op.count
       ? true
-      : // Undo of a move arrives as its exact inverse move.
-        op.kind === 'move-rows' &&
-        last.kind === 'move-rows' &&
-        op.count === last.count &&
-        op.index === (last.before > last.index ? last.before - last.count : last.before) &&
-        op.before === (last.before > last.index ? last.index : last.index + last.count))
+      : source === 'undo' &&
+          (op.kind === 'insert-rows' || op.kind === 'insert-cols') &&
+          last.kind === (op.kind === 'insert-rows' ? 'remove-rows' : 'remove-cols') &&
+          last.index === op.index &&
+          last.count === op.count
+        ? true
+        : // Undo of a move arrives as its exact inverse move.
+          op.kind === 'move-rows' &&
+          last.kind === 'move-rows' &&
+          op.count === last.count &&
+          op.index === (last.before > last.index ? last.before - last.count : last.before) &&
+          op.before === (last.before > last.index ? last.index : last.index + last.count))
   if (cancels) {
     ops.pop()
     if (ops.length === 0) journal.structuralOps.delete(sheetId)
