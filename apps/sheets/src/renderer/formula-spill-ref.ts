@@ -30,6 +30,7 @@ import {
   RemoveColMutation,
   RemoveRowMutation,
   ReorderRangeMutation,
+  type IRemoveRowsMutationParams,
 } from '@univerjs/sheets'
 
 type Areas<T> = Record<string, Record<string, Record<number, Record<number, T>>> | undefined>
@@ -221,6 +222,34 @@ function vacated(model: FormulaDataModel, { unitId, subUnitId, sourceRange, from
   )
 }
 
+type Conversion = Parameters<IActiveDirtyManagerService['register']>[1]
+
+/**
+ * What Univer says to calculate again once rows are removed. Its own answer lists every cell of them one by one to
+ * get at the same range, over a second for 40,000 rows.
+ */
+function removal(books: IUniverInstanceService, model: FormulaDataModel): Conversion {
+  return {
+    commandId: RemoveRowMutation.id,
+    getDirtyData: (command) => {
+      const { unitId, subUnitId, range } = command.params as IRemoveRowsMutationParams
+      const sheet = books.getUnit<Workbook>(unitId)?.getSheetBySheetId(subUnitId)
+      const { startRow, endRow } = range
+      const endColumn = sheet ? sheet.getColumnCount() - 1 : -1
+      const gone = { startRow, endRow, startColumn: 0, endColumn }
+      return {
+        dirtyRanges: sheet
+          ? [
+              { unitId, sheetId: subUnitId, range: gone },
+              ...vacated(model, { unitId, subUnitId, sourceRange: gone }),
+            ]
+          : [],
+        clearDependencyTreeCache: { [unitId]: { [subUnitId]: '1' } },
+      }
+    },
+  }
+}
+
 /**
  * Univer asks a blocked spill again when a cell in its way is written or deleted,
  * not when it is cut, dragged or moved away with its row: #SPILL! then stayed.
@@ -230,8 +259,12 @@ function recheck(univer: Univer) {
   const dirty = injector.get(IActiveDirtyManagerService)
   const model = injector.get(FormulaDataModel)
   const register = dirty.register
-  const originals = new Map<string, Parameters<typeof register>[1]>()
+  const originals = new Map<string, Conversion>()
   dirty.register = (id, conversion) => {
+    if (id === RemoveRowMutation.id) {
+      originals.set(id, conversion)
+      return register.call(dirty, id, removal(injector.get(IUniverInstanceService), model))
+    }
     if (!MOVES.includes(id)) return register.call(dirty, id, conversion)
     originals.set(id, conversion)
     register.call(dirty, id, {
@@ -244,7 +277,7 @@ function recheck(univer: Univer) {
     })
   }
   // sheets-formula registers these when it is ready, which may be before or after this
-  for (const id of MOVES) {
+  for (const id of [...MOVES, RemoveRowMutation.id]) {
     const found = dirty.get(id)
     if (found) dirty.register(id, found)
   }

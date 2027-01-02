@@ -43,7 +43,7 @@ const MAX_CELLS = 60_000
 const PART_MS = 300
 
 /** Commands that show or select something, whatever the cells hold, or type into the open editor. */
-const VIEWING = new RegExp(
+export const VIEWING = new RegExp(
   [
     /^(docs?|formula|ui-sheet)\./,
     /^sheet\.command\.(scroll|set-scroll|move-selection|expand-selection|select-range$|set-worksheet-activate|change-zoom|set-zoom)/,
@@ -143,11 +143,14 @@ export async function writeRows(rows: RefreshRows): Promise<boolean> {
     const matrix = (list: typeof lines) =>
       Object.fromEntries(list.map((line) => [line.row, line.value]))
     const params = { unitId, subUnitId, cellValue: matrix(lines) }
-    const old = SetRangeValuesUndoMutationFactory(injector as IAccessor, {
-      unitId,
-      subUnitId,
-      cellValue: matrix(lines.filter((line) => !fresh(line.row))),
-    })
+    const kept = lines.filter((line) => !fresh(line.row))
+    const old = kept.length
+      ? SetRangeValuesUndoMutationFactory(injector as IAccessor, {
+          unitId,
+          subUnitId,
+          cellValue: matrix(kept),
+        })
+      : null
     commands.syncExecuteCommand(SetRangeValuesMutation.id, params)
     // What Univer's own command does with a written cell besides: links, formats and the like.
     const more = interceptors.onCommandExecute({ id: SetRangeValuesCommand.id, params })
@@ -160,7 +163,8 @@ export async function writeRows(rows: RefreshRows): Promise<boolean> {
         return fitted ? [fitted] : []
       }),
     }
-    const undo = [{ id: SetRangeValuesMutation.id, params: old }, ...more.undos]
+    // Univer walks the whole sheet for each write, also for one of no cells.
+    const undo = [...(old ? [{ id: SetRangeValuesMutation.id, params: old }] : []), ...more.undos]
     const redo = [{ id: SetRangeValuesMutation.id, params }, ...more.redos]
     if (info.rowsAutoHeightInfo.length > 0) {
       const id = SetWorksheetRowAutoHeightMutation.id
