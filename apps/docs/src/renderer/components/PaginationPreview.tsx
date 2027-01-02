@@ -1,4 +1,12 @@
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import type {
   CommentInfo,
   HeaderFooter,
@@ -12,8 +20,9 @@ import {
   effectiveBottomPx,
   effectiveHfRefs,
   effectiveTopPx,
-  footnoteContinuationChunks,
   noteAreaPlacement,
+  noteLineEnds,
+  type NoteLineEnd,
   type HfSet,
   hfPartWidthPx,
   type HfVariant,
@@ -43,6 +52,7 @@ import {
   type SectionHfHeights,
   type SliceOutputs,
 } from '../pagination'
+import { noteSheets, type NotePage } from '../pagination-note-sheets'
 import { applyFloatPullUps, sliceFlow, type PassContext } from '../pagination-pass'
 import type { PageLayout } from '../editor/goto'
 import { hfVariantHeightsPx, sectionHfHeights } from '../hf-heights'
@@ -469,6 +479,10 @@ export function PaginationPreview({
   const [headerTables, setHeaderTables] = useState<Array<string | undefined>>([])
   /** probe hook: every pass block's data-idx and the top the clone is expected to paint it at */
   const [blockTops, setBlockTops] = useState<Array<[string, number]>>([])
+  /** per section, the strip heights the slicer reserved by variant */
+  const [hfHeights, setHfHeights] = useState<SectionHfHeights[]>([])
+  /** per slice whose footnotes run past their page: where each drawn note line ends */
+  const [noteEnds, setNoteEnds] = useState<Record<string, NoteLineEnd[]>>({})
   /** per-page flow-coordinate bottom of the body text (beneathText footnote anchor) */
   const [textEnds, setTextEnds] = useState<number[]>([])
   /** Top Y of the endnote area (virtual coordinates); null = no endnotes */
@@ -894,6 +908,7 @@ export function PaginationPreview({
           : undefined,
       }
       setPageNotes(pass.pageNotes)
+      setHfHeights(liveHfHs)
       setTextEnds(footnotesBeneathText ? pageTextEnds(blocks, computed) : [])
       // comment anchors, measured in the same neutralized geometry as the blocks;
       // content-relative X: the pm element is the padded .doc-page, but the
@@ -970,6 +985,23 @@ export function PaginationPreview({
     if (hyphenation && root) enforceStaticLineRules(root)
   }, [hyphenation, slices, pageNotes, commentSpots, revSpots])
 
+  // an area that runs past its page is cut between the lines as drawn, so they are
+  // read once the sheets are mounted and before anyone sees or prints them
+  useLayoutEffect(() => {
+    const root = previewScrollEl()
+    if (!root) return
+    const areas = Array.from(root.querySelectorAll<HTMLElement>('.pv-footnotes[data-pv-long]'))
+    if (areas.length === 0) return
+    if (hyphenation) enforceStaticLineRules(root)
+    const next = Object.fromEntries(
+      areas.map((area) => [
+        area.dataset.pvLong!,
+        noteLineEnds(Array.from(area.querySelectorAll<HTMLElement>('.pv-footnote'))),
+      ]),
+    )
+    setNoteEnds((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
+  }, [hyphenation, slices, pageNotes, commentSpots, revSpots])
+
   // line numbers (w:lnNumType) ride the cloned pages: measured after the sheets mount;
   // markup spots rescale the sheets, so they re-measure too
   useEffect(() => {
@@ -988,7 +1020,6 @@ export function PaginationPreview({
   const multiSection = secs.length > 1
   const commentById = useMemo(() => new Map((comments ?? []).map((c) => [c.id, c])), [comments])
   const effRefs = useMemo(() => effectiveHfRefs(secs), [secs])
-  const nums = useMemo(() => slices.map((s) => s.pageNo), [slices])
   const sectionPages = useMemo(() => sectionPageCounts(slices), [slices])
 
   // line positions of endnote entries in virtual coordinates (matching appendEndnotesBlock's line boxes)
@@ -1015,10 +1046,8 @@ export function PaginationPreview({
   }
 
   /** Single section: the resolver's pending state (strip edits land there, not in `hf`); multi-section: pick by each section's references */
-  const hfFor = (i: number): PageHf => {
+  const hfFor = (i: number, variant: HfVariant): PageHf => {
     const slice = slices[i]
-    // the cut names the variant the slicer reserved the strip heights for
-    const variant = slice.hf.variant
     if (!multiSection)
       return pageHfStrips(variant, resolveHf && ((kind) => resolveHf(secs, 0, kind, variant)), hf)
     const sec = secs[Math.min(slice.section, secs.length - 1)]
@@ -1054,13 +1083,58 @@ export function PaginationPreview({
     }
   }
 
+  // every sheet's number, with the continuation sheets of long footnotes counted in
+  const sheets = noteSheets(slices, {
+    sections: secs,
+    heights: hfHeights,
+    // a lone section follows the live Different First Page toggle
+    titlePg: (si) => (multiSection ? secs[Math.min(si, secs.length - 1)].titlePg : hf.titlePg),
+    evenOddHf: !!hf.evenOddHf,
+    area: (i) => {
+      const notes = pageNotes[i] ?? []
+      if (notes.length === 0 || notes[0].cols) return null
+      const slice = slices[i]
+      const s = settingsOf(slice)
+      const contentH =
+        sectionPageBox(s).height -
+        effectiveTopPx(s, slice.hf.headerPx) -
+        effectiveBottomPx(s, slice.hf.footerPx)
+      const sepH = noteSeparatorPx('footnote')
+      return {
+        height: noteAreaPx(notes, null) + sepH,
+        avail: Math.max(
+          sepH + 18,
+          contentH -
+            (slice.repeatHeader?.height ?? 0) -
+            Math.min(Math.max(0, slice.end - slice.start), contentH),
+        ),
+        sepH,
+        ends: noteEnds[i] ?? [],
+      }
+    },
+    room: (i, headerPx, footerPx) => {
+      const s = settingsOf(slices[i])
+      return sectionPageBox(s).height - effectiveTopPx(s, headerPx) - effectiveBottomPx(s, footerPx)
+    },
+  })
+  const added = sheets.reduce((n, sheet) => n + sheet.more.length, 0)
+  const total = slices.length + added
+  const sectionTotals = sectionPages.map(
+    (count, i) =>
+      count +
+      sheets.reduce(
+        (n, sheet, j) => (slices[j].section === slices[i].section ? n + sheet.more.length : n),
+        0,
+      ),
+  )
+
   return (
     <div
       className={behindPrintDialog ? 'pagination-preview pv-behind-dialog' : 'pagination-preview'}
     >
       <div className="pv-toolbar">
         <span className="pv-title">{t('appPaginationPreview')}</span>
-        <span className="pv-count">{t('appTotalPagesN', { n: slices.length })}</span>
+        <span className="pv-count">{t('appTotalPagesN', { n: total })}</span>
         <span className="pv-hint">{t('appPvHint')}</span>
         {!browserHost && (
           <button className="pv-close" data-tip={t('appPvExportTip')} onClick={onExportPdf}>
@@ -1081,10 +1155,11 @@ export function PaginationPreview({
           update queue on long documents and crashes the renderer */}
       <div className="pv-scroll" aria-hidden="true">
         {slices.map((slice, i) => {
-          const parts = hfFor(i)
+          const sheet = sheets[i]
+          const parts = hfFor(i, sheet.variant)
           const s = settingsOf(slice)
           // this page's side margins: a mirrored document swaps them on even pages
-          const sideMargins = pageMargins(s, nums[i], mirrorMargins)
+          const sideMargins = pageMargins(s, sheet.pageNo, mirrorMargins)
           const mL = twipsToPx(sideMargins.left)
           const mR = twipsToPx(sideMargins.right)
           const pageBox = sectionPageBox(s)
@@ -1094,8 +1169,7 @@ export function PaginationPreview({
           // effective margins after this page's variant header/footer push-down (an over-tall
           // header pushes the body down): the cut's reserved heights, as the slicer used them
           const mTop = effectiveTopPx(s, slice.hf.headerPx)
-          const footerReservedPx = slice.hf.footerPx
-          const mBottom = effectiveBottomPx(s, footerReservedPx)
+          const mBottom = effectiveBottomPx(s, slice.hf.footerPx)
           const contentH = pageH - mTop - mBottom
           const notes = pageNotes[i] ?? []
           const noteCols = notes[0]?.cols ?? null
@@ -1112,13 +1186,6 @@ export function PaginationPreview({
               : s.vAlign === 'bottom'
                 ? vSpare
                 : 0
-          const noteArea = noteAreaPlacement(notesH, textEnds[i], slice, {
-            pageH,
-            mTop,
-            mBottom,
-            headerH: slice.repeatHeader?.height ?? 0,
-            vOffset,
-          })
           // the window opens up into the top margin: fully on the first page (nothing
           // precedes the flow there, so a side-wrapped picture anchored above its
           // paragraph paints into the margin like Word), else by a lifted table's hang
@@ -1131,14 +1198,10 @@ export function PaginationPreview({
           const seamLift = Math.max(seam.lift, 0)
           const bodyLift = slice.repeatHeader ? 0 : seam.lift
           // page numbers display in the owning section's number format (w:pgNumType w:fmt)
-          const pageNoText = slice.display
+          const pageNoText = sheet.display
           // page border (w:pgBorders): drawn per sheet; w:display counts pages within the section
           const pageBorder = pageBorderStyleOf(s)
           const firstOfSection = i === 0 || slices[i - 1].section !== slice.section
-          const drawPageBorder =
-            pageBorder &&
-            !(pageBorder.display === 'firstPage' && !firstOfSection) &&
-            !(pageBorder.display === 'notFirstPage' && firstOfSection)
           // Word print-markup: place balloons for this page first; pages without
           // any balloons stay full-width with no empty markup strip
           const contentRight = pageW - mR
@@ -1264,20 +1327,14 @@ export function PaginationPreview({
             transformOrigin: '0 0',
           } as const
           const sepH = noteSeparatorPx('footnote')
-          const fnAvail = Math.max(
-            sepH + 18,
-            contentH - headerH - Math.min(Math.max(0, slice.end - slice.start), contentH),
+          const fnChunks = sheet.chunks
+          // the area on this page holds only the first chunk of a long footnote
+          const noteArea = noteAreaPlacement(
+            fnChunks ? sepH + fnChunks[0].height : notesH,
+            textEnds[i],
+            slice,
+            { pageH, mTop, mBottom, headerH: slice.repeatHeader?.height ?? 0, vOffset },
           )
-          const fnChunks =
-            notes.length > 0 && !noteCols
-              ? footnoteContinuationChunks(
-                  notesH,
-                  fnAvail,
-                  contentH,
-                  sepH,
-                  notes[0]?.lineHeightPx ?? 17,
-                )
-              : null
           const fnRows =
             notes.length > 0
               ? notes.map((n) => (
@@ -1302,10 +1359,7 @@ export function PaginationPreview({
                                   fontWeight: run.bold ? 600 : undefined,
                                   fontStyle: run.italic ? 'italic' : undefined,
                                   textDecoration:
-                                    [
-                                      run.underline && 'underline',
-                                      run.strike && 'line-through',
-                                    ]
+                                    [run.underline && 'underline', run.strike && 'line-through']
                                       .filter(Boolean)
                                       .join(' ') || undefined,
                                   color: run.color ? textColorValue(run.color) : undefined,
@@ -1319,8 +1373,7 @@ export function PaginationPreview({
                                     ? textOutlineCssValue(run.textOutline)
                                     : undefined,
                                   textTransform: run.caps === 'all' ? 'uppercase' : undefined,
-                                  fontVariantCaps:
-                                    run.caps === 'small' ? 'small-caps' : undefined,
+                                  fontVariantCaps: run.caps === 'small' ? 'small-caps' : undefined,
                                 }}
                               >
                                 {noteRunContent(para, ri)}
@@ -1346,45 +1399,21 @@ export function PaginationPreview({
             '--pv-mt': `${mTop}px`,
             '--pv-mt-page': `${twipsToPx(s.marginTop)}px`,
           } as React.CSSProperties
-          const footerEl =
-            parts.footer || parts.footerImages?.some((img) => !img.floating) ? (
-              <HeaderFooterArea
-                kind="footer"
-                value={parts.footer ?? { text: '' }}
-                images={parts.footerImages?.filter(
-                  (img) => !img.floating || hfImageHangsOnPara(img),
-                )}
-                readOnly
-                onCommit={() => {}}
-                pageNo={pageNoText}
-                pageTotal={slices.length}
-                sectionPages={sectionPages[i]}
-                style={
-                  parts.footerColumnPx !== undefined ? { width: parts.footerColumnPx } : undefined
-                }
-                boxGeom={{ ...hfStripGeom(s, legacyBands), columnW: parts.footerColumnPx }}
-              />
-            ) : null
-          return (
-            <Fragment key={i}>
-            <div
-              className="pv-page"
-              data-pv-page={i}
-              data-pv-section={slice.section}
-              // inert: cloned pages carry natively focusable nodes (links,
-              // contenteditable cells); keyboard focus must not enter the
-              // aria-hidden subtree. Kept off .pv-scroll so it stays scrollable.
-              inert
-              style={pageStyle}
-            >
-              <div
-                className="pv-sheet"
-                style={{
-                  padding: `${mTop}px ${mR}px ${mBottom}px ${mL}px`,
-                  ...(markupOn ? markupTransform : {}),
-                }}
-              >
-                {drawPageBorder && (
+          // page border, header and footer with their floating pictures: every sheet
+          // draws them, the continuation sheets of a long footnote with their own number
+          const stripsOf = (page: {
+            sheet: NotePage
+            parts: PageHf
+            first: boolean
+            mL: number
+            mR: number
+            mTop: number
+            mBottom: number
+          }) => {
+            const { parts, mL, mR, mTop, mBottom } = page
+            return {
+              border: pageBorder &&
+                !(pageBorder.display === (page.first ? 'notFirstPage' : 'firstPage')) && (
                   <div
                     className={`pv-page-border${pageBorder.zOrder === 'back' ? ' pv-page-border-back' : ''}`}
                     aria-hidden="true"
@@ -1411,18 +1440,36 @@ export function PaginationPreview({
                       ) : null
                     })}
                   </div>
-                )}
-                {[
-                  ...(watermarkDirty && pendingWatermark ? [pendingWatermark] : []),
-                  ...(parts.headerImages ?? []).filter(
-                    (img) =>
-                      img.floating &&
-                      !hfImageHangsOnPara(img) &&
-                      !(watermarkDirty && (img.wordArt || img.watermark)),
-                  ),
-                ].map((img, k) => {
-                  // picture watermark (anchored image in the header): drawn once
-                  // per page behind the body (negative z-index; .pv-page isolates)
+                ),
+              marks: [
+                ...(watermarkDirty && pendingWatermark ? [pendingWatermark] : []),
+                ...(parts.headerImages ?? []).filter(
+                  (img) =>
+                    img.floating &&
+                    !hfImageHangsOnPara(img) &&
+                    !(watermarkDirty && (img.wordArt || img.watermark)),
+                ),
+              ].map((img, k) => {
+                // picture watermark (anchored image in the header): drawn once
+                // per page behind the body (negative z-index; .pv-page isolates)
+                const pos = hfFloatPagePos(img, {
+                  pageW,
+                  pageH,
+                  marginLeft: mL,
+                  marginRight: mR,
+                  marginTop: mTop,
+                  marginBottom: mBottom,
+                  headerDist: pageBox.headerDist,
+                  sectMarginTop: twipsToPx(s.marginTop),
+                  sectMarginBottom: twipsToPx(s.marginBottom),
+                })
+                return <FloatHfImg key={`wm${k}`} img={img} pos={pos} />
+              }),
+              floats: (parts.footerImages ?? [])
+                .filter((img) => img.floating && !hfImageHangsOnPara(img))
+                .map((img, k) => {
+                  // anchored footer picture (seal beside the address block):
+                  // paragraph-relative offsets measure from the footer strip top
                   const pos = hfFloatPagePos(img, {
                     pageW,
                     pageH,
@@ -1433,496 +1480,556 @@ export function PaginationPreview({
                     headerDist: pageBox.headerDist,
                     sectMarginTop: twipsToPx(s.marginTop),
                     sectMarginBottom: twipsToPx(s.marginBottom),
+                    paraOriginY: pageH - pageBox.footerDist - page.sheet.footerPx,
                   })
-                  return <FloatHfImg key={`wm${k}`} img={img} pos={pos} />
-                })}
-                {cellPageBoxes
-                  .filter((b) => b.page === i)
-                  .map((b, k) => (
-                    <div
-                      key={`cpb${k}`}
-                      className="pv-cell-page-box"
-                      aria-hidden="true"
-                      style={{
-                        left: b.fromPaperEdge ? b.offX : mL + b.offX,
-                        top: b.fromPage ? b.offY : mTop + b.offY,
-                        // the isolated page clone renders after the overlay:
-                        // front boxes need a level above it, behind ones below
-                        zIndex: b.behind ? -1 : 1,
-                      }}
-                      dangerouslySetInnerHTML={{ __html: b.html }}
-                    />
-                  ))}
-                {relXPictures
-                  .filter((b) => b.page === i)
-                  .map((b, k) => (
-                    <div
-                      key={`rxp${k}`}
-                      className="pv-cell-page-box"
-                      aria-hidden="true"
-                      style={{
-                        left: b.fromPaperEdge ? b.offX : mL + b.offX,
-                        // paragraph-relative Y rides the body window's vAlign shift;
-                        // Word keeps the picture on the paper (hoistPaperClamp)
-                        top: Math.max(0, mTop + (slice.regions ? 0 : vOffset) + b.topY),
-                        zIndex: b.behind ? -1 : 1,
-                      }}
-                      dangerouslySetInnerHTML={{ __html: b.html }}
-                    />
-                  ))}
-                {(parts.footerImages ?? [])
-                  .filter((img) => img.floating && !hfImageHangsOnPara(img))
-                  .map((img, k) => {
-                    // anchored footer picture (seal beside the address block):
-                    // paragraph-relative offsets measure from the footer strip top
-                    const pos = hfFloatPagePos(img, {
-                      pageW,
-                      pageH,
-                      marginLeft: mL,
-                      marginRight: mR,
-                      marginTop: mTop,
-                      marginBottom: mBottom,
-                      headerDist: pageBox.headerDist,
-                      sectMarginTop: twipsToPx(s.marginTop),
-                      sectMarginBottom: twipsToPx(s.marginBottom),
-                      paraOriginY: pageH - pageBox.footerDist - footerReservedPx,
-                    })
-                    return <FloatHfImg key={`fwm${k}`} img={img} pos={pos} />
-                  })}
-                {/* image-only parts (logo headers) have a null text value but must still render */}
-                {(parts.header || parts.headerImages?.some((img) => !img.floating)) && (
+                  return <FloatHfImg key={`fwm${k}`} img={img} pos={pos} />
+                }),
+              header: (parts.header || parts.headerImages?.some((img) => !img.floating)) && (
+                <HeaderFooterArea
+                  kind="header"
+                  value={parts.header ?? { text: '' }}
+                  images={parts.headerImages?.filter(
+                    (img) => !img.floating || hfImageHangsOnPara(img),
+                  )}
+                  readOnly
+                  onCommit={() => {}}
+                  pageNo={page.sheet.display}
+                  pageTotal={total}
+                  sectionPages={sectionTotals[i]}
+                  style={
+                    parts.headerColumnPx !== undefined ? { width: parts.headerColumnPx } : undefined
+                  }
+                  boxGeom={{ ...hfStripGeom(s, legacyBands), columnW: parts.headerColumnPx }}
+                />
+              ),
+              footer:
+                parts.footer || parts.footerImages?.some((img) => !img.floating) ? (
                   <HeaderFooterArea
-                    kind="header"
-                    value={parts.header ?? { text: '' }}
-                    images={parts.headerImages?.filter(
+                    kind="footer"
+                    value={parts.footer ?? { text: '' }}
+                    images={parts.footerImages?.filter(
                       (img) => !img.floating || hfImageHangsOnPara(img),
                     )}
                     readOnly
                     onCommit={() => {}}
-                    pageNo={pageNoText}
-                    pageTotal={slices.length}
-                    sectionPages={sectionPages[i]}
+                    pageNo={page.sheet.display}
+                    pageTotal={total}
+                    sectionPages={sectionTotals[i]}
                     style={
-                      parts.headerColumnPx !== undefined
-                        ? { width: parts.headerColumnPx }
+                      parts.footerColumnPx !== undefined
+                        ? { width: parts.footerColumnPx }
                         : undefined
                     }
-                    boxGeom={{ ...hfStripGeom(s, legacyBands), columnW: parts.headerColumnPx }}
+                    boxGeom={{ ...hfStripGeom(s, legacyBands), columnW: parts.footerColumnPx }}
                   />
-                )}
-                {slice.repeatHeader && !slice.regions && (
-                  // tblHeader repeated headers: a broken table's page first renders a clone of the source table's header rows
-                  // (the engine already reserved repeatHeader.height on this page)
-                  <div
-                    className="pv-clip pv-repeat-header"
-                    data-pv-table={headerTables[i]}
-                    data-pv-reserved={slice.repeatHeader.height}
-                    data-pv-lift={seamLift}
-                    style={{ height: slice.repeatHeader.height + seamLift, marginTop: -seamLift }}
-                  >
+                ) : null,
+            }
+          }
+          const strips = stripsOf({ sheet, parts, first: firstOfSection, mL, mR, mTop, mBottom })
+          return (
+            <Fragment key={i}>
+              <div
+                className="pv-page"
+                data-pv-page={i}
+                data-pv-section={slice.section}
+                // inert: cloned pages carry natively focusable nodes (links,
+                // contenteditable cells); keyboard focus must not enter the
+                // aria-hidden subtree. Kept off .pv-scroll so it stays scrollable.
+                inert
+                style={pageStyle}
+              >
+                <div
+                  className="pv-sheet"
+                  style={{
+                    padding: `${mTop}px ${mR}px ${mBottom}px ${mL}px`,
+                    ...(markupOn ? markupTransform : {}),
+                  }}
+                >
+                  {strips.border}
+                  {strips.marks}
+                  {cellPageBoxes
+                    .filter((b) => b.page === i)
+                    .map((b, k) => (
+                      <div
+                        key={`cpb${k}`}
+                        className="pv-cell-page-box"
+                        aria-hidden="true"
+                        style={{
+                          left: b.fromPaperEdge ? b.offX : mL + b.offX,
+                          top: b.fromPage ? b.offY : mTop + b.offY,
+                          // the isolated page clone renders after the overlay:
+                          // front boxes need a level above it, behind ones below
+                          zIndex: b.behind ? -1 : 1,
+                        }}
+                        dangerouslySetInnerHTML={{ __html: b.html }}
+                      />
+                    ))}
+                  {relXPictures
+                    .filter((b) => b.page === i)
+                    .map((b, k) => (
+                      <div
+                        key={`rxp${k}`}
+                        className="pv-cell-page-box"
+                        aria-hidden="true"
+                        style={{
+                          left: b.fromPaperEdge ? b.offX : mL + b.offX,
+                          // paragraph-relative Y rides the body window's vAlign shift;
+                          // Word keeps the picture on the paper (hoistPaperClamp)
+                          top: Math.max(0, mTop + (slice.regions ? 0 : vOffset) + b.topY),
+                          zIndex: b.behind ? -1 : 1,
+                        }}
+                        dangerouslySetInnerHTML={{ __html: b.html }}
+                      />
+                    ))}
+                  {strips.floats}
+                  {strips.header}
+                  {slice.repeatHeader && !slice.regions && (
+                    // tblHeader repeated headers: a broken table's page first renders a clone of the source table's header rows
+                    // (the engine already reserved repeatHeader.height on this page)
                     <div
-                      className="pv-offset"
-                      style={{
-                        marginTop: -(slice.repeatHeader.top - seamLift),
-                        width: wrapWOf(slice.section),
-                      }}
+                      className="pv-clip pv-repeat-header"
+                      data-pv-table={headerTables[i]}
+                      data-pv-reserved={slice.repeatHeader.height}
+                      data-pv-lift={seamLift}
+                      style={{ height: slice.repeatHeader.height + seamLift, marginTop: -seamLift }}
                     >
                       <div
-                        className="doc-page pv-content"
-                        lang={cloneLang}
-                        dangerouslySetInnerHTML={{
-                          __html: cloneKids
-                            ? prunedCloneHtml(
-                                cloneKids,
-                                slice.repeatHeader.top,
-                                slice.repeatHeader.top + slice.repeatHeader.height,
-                              )
-                            : html,
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-                {slice.regions ? (
-                  // column flow: regions stack vertically; within a region, columns are narrow-clipped side by side (column-leading repeated headers follow their column)
-                  slice.regions.map((region, ri) => {
-                    const rSec = secs[Math.min(region.section, secs.length - 1)]
-                    const rg = rSec
-                      ? sectionColGeom(rSec)
-                      : (colFlow ?? { cols: 1, colWidthPx: canvasContentW, gapPx: 0 })
-                    const extent =
-                      ri + 1 < slice.regions!.length
-                        ? slice.regions![ri + 1].top - region.top
-                        : undefined
-                    const multi = rg.cols > 1
-                    const rtl = multi && rSec != null && sectionBidi(rSec)
-                    const geo = rg as Partial<{ widths: number[]; gaps: number[] }> & typeof rg
-                    // per-column width/gap (w:equalWidth="0" lists differ per column);
-                    // gaps ride the columns as margins so unequal spaces work too
-                    const widthOf = (ci: number) =>
-                      multi ? (geo.widths?.[ci] ?? rg.colWidthPx) : undefined
-                    const gapAfter = (ci: number) =>
-                      multi && ci < region.columns.length - 1 ? (geo.gaps?.[ci] ?? rg.gapPx) : 0
-                    return (
-                      <div
-                        key={ri}
-                        className="pv-region"
-                        data-pv-region-section={Math.min(region.section, secs.length - 1)}
+                        className="pv-offset"
                         style={{
-                          ...(extent !== undefined ? { height: extent } : {}),
-                          // RTL section (w:bidi): columns fill right-to-left
-                          ...(rtl ? { flexDirection: 'row-reverse' as const } : {}),
+                          marginTop: -(slice.repeatHeader.top - seamLift),
+                          width: wrapWOf(slice.section),
                         }}
                       >
-                        {region.columns.map((col, ci) => {
-                          // the document's very last column window opens to the region's
-                          // full capacity: slice bounds can drift a few lines short of the
-                          // clone's real height (same allowance as the single-flow branch),
-                          // silently cutting the document tail mid-line from export/print
-                          const tailWindow =
-                            i === slices.length - 1 &&
-                            ri === slice.regions!.length - 1 &&
-                            ci === region.columns.length - 1 &&
-                            vOffset <= 0.5
-                          return (
-                            <div
-                              key={ci}
-                              className="pv-col"
-                              style={{
-                                width: widthOf(ci),
-                                ...(rtl
-                                  ? { marginLeft: gapAfter(ci) }
-                                  : { marginRight: gapAfter(ci) }),
-                              }}
-                            >
-                              {col.repeatHeader && (
+                        <div
+                          className="doc-page pv-content"
+                          lang={cloneLang}
+                          dangerouslySetInnerHTML={{
+                            __html: cloneKids
+                              ? prunedCloneHtml(
+                                  cloneKids,
+                                  slice.repeatHeader.top,
+                                  slice.repeatHeader.top + slice.repeatHeader.height,
+                                )
+                              : html,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {slice.regions ? (
+                    // column flow: regions stack vertically; within a region, columns are narrow-clipped side by side (column-leading repeated headers follow their column)
+                    slice.regions.map((region, ri) => {
+                      const rSec = secs[Math.min(region.section, secs.length - 1)]
+                      const rg = rSec
+                        ? sectionColGeom(rSec)
+                        : (colFlow ?? { cols: 1, colWidthPx: canvasContentW, gapPx: 0 })
+                      const extent =
+                        ri + 1 < slice.regions!.length
+                          ? slice.regions![ri + 1].top - region.top
+                          : undefined
+                      const multi = rg.cols > 1
+                      const rtl = multi && rSec != null && sectionBidi(rSec)
+                      const geo = rg as Partial<{ widths: number[]; gaps: number[] }> & typeof rg
+                      // per-column width/gap (w:equalWidth="0" lists differ per column);
+                      // gaps ride the columns as margins so unequal spaces work too
+                      const widthOf = (ci: number) =>
+                        multi ? (geo.widths?.[ci] ?? rg.colWidthPx) : undefined
+                      const gapAfter = (ci: number) =>
+                        multi && ci < region.columns.length - 1 ? (geo.gaps?.[ci] ?? rg.gapPx) : 0
+                      return (
+                        <div
+                          key={ri}
+                          className="pv-region"
+                          data-pv-region-section={Math.min(region.section, secs.length - 1)}
+                          style={{
+                            ...(extent !== undefined ? { height: extent } : {}),
+                            // RTL section (w:bidi): columns fill right-to-left
+                            ...(rtl ? { flexDirection: 'row-reverse' as const } : {}),
+                          }}
+                        >
+                          {region.columns.map((col, ci) => {
+                            // the document's very last column window opens to the region's
+                            // full capacity: slice bounds can drift a few lines short of the
+                            // clone's real height (same allowance as the single-flow branch),
+                            // silently cutting the document tail mid-line from export/print
+                            const tailWindow =
+                              i === slices.length - 1 &&
+                              ri === slice.regions!.length - 1 &&
+                              ci === region.columns.length - 1 &&
+                              vOffset <= 0.5
+                            return (
+                              <div
+                                key={ci}
+                                className="pv-col"
+                                style={{
+                                  width: widthOf(ci),
+                                  ...(rtl
+                                    ? { marginLeft: gapAfter(ci) }
+                                    : { marginRight: gapAfter(ci) }),
+                                }}
+                              >
+                                {col.repeatHeader && (
+                                  <div
+                                    className="pv-clip"
+                                    style={{ height: col.repeatHeader.height }}
+                                  >
+                                    <div
+                                      className="pv-offset"
+                                      style={{
+                                        marginTop: -col.repeatHeader.top,
+                                        width: wrapWOf(region.section),
+                                      }}
+                                    >
+                                      <div
+                                        className="doc-page pv-content"
+                                        lang={cloneLang}
+                                        dangerouslySetInnerHTML={{
+                                          __html: cloneKids
+                                            ? prunedCloneHtml(
+                                                cloneKids,
+                                                col.repeatHeader.top,
+                                                col.repeatHeader.top + col.repeatHeader.height,
+                                              )
+                                            : html,
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                )}
                                 <div
                                   className="pv-clip"
-                                  style={{ height: col.repeatHeader.height }}
+                                  style={{
+                                    height: bodyWindowHeight(col, region.height, {
+                                      full: tailWindow,
+                                      hasNotes: notes.length > 0,
+                                      seamExtend: 0,
+                                    }),
+                                  }}
                                 >
                                   <div
                                     className="pv-offset"
                                     style={{
-                                      marginTop: -col.repeatHeader.top,
+                                      marginTop: -col.start,
                                       width: wrapWOf(region.section),
                                     }}
                                   >
                                     <div
                                       className="doc-page pv-content"
                                       lang={cloneLang}
+                                      data-pv-body=""
+                                      data-pv-win={col.start.toFixed(1)}
                                       dangerouslySetInnerHTML={{
                                         __html: cloneKids
                                           ? prunedCloneHtml(
                                               cloneKids,
-                                              col.repeatHeader.top,
-                                              col.repeatHeader.top + col.repeatHeader.height,
+                                              col.start,
+                                              tailWindow ? col.start + region.height : col.end,
                                             )
                                           : html,
                                       }}
                                     />
                                   </div>
                                 </div>
-                              )}
-                              <div
-                                className="pv-clip"
-                                style={{
-                                  height: bodyWindowHeight(col, region.height, {
-                                    full: tailWindow,
-                                    hasNotes: notes.length > 0,
-                                    seamExtend: 0,
-                                  }),
-                                }}
-                              >
-                                <div
-                                  className="pv-offset"
-                                  style={{ marginTop: -col.start, width: wrapWOf(region.section) }}
-                                >
-                                  <div
-                                    className="doc-page pv-content"
-                                    lang={cloneLang}
-                                    data-pv-body=""
-                                    data-pv-win={col.start.toFixed(1)}
-                                    dangerouslySetInnerHTML={{
-                                      __html: cloneKids
-                                        ? prunedCloneHtml(
-                                            cloneKids,
-                                            col.start,
-                                            tailWindow ? col.start + region.height : col.end,
-                                          )
-                                        : html,
-                                    }}
-                                  />
-                                </div>
                               </div>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    )
-                  })
-                ) : (
-                  <div
-                    className="pv-clip"
-                    style={{
-                      // last page opens to full capacity: slice bounds can drift a few
-                      // lines short of the clone's real height (page-crossing tables),
-                      // silently dropping the document tail from export/print;
-                      // past the real content bottom the window is empty anyway
-                      height:
-                        openTop +
-                        bodyLift +
-                        bodyWindowHeight(slice, contentH, {
-                          full: (i === slices.length - 1 && vOffset <= 0.5) || !!sectionVertical(s),
-                          hasNotes: notes.length > 0,
-                          seamExtend: seam.extend,
-                        }),
-                      ...(vOffset > 0.5 || openTop > 0 || bodyLift
-                        ? { marginTop: (vOffset > 0.5 ? vOffset : 0) - openTop - bodyLift }
-                        : {}),
-                      ...(openTop > 0 ? { paddingTop: openTop } : {}),
-                    }}
-                  >
-                    {/* the offset lives on a separate wrapper: print rules zero out .doc-page's margin;
-                      width is fixed to the section's wrap width so the clone never reflows against the paper */}
-                    <div
-                      className="pv-offset"
-                      style={{
-                        marginTop: -(slice.start - bodyLift),
-                        width: wrapWOf(slice.section),
-                      }}
-                    >
-                      <div
-                        className="doc-page pv-content"
-                        lang={cloneLang}
-                        data-pv-body=""
-                        data-pv-win={slice.start.toFixed(1)}
-                        dangerouslySetInnerHTML={{
-                          __html: cloneKids
-                            ? prunedCloneHtml(
-                                cloneKids,
-                                slice.start,
-                                // last page opens its clip to full capacity; the window must cover it
-                                i === slices.length - 1 ? slice.start + contentH : slice.end,
-                              )
-                            : html,
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-                {notes.length > 0 && (
-                  <div
-                    className="pv-footnotes"
-                    style={{
-                      left: mL,
-                      width: pageW - mL - mR,
-                      ...(noteCols
-                        ? { height: notesH }
-                        : fnChunks
-                          ? { height: sepH + fnChunks[0].height }
-                          : { minHeight: notesH }),
-                      ...separatorVars('footnote'),
-                      ...(noteCols
-                        ? { '--note-col-w': `${noteColumnWidth(pageW - mL - mR, noteCols)}px` }
-                        : {}),
-                      ...(noteArea.top === null ? { bottom: mBottom } : { top: noteArea.top }),
-                    }}
-                  >
-                    {noteCols ? (
-                      <div
-                        className={noteColumnsClass(noteCols)}
-                        style={noteColumnsStyle(notes, noteCols)}
-                      >
-                        {fnRows}
-                      </div>
-                    ) : fnChunks ? (
-                      <div style={{ height: fnChunks[0].height, overflow: 'hidden' }}>{fnRows}</div>
-                    ) : (
-                      fnRows
-                    )}
-                  </div>
-                )}
-                {(() => {
-                  // endnotes: immediately after the body's end, placed on pages per the slices, may continue across pages
-                  const rows = endnoteRows.filter(
-                    (r) => r.top >= slice.start - 0.5 && r.top < slice.end - 0.5,
-                  )
-                  if (rows.length === 0) return null
-                  return (
-                    <div
-                      className={`pv-endnotes${rows[0].withSeparator ? ' with-separator' : ''}`}
-                      style={{
-                        left: mL,
-                        width: pageW - mL - mR,
-                        top:
-                          mTop +
-                          (slice.regions ? 0 : vOffset) +
-                          (slice.repeatHeader?.height ?? 0) +
-                          (rows[0].top - slice.start) +
-                          noteArea.endnoteShift,
-                      }}
-                    >
-                      {rows.map(({ item: n, height, withSeparator }) => (
-                        <div
-                          key={n.id}
-                          className={['pv-footnote', ...noteRowBox(n).classes, ...hyphClass].join(
-                            ' ',
-                          )}
-                          style={{ minHeight: height, ...noteRowBox(n).style }}
-                        >
-                          {withSeparator && (
-                            <div
-                              className="pv-endnote-separator"
-                              style={separatorVars('endnote')}
-                            />
-                          )}
-                          {!n.noRefMark && <sup>{noteMarkText('endnote', n.no, n.fmt)}</sup>}
-                          {n.richParas
-                            ? n.richParas.map((para, pi) => (
-                                <span key={pi}>
-                                  {pi > 0 && <br />}
-                                  {para.map((run, ri) => (
-                                    <span
-                                      key={ri}
-                                      className={noteRunClass(run)}
-                                      style={{
-                                        fontWeight: run.bold ? 600 : undefined,
-                                        fontStyle: run.italic ? 'italic' : undefined,
-                                        textDecoration:
-                                          [
-                                            run.underline && 'underline',
-                                            run.strike && 'line-through',
-                                          ]
-                                            .filter(Boolean)
-                                            .join(' ') || undefined,
-                                        color: run.color ? textColorValue(run.color) : undefined,
-                                        fontSize: run.sizeHalfPoints
-                                          ? `${run.sizeHalfPoints / 2}pt`
-                                          : undefined,
-                                        fontFamily: run.fontAscii
-                                          ? cssFontFamily(run.fontAscii)
-                                          : undefined,
-                                        WebkitTextStroke: run.textOutline
-                                          ? textOutlineCssValue(run.textOutline)
-                                          : undefined,
-                                        textTransform: run.caps === 'all' ? 'uppercase' : undefined,
-                                        fontVariantCaps:
-                                          run.caps === 'small' ? 'small-caps' : undefined,
-                                      }}
-                                    >
-                                      {noteRunContent(para, ri)}
-                                    </span>
-                                  ))}
-                                </span>
-                              ))
-                            : noteRunContent([n], 0)}
+                            )
+                          })}
                         </div>
-                      ))}
-                    </div>
-                  )
-                })()}
-                {footerEl}
-                <div className="pv-pageno">{i + 1}</div>
-              </div>
-              {markupOn && (
-                <div
-                  className="pv-markup"
-                  style={{
-                    width: pageW + MARKUP_EXTRA_W,
-                    height: pageH,
-                    ...markupTransform,
-                  }}
-                >
-                  <div
-                    className="pv-markup-band"
-                    style={{
-                      left: contentRight + MARKUP_BAND_GUTTER,
-                      width: pageW + MARKUP_EXTRA_W - contentRight - MARKUP_BAND_GUTTER * 2,
-                    }}
-                  />
-                  <svg
-                    className="pv-comment-leaders"
-                    width={pageW + MARKUP_EXTRA_W}
-                    height={pageH}
-                  >
-                    {placed.map((p) => {
-                      // leader runs from the range end; a range that ends on
-                      // another page falls back to the anchor's first line
-                      const endsHere =
-                        !slice.regions &&
-                        p.endY >= slice.start - 0.5 &&
-                        p.endY < sliceEnd + 0.5
-                      const ex = endsHere ? mL + p.endX : contentRight
-                      const ey = endsHere
-                        ? mTop + vOffset + headerH + (p.endY - slice.start)
-                        : p.anchorTop + BUBBLE_LINE_H - 4
-                      return (
-                        <path
-                          key={p.key}
-                          className={p.kind === 'comment' ? undefined : 'pv-leader-rev'}
-                          d={`M ${ex} ${ey} L ${contentRight + BUBBLE_ENTRY / 2} ${ey} L ${bubbleLeft} ${p.top + 10}`}
-                        />
                       )
-                    })}
-                  </svg>
-                  {placed.map((p) => (
+                    })
+                  ) : (
                     <div
-                      key={p.key}
-                      className={
-                        p.kind === 'comment'
-                          ? 'pv-comment-bubble'
-                          : `pv-comment-bubble pv-rev-bubble${p.compact ? ' pv-rev-bubble-compact' : ''}`
-                      }
-                      style={{ left: bubbleLeft, top: p.top, width: bubbleW }}
+                      className="pv-clip"
+                      style={{
+                        // last page opens to full capacity: slice bounds can drift a few
+                        // lines short of the clone's real height (page-crossing tables),
+                        // silently dropping the document tail from export/print;
+                        // past the real content bottom the window is empty anyway
+                        height:
+                          openTop +
+                          bodyLift +
+                          bodyWindowHeight(slice, contentH, {
+                            full:
+                              (i === slices.length - 1 && vOffset <= 0.5) || !!sectionVertical(s),
+                            hasNotes: notes.length > 0,
+                            seamExtend: seam.extend,
+                          }),
+                        ...(vOffset > 0.5 || openTop > 0 || bodyLift
+                          ? { marginTop: (vOffset > 0.5 ? vOffset : 0) - openTop - bodyLift }
+                          : {}),
+                        ...(openTop > 0 ? { paddingTop: openTop } : {}),
+                      }}
                     >
-                      {p.head && (
-                        <div className="pv-rev-head">
-                          <span className="pv-comment-label">{p.head.author}</span>
-                          <span className="pv-rev-when">{p.head.when}</span>
-                        </div>
-                      )}
-                      <div className="pv-rev-body">
-                        <span className="pv-comment-label">{p.label}</span>
-                        {p.text}
+                      {/* the offset lives on a separate wrapper: print rules zero out .doc-page's margin;
+                      width is fixed to the section's wrap width so the clone never reflows against the paper */}
+                      <div
+                        className="pv-offset"
+                        style={{
+                          marginTop: -(slice.start - bodyLift),
+                          width: wrapWOf(slice.section),
+                        }}
+                      >
+                        <div
+                          className="doc-page pv-content"
+                          lang={cloneLang}
+                          data-pv-body=""
+                          data-pv-win={slice.start.toFixed(1)}
+                          dangerouslySetInnerHTML={{
+                            __html: cloneKids
+                              ? prunedCloneHtml(
+                                  cloneKids,
+                                  slice.start,
+                                  // last page opens its clip to full capacity; the window must cover it
+                                  i === slices.length - 1 ? slice.start + contentH : slice.end,
+                                )
+                              : html,
+                          }}
+                        />
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            {fnChunks &&
-              fnChunks.slice(1).map((chunk, ci) => (
-                <div
-                  key={`${i}-fn-${ci}`}
-                  className="pv-page"
-                  data-pv-page={`${i}-fn-${ci}`}
-                  data-pv-section={slice.section}
-                  inert
-                  style={pageStyle}
-                >
-                  <div
-                    className="pv-sheet"
-                    style={{ padding: `${mTop}px ${mR}px ${mBottom}px ${mL}px` }}
-                  >
+                  )}
+                  {notes.length > 0 && (
                     <div
                       className="pv-footnotes"
+                      data-pv-long={sheet.long ? i : undefined}
                       style={{
                         left: mL,
                         width: pageW - mL - mR,
-                        top: mTop,
-                        height: sepH + chunk.height,
+                        ...(noteCols
+                          ? { height: notesH }
+                          : fnChunks
+                            ? { height: sepH + fnChunks[0].height }
+                            : { minHeight: notesH }),
                         ...separatorVars('footnote'),
+                        ...(noteCols
+                          ? { '--note-col-w': `${noteColumnWidth(pageW - mL - mR, noteCols)}px` }
+                          : {}),
+                        ...(noteArea.top === null ? { bottom: mBottom } : { top: noteArea.top }),
                       }}
                     >
-                      <div style={{ height: chunk.height, overflow: 'hidden' }}>
-                        <div style={{ marginTop: -chunk.offset }}>{fnRows}</div>
-                      </div>
+                      {noteCols ? (
+                        <div
+                          className={noteColumnsClass(noteCols)}
+                          style={noteColumnsStyle(notes, noteCols)}
+                        >
+                          {fnRows}
+                        </div>
+                      ) : fnChunks ? (
+                        <div style={{ height: fnChunks[0].height, overflow: 'hidden' }}>
+                          {fnRows}
+                        </div>
+                      ) : (
+                        fnRows
+                      )}
                     </div>
-                    {footerEl}
-                    <div className="pv-pageno">{i + 1}</div>
-                  </div>
+                  )}
+                  {(() => {
+                    // endnotes: immediately after the body's end, placed on pages per the slices, may continue across pages
+                    const rows = endnoteRows.filter(
+                      (r) => r.top >= slice.start - 0.5 && r.top < slice.end - 0.5,
+                    )
+                    if (rows.length === 0) return null
+                    return (
+                      <div
+                        className={`pv-endnotes${rows[0].withSeparator ? ' with-separator' : ''}`}
+                        style={{
+                          left: mL,
+                          width: pageW - mL - mR,
+                          top:
+                            mTop +
+                            (slice.regions ? 0 : vOffset) +
+                            (slice.repeatHeader?.height ?? 0) +
+                            (rows[0].top - slice.start) +
+                            noteArea.endnoteShift,
+                        }}
+                      >
+                        {rows.map(({ item: n, height, withSeparator }) => (
+                          <div
+                            key={n.id}
+                            className={['pv-footnote', ...noteRowBox(n).classes, ...hyphClass].join(
+                              ' ',
+                            )}
+                            style={{ minHeight: height, ...noteRowBox(n).style }}
+                          >
+                            {withSeparator && (
+                              <div
+                                className="pv-endnote-separator"
+                                style={separatorVars('endnote')}
+                              />
+                            )}
+                            {!n.noRefMark && <sup>{noteMarkText('endnote', n.no, n.fmt)}</sup>}
+                            {n.richParas
+                              ? n.richParas.map((para, pi) => (
+                                  <span key={pi}>
+                                    {pi > 0 && <br />}
+                                    {para.map((run, ri) => (
+                                      <span
+                                        key={ri}
+                                        className={noteRunClass(run)}
+                                        style={{
+                                          fontWeight: run.bold ? 600 : undefined,
+                                          fontStyle: run.italic ? 'italic' : undefined,
+                                          textDecoration:
+                                            [
+                                              run.underline && 'underline',
+                                              run.strike && 'line-through',
+                                            ]
+                                              .filter(Boolean)
+                                              .join(' ') || undefined,
+                                          color: run.color ? textColorValue(run.color) : undefined,
+                                          fontSize: run.sizeHalfPoints
+                                            ? `${run.sizeHalfPoints / 2}pt`
+                                            : undefined,
+                                          fontFamily: run.fontAscii
+                                            ? cssFontFamily(run.fontAscii)
+                                            : undefined,
+                                          WebkitTextStroke: run.textOutline
+                                            ? textOutlineCssValue(run.textOutline)
+                                            : undefined,
+                                          textTransform:
+                                            run.caps === 'all' ? 'uppercase' : undefined,
+                                          fontVariantCaps:
+                                            run.caps === 'small' ? 'small-caps' : undefined,
+                                        }}
+                                      >
+                                        {noteRunContent(para, ri)}
+                                      </span>
+                                    ))}
+                                  </span>
+                                ))
+                              : noteRunContent([n], 0)}
+                          </div>
+                        ))}
+                      </div>
+                    )
+                  })()}
+                  {strips.footer}
+                  <div className="pv-pageno">{i + 1 + sheet.before}</div>
                 </div>
-              ))}
+                {markupOn && (
+                  <div
+                    className="pv-markup"
+                    style={{
+                      width: pageW + MARKUP_EXTRA_W,
+                      height: pageH,
+                      ...markupTransform,
+                    }}
+                  >
+                    <div
+                      className="pv-markup-band"
+                      style={{
+                        left: contentRight + MARKUP_BAND_GUTTER,
+                        width: pageW + MARKUP_EXTRA_W - contentRight - MARKUP_BAND_GUTTER * 2,
+                      }}
+                    />
+                    <svg
+                      className="pv-comment-leaders"
+                      width={pageW + MARKUP_EXTRA_W}
+                      height={pageH}
+                    >
+                      {placed.map((p) => {
+                        // leader runs from the range end; a range that ends on
+                        // another page falls back to the anchor's first line
+                        const endsHere =
+                          !slice.regions && p.endY >= slice.start - 0.5 && p.endY < sliceEnd + 0.5
+                        const ex = endsHere ? mL + p.endX : contentRight
+                        const ey = endsHere
+                          ? mTop + vOffset + headerH + (p.endY - slice.start)
+                          : p.anchorTop + BUBBLE_LINE_H - 4
+                        return (
+                          <path
+                            key={p.key}
+                            className={p.kind === 'comment' ? undefined : 'pv-leader-rev'}
+                            d={`M ${ex} ${ey} L ${contentRight + BUBBLE_ENTRY / 2} ${ey} L ${bubbleLeft} ${p.top + 10}`}
+                          />
+                        )
+                      })}
+                    </svg>
+                    {placed.map((p) => (
+                      <div
+                        key={p.key}
+                        className={
+                          p.kind === 'comment'
+                            ? 'pv-comment-bubble'
+                            : `pv-comment-bubble pv-rev-bubble${p.compact ? ' pv-rev-bubble-compact' : ''}`
+                        }
+                        style={{ left: bubbleLeft, top: p.top, width: bubbleW }}
+                      >
+                        {p.head && (
+                          <div className="pv-rev-head">
+                            <span className="pv-comment-label">{p.head.author}</span>
+                            <span className="pv-rev-when">{p.head.when}</span>
+                          </div>
+                        )}
+                        <div className="pv-rev-body">
+                          <span className="pv-comment-label">{p.label}</span>
+                          {p.text}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {sheet.more.map((next, ci) => {
+                const chunk = fnChunks![ci + 1]
+                const sides = pageMargins(s, next.pageNo, mirrorMargins)
+                const box = {
+                  mL: twipsToPx(sides.left),
+                  mR: twipsToPx(sides.right),
+                  mTop: effectiveTopPx(s, next.headerPx),
+                  mBottom: effectiveBottomPx(s, next.footerPx),
+                }
+                const strips = stripsOf({
+                  sheet: next,
+                  parts: hfFor(i, next.variant),
+                  first: false,
+                  ...box,
+                })
+                return (
+                  <div
+                    key={`${i}-fn-${ci}`}
+                    className="pv-page"
+                    data-pv-page={`${i}-fn-${ci}`}
+                    data-pv-section={slice.section}
+                    inert
+                    style={
+                      {
+                        ...pageStyle,
+                        '--pv-mr': `${box.mR}px`,
+                        '--pv-ml': `${box.mL}px`,
+                        '--pv-mt': `${box.mTop}px`,
+                      } as React.CSSProperties
+                    }
+                  >
+                    <div
+                      className="pv-sheet"
+                      style={{
+                        padding: `${box.mTop}px ${box.mR}px ${box.mBottom}px ${box.mL}px`,
+                      }}
+                    >
+                      {strips.border}
+                      {strips.marks}
+                      {strips.floats}
+                      {strips.header}
+                      <div
+                        className="pv-footnotes"
+                        style={{
+                          left: box.mL,
+                          width: pageW - box.mL - box.mR,
+                          top: box.mTop,
+                          height: sepH + chunk.height,
+                          ...separatorVars('footnote'),
+                        }}
+                      >
+                        <div style={{ height: chunk.height, overflow: 'hidden' }}>
+                          <div style={{ marginTop: -chunk.offset }}>{fnRows}</div>
+                        </div>
+                      </div>
+                      {strips.footer}
+                      <div className="pv-pageno">{i + 2 + sheet.before + ci}</div>
+                    </div>
+                  </div>
+                )
+              })}
             </Fragment>
           )
         })}

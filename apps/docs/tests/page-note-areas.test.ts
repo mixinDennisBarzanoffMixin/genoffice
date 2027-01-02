@@ -149,12 +149,35 @@ describe('PageFootnotes — end-of-document footnote list', () => {
     unmount()
   })
 
-  it('splits oversize footnote areas into line-snapped continuation chunks and returns null when they fit', () => {
-    expect(footnoteContinuationChunks(120, 400, 930, 16, 17)).toBeNull()
-    const chunks = footnoteContinuationChunks(1571, 916, 930, 16, 17)
-    expect(chunks).toEqual([
-      { offset: 0, height: 884 },
-      { offset: 884, height: 901 },
+  it('cuts oversize footnote areas between lines of different heights', () => {
+    const ends = [17, 34, 60, 77, 103, 120, 137].map((y) => ({ y, clean: true }))
+    expect(footnoteContinuationChunks(120, 400, 16, ends, () => 930)).toBeNull()
+    expect(footnoteContinuationChunks(153, 70, 16, [], () => 930)).toBeNull()
+    expect(footnoteContinuationChunks(153, 70, 16, ends, () => 76)).toEqual([
+      { offset: 0, height: 34 },
+      { offset: 34, height: 43 },
+      { offset: 77, height: 60 },
+    ])
+  })
+
+  it('ends a chunk where no letters reach across, when that keeps half the space', () => {
+    const ends = [17, 34, 51, 68].map((y) => ({ y, clean: y === 34 || y === 68 }))
+    expect(footnoteContinuationChunks(84, 70, 16, ends, () => 70)![0].height).toBe(34)
+    expect(footnoteContinuationChunks(84, 30, 16, ends, () => 70)![0].height).toBe(17)
+  })
+
+  it('gives a line taller than its page a chunk to itself', () => {
+    expect(
+      footnoteContinuationChunks(
+        200,
+        50,
+        16,
+        [17, 180].map((y) => ({ y, clean: true })),
+        () => 60,
+      ),
+    ).toEqual([
+      { offset: 0, height: 17 },
+      { offset: 17, height: 163 },
     ])
   })
 })

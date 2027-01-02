@@ -1036,27 +1036,96 @@ export type FootnoteChunk = {
   height: number
 }
 
+/** where a drawn note line ends; `clean` when no letters of the two lines reach across it */
+export type NoteLineEnd = { y: number; clean: boolean }
+
+/**
+ * Where each drawn line of a page's footnote area ends, in layout px from the
+ * top of its first row. Lines differ in height (marks, run sizes, note styles),
+ * so the ends are read from the drawn text: half way between the letters of one
+ * line and those of the next. The last entry is the bottom of the last line.
+ */
+export function noteLineEnds(rows: HTMLElement[]): NoteLineEnd[] {
+  if (rows.length === 0) return []
+  const doc = rows[0].ownerDocument
+  const ink = doc.createElement('canvas').getContext('2d')!
+  const box = rows[0].getBoundingClientRect()
+  // the preview scales a sheet that carries markup balloons
+  const scale = rows[0].offsetWidth > 0 ? box.width / rows[0].offsetWidth : 1
+  const runs = rows.flatMap((row) => {
+    const walker = doc.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+    const out: Array<{ mid: number; size: number; top: number; bottom: number }> = []
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const style = getComputedStyle(node.parentElement!)
+      ink.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      // the letters of this text, which fill less than the box its font asks for
+      const m = ink.measureText(node.textContent!)
+      const range = doc.createRange()
+      range.selectNodeContents(node)
+      for (const r of range.getClientRects()) {
+        if (r.height <= 0) continue
+        const base = r.top + m.fontBoundingBoxAscent * scale
+        out.push({
+          mid: (r.top + r.bottom) / 2,
+          size: r.height,
+          top: base - m.actualBoundingBoxAscent * scale,
+          bottom: base + m.actualBoundingBoxDescent * scale,
+        })
+      }
+    }
+    return out
+  })
+  const lines: typeof runs = []
+  for (const run of runs.sort((x, y) => x.mid - y.mid)) {
+    const line = lines.at(-1)
+    // a raised mark or a larger run sits off its line's middle by less than this
+    if (line && run.mid - line.mid < 0.6 * Math.min(run.size, line.size)) {
+      line.top = Math.min(line.top, run.top)
+      line.bottom = Math.max(line.bottom, run.bottom)
+      line.size = Math.max(line.size, run.size)
+      line.mid = run.mid
+      continue
+    }
+    lines.push({ ...run })
+  }
+  return lines.map((line, i) => {
+    const next = lines[i + 1]
+    return {
+      y: ((next ? (line.bottom + next.top) / 2 : line.bottom) - box.top) / scale,
+      clean: !next || line.bottom <= next.top,
+    }
+  })
+}
+
 /**
  * Split an oversize footnote area (taller than the space left on its page) into
- * line-snapped chunks: chunk 0 sits on the referencing page above mBottom; any
- * remaining chunks render on continuation pages right after it so Page Preview,
- * Print, and PDF never hide footnote text. Returns null when the area fits.
+ * chunks that end between two lines (`ends`, from noteLineEnds), at a clean end
+ * when the space holds one in its lower half: chunk 0 sits on
+ * the referencing page (`avail` px); chunk k sits on the k-th continuation page
+ * after it (`room(k)` px), so Page Preview, Print, and PDF never hide footnote
+ * text. A line taller than its space takes a chunk to itself. Returns null when
+ * the area fits, and while the lines are not measured yet.
  */
 export function footnoteContinuationChunks(
   notesH: number,
   avail: number,
-  contentH: number,
   sepH: number,
-  lineH: number,
+  ends: NoteLineEnd[],
+  room: (page: number) => number,
 ): FootnoteChunk[] | null {
-  if (notesH <= avail + 1) return null
-  const step = Math.max(12, lineH)
-  const total = Math.max(0, notesH - sepH)
-  const first = Math.max(step, Math.floor(Math.max(0, avail - sepH) / step) * step)
-  const cont = Math.max(step, Math.floor(Math.max(0, contentH - sepH) / step) * step)
-  const chunks: FootnoteChunk[] = [{ offset: 0, height: first }]
-  for (let off = first; off < total; off += cont) {
-    chunks.push({ offset: off, height: cont })
+  if (notesH <= avail + 1 || ends.length === 0) return null
+  const chunks: FootnoteChunk[] = []
+  let offset = 0
+  while (offset < ends[ends.length - 1].y - 0.5) {
+    const limit = offset + (chunks.length === 0 ? avail : room(chunks.length)) - sepH
+    const fits = (line: NoteLineEnd) => line.y > offset + 0.5 && line.y <= limit + 0.5
+    const end = (
+      ends.findLast((line) => line.clean && fits(line) && line.y > (offset + limit) / 2) ??
+      ends.findLast(fits) ??
+      ends.find((line) => line.y > offset + 0.5)!
+    ).y
+    chunks.push({ offset, height: end - offset })
+    offset = end
   }
   return chunks
 }
