@@ -13,6 +13,8 @@ use ironcalc::base::expressions::types::CellReferenceRC;
 use ironcalc::base::types::Cell;
 use ironcalc::base::Model;
 
+use crate::gaps;
+
 /// Names that use others twice grow with each level. Past this many nodes in a workbook the
 /// rest keep the name, and with it the value the file has.
 const LIMIT: usize = 1_000_000;
@@ -55,19 +57,21 @@ pub(crate) fn inline(model: &mut Model) {
         bodies: HashMap::new(),
         left: LIMIT,
     };
-    for (sheet, parsed) in model
+    let mut replaced = Vec::new();
+    for (at, (sheet, parsed)) in model
         .workbook
         .worksheets
         .iter()
-        .zip(&mut model.parsed_formulas)
+        .zip(&model.parsed_formulas)
+        .enumerate()
     {
         names.origin.sheet = sheet.name.clone();
         names.bodies.clear();
         let mut changed = HashMap::new();
-        for (at, (formula, _)) in parsed.iter().enumerate() {
-            let mut node = formula.as_ref().clone();
+        for (formula, (node, _)) in parsed.iter().enumerate() {
+            let mut node = node.as_ref().clone();
             if names.replace(&mut node) {
-                changed.insert(at, node);
+                changed.insert(formula, node);
             }
         }
         if changed.is_empty() {
@@ -78,20 +82,26 @@ pub(crate) fn inline(model: &mut Model) {
             .cells()
             .filter(|(_, _, cell)| !matches!(**cell, Cell::CellFormula { .. }))
             .filter_map(|(_, _, cell)| cell.get_formula())
-            .filter_map(|at| usize::try_from(at).ok())
+            .filter_map(|formula| usize::try_from(formula).ok())
             .collect();
-        for (at, node) in changed {
-            // A name can be an array, and only an array formula has room for one.
-            let whole = if arrays.contains(&at) {
-                node
-            } else {
-                Node::ImplicitIntersection {
+        for (formula, node) in changed {
+            if arrays.contains(&formula) {
+                replaced.push((at, formula, node));
+                continue;
+            }
+            // Only an array formula has room for several values. Any other that comes to them
+            // keeps the name, and with it the value the file has.
+            if gaps::single(model, &node) {
+                let whole = Node::ImplicitIntersection {
                     automatic: true,
                     child: Box::new(node),
-                }
-            };
-            parsed[at] = (Arc::new(whole), StaticResult::Unknown);
+                };
+                replaced.push((at, formula, whole));
+            }
         }
+    }
+    for (at, formula, node) in replaced {
+        model.parsed_formulas[at][formula] = (Arc::new(node), StaticResult::Unknown);
     }
 }
 

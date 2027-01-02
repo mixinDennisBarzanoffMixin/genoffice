@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import JSZip from 'jszip'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { saveWorkbookViaSidecar } from '@genoffice/xlsx-gateway/gateway/xlsx-package-io'
+import { fitsTwice, saveWorkbookViaSidecar } from '@genoffice/xlsx-gateway/gateway/xlsx-package-io'
 
 import { complete } from '../src/main/save-formulas'
 import { XlsxSidecarClient } from '../src/main/xlsx-sidecar-client'
@@ -90,4 +90,19 @@ it('leaves the workbook as it was when the results do not fit the file', async (
   ).rejects.toThrow('coordinates missing')
   expect(await readFile(targetPath, 'utf8')).toBe('before')
   expect((await readdir(folder)).sort()).toEqual(['kept.xlsx', 'saved.xlsx', 'source.xlsx'])
+})
+
+it('writes a second time only what the host has room for', () => {
+  const mib = 1024 * 1024
+  const entry = { name: 'xl/media/image1.png', crc32: 0, uncompressedSize: 0 }
+  const plan = (text: string, image: number) => ({
+    replaced: new Map([['xl/worksheets/sheet1.xml', text]]),
+    added: new Map<string, string>(),
+    addedBinary: new Map([['xl/media/image2.png', new Uint8Array(image)]]),
+  })
+  const small = [{ ...entry, compressedSize: mib }]
+  expect(fitsTwice(plan('a'.repeat(4 * mib), mib), small)).toBe(true)
+  expect(fitsTwice(plan('數'.repeat(6 * mib), 0), small)).toBe(false)
+  expect(fitsTwice(plan('a', 20 * mib), small)).toBe(false)
+  expect(fitsTwice(plan('a', 0), [{ ...entry, compressedSize: 35 * mib }])).toBe(false)
 })

@@ -143,9 +143,20 @@ export type PendingFormulaValues = (
 /// hands out at once. A part beyond it is read on its own, when it is needed.
 const READ_AHEAD_BYTES = 8 * 1024 * 1024
 
-/// Characters of package parts that a save may write a second time. A host keeps all that a save
-/// sends until it ends and stops at 64 MiB, which would refuse the save instead of some results.
-const WRITE_TWICE_LENGTH = 12 * 1024 * 1024
+/// A host keeps all that a save reads and sends until it ends, and refuses the save at 64 MiB.
+const WRITE_TWICE_BYTES = 48 * 1024 * 1024
+
+/// Whether a save that wrote these parts can write them, and the archive, a second time.
+export function fitsTwice(
+  plan: Pick<MutationPlan, 'replaced' | 'added' | 'addedBinary'>,
+  manifest: readonly ArchiveEntry[],
+): boolean {
+  const parts = [...plan.replaced.values(), ...plan.added.values(), ...plan.addedBinary.values()]
+  const sent = parts.reduce((total, content) => total + Buffer.byteLength(content), 0)
+  const archive = manifest.reduce((total, entry) => total + entry.compressedSize, 0)
+  // The parts are also read once, and the archive is there before the save.
+  return 3 * (sent + archive) <= WRITE_TWICE_BYTES
+}
 
 export interface StreamingSaveResult {
   readonly touchedEntries: readonly string[]
@@ -275,7 +286,7 @@ export async function saveWorkbookViaSidecar(
       throw new Error('The workbook changed on disk while saving — aborted.')
     }
     assertManifestPreserved(plan, result.beforeEntries, result.afterEntries)
-    return { path, plan }
+    return { path, plan, manifest }
   }
   try {
     const values =
@@ -283,10 +294,8 @@ export async function saveWorkbookViaSidecar(
         ? await request.formulaValues(open)
         : (request.formulaValues ?? [])
     const first = await write(values)
-    const contents = [...first.plan.replaced.values(), ...first.plan.added.values()]
-    const size = contents.reduce((total, content) => total + content.length, 0)
     const more =
-      request.writtenFormulaValues && size <= WRITE_TWICE_LENGTH
+      request.writtenFormulaValues && fitsTwice(first.plan, first.manifest)
         ? await request.writtenFormulaValues(first.path)
         : []
     const { path, plan } = more.length > 0 ? await write([...values, ...more]) : first

@@ -113,5 +113,19 @@ fn a_name_that_is_an_array_or_binds_its_own_names() {
         ("Bound", "LET(x,Sheet1!$A$1,x+1)"),
     ];
     let found = after_an_edit(&names, &["=SUM(Doubles)", "=Bound", "=Doubles+1"]);
-    assert_eq!(found, [Some(210.0), None, Some(201.0)]);
+    assert_eq!(found, [Some(210.0), None, None]);
+}
+
+#[test]
+fn a_formula_that_spills_by_a_name() {
+    let names = [("Total", "Sheet1!$A$1+Sheet1!$A$2")];
+    let formulas = [
+        "=FILTER(A1:A3,A1:A3<Total)",
+        "",
+        "",
+        "=SUM(B1:B3)",
+        "=Total",
+    ];
+    let found = after_an_edit(&names, &formulas);
+    assert_eq!(found[3..], [Some(105.0), Some(102.0)]);
 }

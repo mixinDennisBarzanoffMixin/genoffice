@@ -28,7 +28,12 @@ function ends(start: number, end: number, count: number): [start: number, end: n
 export function withinSheet<
   T extends { startRow: number; endRow: number; startColumn: number; endColumn: number },
 >(range: T, { rows, columns }: Size): T {
-  if (range.endRow < rows && range.endColumn < columns) return range
+  const isInside =
+    range.startRow >= 0 &&
+    range.startColumn >= 0 &&
+    range.endRow < rows &&
+    range.endColumn < columns
+  if (isInside) return range
   const [startRow, endRow] = ends(range.startRow, range.endRow, rows)
   const [startColumn, endColumn] = ends(range.startColumn, range.endColumn, columns)
   return { ...range, startRow, endRow, startColumn, endColumn }
@@ -49,11 +54,15 @@ export function installSelectionBounds(runtime: UniverRuntime): { dispose(): voi
     const inside = (selection: ISelectionWithStyle): ISelectionWithStyle => {
       const range = withinSheet(selection.range, size)
       if (range === selection.range) return selection
-      return {
-        ...selection,
-        range,
-        primary: selection.primary && withinSheet(selection.primary, size),
-      }
+      if (!selection.primary) return { ...selection, range }
+      const [actualRow] = ends(selection.primary.actualRow, selection.primary.actualRow, size.rows)
+      const [actualColumn] = ends(
+        selection.primary.actualColumn,
+        selection.primary.actualColumn,
+        size.columns,
+      )
+      const primary = { ...withinSheet(selection.primary, size), actualRow, actualColumn }
+      return { ...selection, range, primary }
     }
     return selections.some((selection) => inside(selection) !== selection)
       ? selections.map(inside)

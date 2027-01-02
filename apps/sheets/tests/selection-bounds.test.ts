@@ -1,6 +1,6 @@
 import { LocaleType, LogLevel, Univer, UniverInstanceType } from '@univerjs/core'
 import { FUniver } from '@univerjs/core/facade'
-import { UniverSheetsPlugin } from '@univerjs/sheets'
+import { SheetsSelectionsService, UniverSheetsPlugin } from '@univerjs/sheets'
 import '@univerjs/sheets/facade'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -42,6 +42,8 @@ describe('the selection after a delete', () => {
     sheet.deleteRows(79, 21)
     expect(selected()).toBe('C79')
     expect(book().getActiveCell()?.getA1Notation()).toBe('C79')
+    const [selection] = univer.__getInjector().get(SheetsSelectionsService).getCurrentSelections()
+    expect(selection?.primary).toMatchObject({ actualRow: 78, actualColumn: 2 })
   })
 
   it('ends at the last column', () => {
