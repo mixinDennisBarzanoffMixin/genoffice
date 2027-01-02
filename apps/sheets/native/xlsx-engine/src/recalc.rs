@@ -20,6 +20,7 @@ use ironcalc::base::types::{Cell, CellType, FormulaValue, SpillValue};
 use serde::{Deserialize, Serialize};
 
 use crate::gaps;
+use crate::names;
 use crate::rels_normalize::load_model;
 use crate::{CellRange, SidecarError};
 
@@ -384,6 +385,7 @@ fn run(
         dirty = true;
     }
     if dirty || entry.last_used == 0 {
+        names::inline(&mut entry.model);
         entry.model.evaluate();
     }
 

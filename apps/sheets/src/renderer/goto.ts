@@ -100,6 +100,25 @@ export function goToRefExtent(
   return { sheet, maxRow, maxColumn }
 }
 
+/// The cells of a whole-column or whole-row reference (`G:H`, `2:12001`), which Univer parses
+/// without the other axis. Null for any other reference.
+export function wholeSpanCells(
+  ref: string,
+  sheet: { readonly rows: number; readonly columns: number },
+): { row: number; column: number; rows: number; columns: number } | null {
+  const body = splitSheetPrefix(ref).body.replaceAll('$', '')
+  const isRows = ROW_SPAN.test(body)
+  if (!isRows && !COLUMN_SPAN.test(body)) return null
+  const ends = body
+    .split(':')
+    .map((end) => (isRows ? Number(end) - 1 : columnIndex(end.toUpperCase())))
+  const first = Math.min(...ends)
+  const count = Math.max(...ends) - first + 1
+  return isRows
+    ? { row: first, column: 0, rows: count, columns: sheet.columns }
+    : { row: 0, column: first, rows: sheet.rows, columns: count }
+}
+
 /// Resolves Name Box / Go To input to the A1 reference to jump to, or null
 /// when it is neither a valid address nor a resolvable defined name. Defined
 /// names win over addresses (names that look like cell refs are invalid

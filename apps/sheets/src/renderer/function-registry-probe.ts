@@ -8,9 +8,15 @@
  * truth for "implemented": builtins, plus every executor the app registers
  * itself (CELL, RATE, MINIFS/MAXIFS overrides), all land there.
  */
-import { FUNCTION_NAMES_MATH, IFunctionService } from '@univerjs/engine-formula'
+import { IUniverInstanceService, UniverInstanceType } from '@univerjs/core'
+import {
+  FUNCTION_NAMES_MATH,
+  IDefinedNamesService,
+  IFunctionService,
+  type IDefinedNamesServiceParam,
+} from '@univerjs/engine-formula'
 
-import { setSupportedFunctionProbe } from './univer-sync'
+import { forgetFormulaVerdicts, setSupportedFunctionProbe } from './univer-sync'
 import type { UniverRuntime } from './univer-state'
 
 /// The engine registers every builtin in one batch at its plugin's onReady;
@@ -19,14 +25,45 @@ import type { UniverRuntime } from './univer-state'
 /// non-empty registry is not a complete one.
 const BUILTIN_SENTINEL = FUNCTION_NAMES_MATH.SUM
 
+const WORKBOOK_SCOPE = 'AllDefaultWorkbook'
+
+/// Null for a name that a sheet has for itself: Univer takes the same one for all sheets.
+function definitions(names: readonly IDefinedNamesServiceParam[]): Map<string, string | null> {
+  const texts = new Map<string, string | null>()
+  for (const { name, formulaOrRefString, localSheetId } of names) {
+    const key = name.toLowerCase()
+    const alone = localSheetId === WORKBOOK_SCOPE && !texts.has(key)
+    texts.set(key, alone ? formulaOrRefString : null)
+  }
+  return texts
+}
+
 export function installSupportedFunctionProbe(runtime: UniverRuntime): { dispose(): void } {
-  const functionService = runtime.univer.__getInjector().get(IFunctionService)
+  const injector = runtime.univer.__getInjector()
+  const functionService = injector.get(IFunctionService)
+  const names = injector.get(IDefinedNamesService)
+  const instances = injector.get(IUniverInstanceService)
+  let known: { readonly from: object; readonly texts: ReadonlyMap<string, string | null> } | null =
+    null
+  const definition = (name: string): string | null => {
+    const unit = instances.getCurrentUnitOfType(UniverInstanceType.UNIVER_SHEET)
+    const from = unit && names.getDefinedNameMap(unit.getUnitId())
+    if (!from) return null
+    if (known?.from !== from) known = { from, texts: definitions(Object.values(from)) }
+    return known.texts.get(name.toLowerCase()) ?? null
+  }
+  const changes = names.update$.subscribe(() => {
+    known = null
+    forgetFormulaVerdicts()
+  })
   setSupportedFunctionProbe({
     ready: () => functionService.hasExecutor(BUILTIN_SENTINEL),
     supports: (name) => functionService.hasExecutor(name),
+    definition,
   })
   return {
     dispose() {
+      changes.unsubscribe()
       setSupportedFunctionProbe(null)
     },
   }

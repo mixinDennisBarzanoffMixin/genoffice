@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use ironcalc::base::Model;
+use ironcalc::base::expressions::parser::Node;
 use ironcalc::base::types::Cell;
 
 use walk::{Kind, Shape, Walk};
@@ -60,6 +61,27 @@ impl Wrong {
     }
 }
 
+fn read(model: &Model, at: (i32, i32), node: &Node) -> (Shape, Kind) {
+    let mut walk = Walk {
+        model,
+        at,
+        array: false,
+        shape: Shape::default(),
+    };
+    let mut kind = walk.node(node);
+    // a name may be used before the walk learns that it holds several values
+    if walk.shape.bound {
+        walk.shape.reads.clear();
+        kind = walk.node(node);
+    }
+    (walk.shape, kind)
+}
+
+/// Whether the formula comes to one value.
+pub(crate) fn single(model: &Model, node: &Node) -> bool {
+    read(model, (1, 1), node).1 == Kind::One
+}
+
 fn formulas(model: &Model) -> Vec<Formula> {
     let mut formulas = Vec::new();
     for (sheet, worksheet) in model.workbook.worksheets.iter().enumerate() {
@@ -70,22 +92,11 @@ fn formulas(model: &Model) -> Vec<Formula> {
             let Some((node, _)) = cell.get_formula().and_then(|at| parsed.get(at as usize)) else {
                 continue;
             };
-            let mut walk = Walk {
-                model,
-                at: (row, column),
-                array: false,
-                shape: Shape::default(),
-            };
-            let mut kind = walk.node(node);
-            // a name may be used before the walk learns that it holds several values
-            if walk.shape.bound {
-                walk.shape.reads.clear();
-                kind = walk.node(node);
-            }
+            let (shape, kind) = read(model, (row, column), node);
             let filled = matches!(*cell, Cell::ArrayFormula { r, .. } if r != (1, 1));
             formulas.push(Formula {
                 key: (sheet as u32, row, column),
-                shape: walk.shape,
+                shape,
                 spills: filled || kind != Kind::One,
             });
         }

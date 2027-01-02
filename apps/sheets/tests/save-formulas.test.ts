@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { refresh, input, recalculated } from '../src/main/save-formulas'
+import { complete, refresh, input, recalculated } from '../src/main/save-formulas'
 import { workbookSaveRequestSchema } from '../src/shared/desktop-api'
 const idle = async () => {}
 const session = { snapshotPath: '/s/workbook.xlsx', sheetNames: new Map([['sheet', 'Data']]) }
@@ -201,4 +201,61 @@ test('a kept spill that reads a running total is followed to the end', async () 
   expect(await typed('=SEQUENCE(9,9)')).toBe('not_refreshed')
   expect(await typed('=IFERROR(FILTER(A1:B9,A1:A9>0),"")')).toBe('not_refreshed')
   expect(await typed('=SUM(A9#)*SEQUENCE(3)')).toBe('not_refreshed')
+})
+
+// A1:A3 hold values; B3 is =A3+2, D1 reads it. Inserting a row above row 3 moves B3 to B4.
+function moving() {
+  const cfg = request()
+  cfg.edits = []
+  cfg.structuralOps.push({ sheetId: 'sheet', kind: 'insert-rows', index: 2, count: 1 })
+  return cfg
+}
+const pair = { ...inventory, cells: [{ row: 2, column: 1, formula: '=A3+2', value: 3 }, { row: 0, column: 3, formula: '=B3*2', value: 6 }] }
+test('the editor results are stored where a moved row ends up', async () => {
+  const cfg = moving()
+  cfg.formulaValues.push({ sheetId: 'sheet', row: 3, column: 1, value: 10 }, { sheetId: 'sheet', row: 0, column: 3, value: 20 })
+  const result = await refresh({ formulas: async () => pair, recalc: unused }, session, cfg, idle)
+  expect(result.values).toEqual([{ sheetName: 'Data', cells: [{ row: 3, column: 1, value: 10 }, { row: 0, column: 3, value: 20 }] }])
+  expect(result.status).toEqual({ kind: 'refreshed', reason: 'complete', count: 0 })
+  expect(result.rest).toBeUndefined()
+})
+test('a moved formula without a result, and the one that reads it, are asked of the written file', async () => {
+  const cfg = moving()
+  cfg.formulaValues.push({ sheetId: 'sheet', row: 0, column: 3, value: 6 })
+  const result = await refresh({ formulas: async () => pair, recalc: unused }, session, cfg, idle)
+  if (!result.rest) throw new Error('nothing left to ask')
+  expect([...result.rest.values()].map(({ row, column, formula }) => ({ row, column, formula }))).toEqual([
+    { row: 3, column: 1, formula: '=A4+2' }, { row: 0, column: 3, formula: '=B4*2' },
+  ])
+  const later = await complete({ recalc: async args => {
+    expect(args.path).toBe('/s/written.xlsx')
+    expect(args.edits).toEqual([])
+    return { cells: [{ ...cell, row: 3 }, { ...cell, row: 0, column: 3, value: { kind: 'number', value: 20 } }], cached: false }
+  } }, '/s/written.xlsx', result.rest)
+  expect(later.values).toEqual([{ sheetName: 'Data', cells: [{ row: 3, column: 1, value: 10 }, { row: 0, column: 3, value: 20 }] }])
+  expect(later.status).toEqual({ kind: 'refreshed', reason: 'complete', count: 0 })
+})
+test('a written file the server cannot calculate keeps the save and reports what is missing', async () => {
+  const { rest } = await refresh({ formulas: async () => pair, recalc: unused }, session, moving(), idle)
+  if (!rest) throw new Error('nothing left to ask')
+  const result = await complete({ recalc: async () => { throw new Error('timeout') } }, '/s/written.xlsx', rest)
+  expect(result).toEqual({ values: [], status: { kind: 'not_refreshed', reason: 'unsupported', count: 2 } })
+})
+test('a formula in a deleted row is not asked for, a copy of a shared one is', async () => {
+  const cfg = moving()
+  cfg.structuralOps = [{ sheetId: 'sheet', kind: 'remove-rows', index: 2, count: 1 }]
+  const group = { ...inventory, unsupported: true, cells: [{ row: 2, column: 1, formula: '=A1+2', value: 3 }, { row: 4, column: 2, formula: '=A5+1', value: 1 }],
+    sharedGroups: [{ si: 0, row: 4, column: 2, formula: '=A5+1', range: { startRow: 4, endRow: 5, startColumn: 2, endColumn: 2 } }] }
+  const { rest } = await refresh({ formulas: async () => group, recalc: unused }, session, cfg, idle)
+  if (!rest) throw new Error('nothing left to ask')
+  expect([...rest.values()].map(({ row, formula }) => [row, formula])).toEqual([[3, '=A4+1'], [4, '=A5+1']])
+})
+test('moved array formulas and more than the server can answer are reported', async () => {
+  const array = { ...inventory, unsupported: true, cells: [{ row: 2, column: 1, formula: '=A1:A2', value: 3, arrayRef: 'B3:B4' }] }
+  const many = { ...inventory, cells: Array.from({ length: 129 }, (_, row) => ({ row, column: 1, formula: '=A1+2', value: 3 })) }
+  for (const found of [array, many]) {
+    const result = await refresh({ formulas: async () => found, recalc: unused }, session, moving(), idle)
+    expect(result.status.reason).toBe('structure')
+    expect(result.rest).toBeUndefined()
+  }
 })

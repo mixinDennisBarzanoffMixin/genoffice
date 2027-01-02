@@ -81,9 +81,10 @@ export const ERROR_LITERAL_PATTERN =
 
 const BOUND_NAME_PATTERN = /_xl(?:pm|op)\.[\p{L}\p{N}_.\\]+/giu
 
-/// True when the formula uses an identifier that is not a function call —
-/// a defined name or an external reference the closure cannot resolve.
-export function containsUnresolvedNames(formula: string): boolean {
+/// The identifiers in a formula that are not function calls, each time they are used: defined
+/// names, or something the closure cannot resolve. Null when it reads another workbook.
+export function formulaNames(formula: string): string[] | null {
+  const names: string[] = []
   // the names LET and LAMBDA bind are the formula's own, not defined names
   const segments = withParameterMarkers(formula).split('"')
   for (let index = 0; index < segments.length; index += 2) {
@@ -91,7 +92,7 @@ export function containsUnresolvedNames(formula: string): boolean {
     // an external-workbook reference: the reference pattern would swallow it
     // as an ordinary sheet reference, but the closure can never resolve
     // another workbook.
-    if (EXTERNAL_WORKBOOK_PATTERN.test(segments[index] ?? '')) return true
+    if (EXTERNAL_WORKBOOK_PATTERN.test(segments[index] ?? '')) return null
     // Strip references (and their qualifiers) so ref letters don't register.
     const stripped = (segments[index] ?? '')
       .replace(BOUND_NAME_PATTERN, ' ')
@@ -103,10 +104,17 @@ export function containsUnresolvedNames(formula: string): boolean {
       const name = match[0]
       if (name === 'TRUE' || name === 'FALSE') continue
       const rest = stripped.slice(match.index + name.length)
-      if (!/^\s*\(/.test(rest)) return true
+      if (!/^\s*\(/.test(rest)) names.push(name)
     }
   }
-  return false
+  return names
+}
+
+/// True when the formula uses an identifier that is not a function call —
+/// a defined name or an external reference the closure cannot resolve.
+export function containsUnresolvedNames(formula: string): boolean {
+  const names = formulaNames(formula)
+  return names === null || names.length > 0
 }
 
 export function unquote(qualifier: string): string {
