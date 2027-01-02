@@ -412,6 +412,7 @@ export function installRecursion(univer: Univer): { dispose(): void } {
     dispose() {
       lexer._handleDefinedName = original.names
       lexer._handleNestedDefinedName = original.nested
+      lexer._getHasSheetNameDefinedName = original.sheet
       lexer._simpleCheckDefinedName = original.changed
       runner._execute = original.visit
       runner.execute = original.execute
