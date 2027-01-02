@@ -22,7 +22,7 @@ const specificity = (selector: string) => {
 
 const indicator = rule(/\.doc-page \.page-break-before/)
 const measuring = rule(/:where\(\.app:not\(\.read-mode\) \.view-print\)[^{]*~ \.page-break-before/)
-const sheet = rule(/:where\(\.app:not\(\.read-mode\):has\(\.view-print\) \.pv-clip\)[^{]*~ \.page-break-before/)
+const sheet = rule(/:where\(\.pv-flush \.pv-clip\)[^{]*~ \.page-break-before/)
 
 describe('styles.css break indicator while measuring', () => {
   it('drops the indicator margin for blocks after the first', () => {

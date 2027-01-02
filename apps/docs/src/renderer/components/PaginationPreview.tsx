@@ -610,6 +610,8 @@ export function PaginationPreview({
   const [snappedWrapW, setSnappedWrapW] = useState<number | null>(null)
   /** the canvas editor's lang (hyphenation documents): Blink breaks lines per language */
   const [cloneLang, setCloneLang] = useState<string | undefined>(undefined)
+  // the pass left the break indicator's margin out of the flow (styles.css .measuring-natural)
+  const [flush, setFlush] = useState(false)
   const snappedPass = useRef<PageLayout | null>(null)
   /** Settings of the page's section (single-section documents fall back to the canvas geometry) */
   const settingsOf = (slice: PageSlice): SectionSettings =>
@@ -1075,6 +1077,7 @@ export function PaginationPreview({
       // snapshot per-block geometry and render pruned windows instead.
       const kidEls = Array.from(pm.children) as HTMLElement[]
       setCloneLang(pm.getAttribute('lang') ?? undefined)
+      setFlush(pm.closest('.app:not(.read-mode) .view-print') !== null)
       setSnappedWrapW(canvasWrapWidth(canvasChildWidths(kidEls, factor), canvasContentW))
       setCellPageBoxes(collectCellPageBoxes(pm))
       const overBudget = shouldPruneClones(
@@ -1661,7 +1664,7 @@ export function PaginationPreview({
           return (
             <Fragment key={i}>
               <div
-                className="pv-page"
+                className={flush ? 'pv-page pv-flush' : 'pv-page'}
                 data-pv-page={i}
                 data-pv-section={slice.section}
                 // inert: cloned pages carry natively focusable nodes (links,
