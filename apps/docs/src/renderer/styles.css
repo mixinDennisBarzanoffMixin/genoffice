@@ -21465,12 +21465,12 @@ span[data-ea-brackets='curly']::after {
   margin: 0 8px 2px;
 }
 
-.ribbon-tab {
+.ribbon-tab:where(:not(.ribbon-tab-file)) {
   font-weight: 500;
   color: var(--docs-pg-label);
 }
 
-.ribbon-tab:hover {
+.ribbon-tab:where(:not(.ribbon-tab-file)):hover {
   color: var(--text-primary);
 }
 
