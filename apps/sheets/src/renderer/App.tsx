@@ -3877,7 +3877,9 @@ export function App({
       if (!state || !undoing || undoing !== topRedo(runtime)) return
       if (state.flags.preloadComplete) {
         for (const gap of restoredPreloadGaps(undoing)) {
-          void reloadRestoredGap(runtime, lazyWorkbookRef, gap.sheet, gap.op)
+          void reloadRestoredGap(runtime, lazyWorkbookRef, gap.sheet, gap.op).catch(
+            (error: unknown) => setMessage(error instanceof Error ? error.message : String(error)),
+          )
         }
       }
       const sheets = restoreUnloaded(state, undoing)

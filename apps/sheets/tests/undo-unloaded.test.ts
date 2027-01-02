@@ -171,6 +171,8 @@ describe('the undo of a write to rows that are not loaded', () => {
     rememberChange(partial, preDelete, SHEET, { kind: 'remove-rows', index: 1, count: 20 })
     rememberChange(partial, preInsert, SHEET, { kind: 'insert-rows', index: 1, count: 2 })
     rememberChange(full, postDelete, SHEET, { kind: 'remove-rows', index: 1, count: 5 })
+    // Redo after full load replays the same params object and must keep partial=true.
+    rememberChange(full, preDelete, SHEET, { kind: 'remove-rows', index: 1, count: 20 })
     expect(
       restoredPreloadGaps({
         redoMutations: [preDelete, preInsert, postDelete].map((params) => ({ id: SET, params })),
