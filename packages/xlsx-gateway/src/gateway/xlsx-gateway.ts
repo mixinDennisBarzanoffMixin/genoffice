@@ -1366,7 +1366,7 @@ export async function planCellEditsToXlsx(
   if (
     // A style that changes nothing only holds a cell in the save: it needs no editor, which
     // refuses some workbooks' stylesheets.
-    edits.some((edit) => edit.style && Object.values(edit.style).some((v) => v !== undefined)) ||
+    edits.some((edit) => restyles(edit)) ||
     cfStates.length > 0 ||
     structuralOps.some(({ ops }) => ops.some((op) => op.kind === 'set-col-style'))
   ) {
@@ -2959,6 +2959,10 @@ function readSingleCellStyleAttr(cellXml: string): string | undefined {
   return CELL_STYLE_ATTR_PATTERN.exec(cellXml.slice(0, openEnd))?.[1]
 }
 
+function restyles(edit: CellEdit): boolean {
+  return edit.style !== undefined && Object.values(edit.style).some((value) => value !== undefined)
+}
+
 /// One journaled edit applied to a single cell's XML — preserves the cell's
 /// style index (or applies styleOverride) without per-cell RegExp compilation.
 function applyEditToCellXml(
@@ -2970,8 +2974,9 @@ function applyEditToCellXml(
 ): string {
   let styleOverride: number | undefined
   if (edit.styleReset) {
-    styleOverride = edit.style && stylesheet ? stylesheet.resolveStyle(0, edit.style) : 0
-  } else if (edit.style && stylesheet) {
+    styleOverride =
+      edit.style && restyles(edit) && stylesheet ? stylesheet.resolveStyle(0, edit.style) : 0
+  } else if (edit.style && restyles(edit) && stylesheet) {
     const existingStyle = cellXml === '' ? undefined : readSingleCellStyleAttr(cellXml)
     const baseIndex = (existingStyle === undefined ? inherited : Number(existingStyle)) ?? 0
     styleOverride = stylesheet.resolveStyle(baseIndex, edit.style)

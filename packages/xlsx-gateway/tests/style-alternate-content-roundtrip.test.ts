@@ -150,3 +150,20 @@ it('an edit whose style changes nothing saves over a stylesheet the editor refus
     ]),
   ).rejects.toThrow('style edits cannot be saved')
 })
+
+it('an edit whose style changes nothing leaves its cell alone beside a styled one', async () => {
+  const blank = { sheetName: 'Sheet1', row: 0, writeValue: false, cell: { value: null } }
+  const saved = await applyCellEditsToXlsx(await workbook(), [
+    { ...blank, column: 0, style: {} },
+    { ...blank, column: 4, style: {} },
+    { ...blank, column: 1, style: { bold: true } },
+  ])
+  const sheet = await (
+    await JSZip.loadAsync(saved.buffer)
+  )
+    .file('xl/worksheets/sheet1.xml')
+    ?.async('string')
+  expect(sheet).toContain('<c r="A1" s="1"><v>1</v></c>')
+  expect(sheet).not.toContain('r="E1"')
+  expect(await stylesOf(saved.buffer)).toContain('<cellXfs count="3">')
+})
