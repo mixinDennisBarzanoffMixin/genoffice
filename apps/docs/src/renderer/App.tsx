@@ -382,6 +382,7 @@ import {
   sectionColumns,
   sectionGeoms,
   sectionPageBox,
+  visiblePageCount,
   canvasContentTopPx,
   effectiveTopPx,
   effectiveBottomPx,
@@ -1599,7 +1600,7 @@ export function App({
       ),
     [],
   )
-  const [pageInfo, setPageInfo] = useState({ current: 1, total: 1 })
+  const [pageInfo, setPageInfo] = useState({ current: 1, total: 1, canvas: 1 })
   // last page's number for the document-end footer: text for the page marker, num for
   // even/odd parity (section restarts / pageNumberFmt make both differ from the physical count)
   const [lastPageNo, setLastPageNo] = useState<{ text: string; num: number } | null>(null)
@@ -1744,6 +1745,7 @@ export function App({
   /** live section list of the last pass (header obstacles of the next pass) */
   const lastSecListRef = useRef<SectionInfo[] | null>(null)
   const cutsNow = useCallback(() => pageLayoutRef.current?.cuts, [])
+  const pageNumbersNow = useCallback(() => pageLayoutRef.current?.numbers, [])
   /** runs the debounced pagination pass now (set by the scheduler effect);
    *  `fresh` runs one even when none is pending */
   const flushPaginationRef = useRef<(fresh?: boolean) => void>(() => {})
@@ -5894,7 +5896,7 @@ export function App({
   // status-bar page number: real page slicing (same algorithm as the pagination preview). Edits remeasure with debounce; scrolling only relocates
   useEffect(() => {
     if (!doc || !section) {
-      setPageInfo({ current: 1, total: 1 })
+      setPageInfo({ current: 1, total: 1, canvas: 1 })
       setLastPageNo(null)
       setFirstPageNo(null)
       setEdgeSectionPages(null)
@@ -6009,7 +6011,9 @@ export function App({
       const fromCuts = () => {
         let page = 1
         for (const e of pagePaperEdges(pageCuts, mTopPx)) {
-          if (pmRect.top + e.gapTop * factor > midScreen) break
+          // a long footnote is drawn down its gap: the page holding it lasts to its paper's bottom
+          const edge = numbering?.long.has(e.page - 1) ? e.prevBottom : e.gapTop
+          if (pmRect.top + edge * factor > midScreen) break
           page = e.page + 1
         }
         return page
@@ -6020,10 +6024,13 @@ export function App({
       if (shadowPage !== null && shadowPage !== page)
         pageReaderShadow.report('locate', shadowPage, page)
       // visible-page numbering so the status bar and F9 NUMPAGES agree with the gap widgets
-      const current = numbering.at(page)
+      const current = numbering.numbers[visiblePageCount(slices, page) - 1]
       const total = numbering.total
+      const canvas = numbering.numbers.length
       setPageInfo((prev) =>
-        prev.current === current && prev.total === total ? prev : { current, total },
+        prev.current === current && prev.total === total && prev.canvas === canvas
+          ? prev
+          : { current, total, canvas },
       )
     }
     let lastPassAt = 0
@@ -6467,6 +6474,7 @@ export function App({
         hfHeights: hfHs ?? [singleHfPx],
         pageCount: printed.total,
         sectionPages: printed.sections,
+        numbers: printed.numbers,
         rowSplits: measured.rowSplits,
         carries: [],
         floats,
@@ -9880,7 +9888,7 @@ export function App({
   const firstPageNoText =
     firstPageNo ?? formatPageNumber(sections[0]?.pageNumberStart ?? 1, sections[0]?.pageNumberFmt)
   const lastPageNoText = lastPageNo?.text ?? String(pageInfo.total)
-  const lastPageIdx = Math.max(0, pageInfo.total - 1)
+  const lastPageIdx = Math.max(0, pageInfo.canvas - 1)
   /** open the strip editor for `kind` on page `pageIdx` (default: the document's first header / last footer) */
   const openHfEditor = (kind: 'header' | 'footer', pageIdx?: number) => {
     hfEditorRef.current?.exit()
@@ -12395,6 +12403,7 @@ export function App({
                 pageInfo={pageInfo}
                 onClose={closeNav}
                 cuts={cutsNow}
+                pageNumbers={pageNumbersNow}
                 tabRequest={navTabRequest}
                 onTabRequestDone={clearNavTabRequest}
                 onTabChange={setNavTab}

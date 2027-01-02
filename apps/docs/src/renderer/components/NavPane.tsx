@@ -138,6 +138,7 @@ export function NavPane({
   pageInfo,
   onClose,
   cuts,
+  pageNumbers,
   tabRequest,
   onTabRequestDone,
   onTabChange,
@@ -149,6 +150,8 @@ export function NavPane({
   pageInfo: { current: number; total: number }
   /** the current pass's page cuts for the thumbnails (page edges) */
   cuts?: () => readonly PageCut[] | undefined
+  /** printed number of each page the canvas draws */
+  pageNumbers: () => readonly number[] | undefined
   onClose: () => void
   /** a tab asked for from outside the pane (View > Sidebar > Thumbnail) */
   tabRequest?: { tab: NavTab; nonce: number } | null
@@ -627,6 +630,7 @@ export function NavPane({
             layoutVersion={layoutVersion}
             currentPage={pageInfo.current}
             cuts={cuts}
+            pageNumbers={pageNumbers}
             hitPositions={hitPositions}
           />
         )}

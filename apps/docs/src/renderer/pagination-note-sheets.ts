@@ -174,17 +174,21 @@ export function sheetTotals(slices: PageSlice[], sheets: NoteSheet[]) {
 }
 
 /**
- * The editor's page counts. When a long footnote takes extra sheets, its cuts
+ * The editor's page counts. `numbers` is the printed number of each page the
+ * canvas draws, in order. When a long footnote takes extra sheets, the cuts
  * take the numbers those sheets are printed with (in place, as the gap ledger
  * does), so page strips, fields and the contents table read them.
  */
 export function editorPages(cuts: NoteSlice[], opts: NoteOptions) {
   const sheets = noteSheets(cuts, opts)
+  /** the canvas draws a page for slice `i` (as visiblePageCount counts them) */
+  const drawn = cuts.map((_, i) => visiblePageCount(cuts, i + 1) > visiblePageCount(cuts, i))
   if (!sheets.some((sheet) => sheet.more.length > 0))
     return {
       total: visiblePageCount(cuts),
       sections: sectionPageCounts(cuts),
-      at: (page: number) => visiblePageCount(cuts, page),
+      numbers: drawn.filter(Boolean).map((_, i) => i + 1),
+      long: new Set<number>(),
     }
   sheets.forEach((sheet, i) => {
     if (sheet.dropped) return
@@ -194,6 +198,11 @@ export function editorPages(cuts: NoteSlice[], opts: NoteOptions) {
   })
   return {
     ...sheetTotals(cuts, sheets),
-    at: (page: number) => sheets[Math.min(page, sheets.length) - 1].ordinal,
+    /** pages whose footnote area takes sheets of their own */
+    long: new Set(sheets.flatMap((sheet, i) => (sheet.more.length > 0 ? [i] : []))),
+    // a blank the sheets dropped stands on the canvas for the sheet before it
+    numbers: sheets.flatMap((sheet, i) =>
+      drawn[i] ? [sheet.dropped ? sheet.ordinal - 1 : sheet.ordinal] : [],
+    ),
   }
 }

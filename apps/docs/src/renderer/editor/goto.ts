@@ -70,6 +70,8 @@ export interface PageLayout {
   /** pages the editor counts, a long footnote's extra sheets included, and each page's section's */
   pageCount: number
   sectionPages: number[]
+  /** printed number of each page the canvas draws */
+  numbers: number[]
   rowSplits: RowSplitPatch[]
   /** float-carry spacers of split floating tables (flow displacement, flowOffsetAt) */
   carries: FlowCarry[]
@@ -331,6 +333,15 @@ export function goToPosition(
   input = '',
 ): number | null {
   const caret = view.state.selection.from
+  // a typed page number is a printed one: a number on a footnote's extra sheet
+  // goes to the page holding the footnote
+  if (target === 'page' && /^\d+$/.test(input.trim())) {
+    if (!layout) return null
+    const positions = pagePositions(view, layout)
+    // the numbers only grow: the last page numbered at or below the typed one
+    const page = layout.numbers.filter((n) => n <= Number(input)).length - 1
+    return positions[Math.max(0, Math.min(page, positions.length - 1))] ?? null
+  }
   let positions: Array<number | null>
   let current: number
   if (target === 'page' || target === 'section') {
