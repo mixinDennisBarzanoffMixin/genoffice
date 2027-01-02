@@ -15,7 +15,7 @@ import {
 import type { Editor } from '@tiptap/core'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { history } from '@tiptap/pm/history'
-import type { Node as EditorDoc, ResolvedPos } from '@tiptap/pm/model'
+import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model'
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
 import { suggestFileName } from '@genoffice/ui'
 import { modelTextOf, type RedactableNode } from './ai/redact-view'
@@ -90,9 +90,16 @@ import { PHASED_APPEND } from './editor/streaming-tail-guard'
 import { setSpacingControl, spacingControlOf, type SpacingControl } from './editor/cjk-punct-shrink'
 import { PERM_REGIONS_LOAD } from './editor/perm-regions'
 import { SECTION_GUARD_PASS } from './editor/section-edit-guard'
-import { docTextLength, docWeight, openTierFor } from './large-document'
+import {
+  docParagraphCount,
+  docTextLength,
+  docTextWeight,
+  docWeight,
+  openTierFor,
+} from './large-document'
 import { documentToMarkdown } from './export-markdown'
 import { docStyleCss } from './doc-style-css'
+import { tableStylesInUse } from './table-style-use'
 import { setMathLimits } from './editor/math-defaults'
 import {
   hyphenationConfigOf,
@@ -112,12 +119,28 @@ import { refreshGroupBoxes } from './editor/object-group'
 import { hasWaitingPageField, settleFieldResults, type PageSource } from './editor/field-results'
 import { forgetEditPlaces } from './editor/word-keys'
 import {
+  allocateAnchorEpoch,
+  anchorEpochOf,
   blocksToPmDoc,
   keepGroupMembersApart,
   pmDocOptions,
   pmDocToSavePlan,
+  setAnchorEpoch,
+  stampAnchorEpoch,
   type PmNode,
 } from './editor/convert'
+import {
+  ANCHOR_REBASE_META,
+  type AnchorCarry,
+  BatchTopLevelAttrStep,
+  buildRebaseIndexMap,
+  buildRebaseTableSignatures,
+  droppedProtectedAnchor,
+  inferDocEpoch,
+  planAnchorRebase,
+  type AnchorRebaseTransition,
+  type TopLevelAttrPatch,
+} from './editor/anchor-rebase'
 import { TABLE_TRAILING_SKIP, setLazyMediaHashes } from './editor/extensions'
 import { setStaticAsciiResolver } from './editor/protected-render'
 import { FORMAT_MARKS, serializeMarks } from './editor/caret-marks'
@@ -149,7 +172,7 @@ import { defaultParagraphStyleId } from './style-gallery'
 import { pruneUnreferencedNumbering } from './numbering-actions'
 import { applySectPrRewrites, type SectPrRewrite } from './sectpr-rewrite'
 import { createSaveSerializer } from './save-until-persisted'
-import { checkMissingFonts, collectDocFonts } from './font-check'
+import { checkMissingFonts, collectDocFonts, collectDocTextFonts } from './font-check'
 import { loadBundledStandIns } from './line-metrics'
 import { isBundledFont, isFontAvailable, setDocFontTable } from './text-layout/font-rules'
 import { fontSubstituteOf } from './font-substitutes'
@@ -157,6 +180,12 @@ import { loadSystemFontFamilies, resolveFontAliases } from './system-fonts'
 import { adoptEmbeddedFonts } from './embedded-fonts'
 import { prefetchFaces } from './font-resolve'
 import { defaultEastAsiaFontFor } from './font-list'
+import {
+  exportCancelRequested,
+  exportProgress,
+  setExportBackdrop,
+  setExportProgress,
+} from './export-progress'
 import { clearPrintZoom, setPrintZoom } from './print-zoom'
 import { documentKeysXml, loadDocumentKeys } from './key-layer'
 import { collectPdfInternalLinks } from './pdf-internal-links'
@@ -396,8 +425,6 @@ export interface FileActionContext {
   promptDocxPassword: (info: { path: string; name: string; template?: boolean }) => void
 }
 
-/** Drop the undo stack: undo across an open/reparse boundary resurrects stale
- *  docxIndex anchors (corrupting the next save) or the previous document. */
 /**
  * Comments with no anchor anywhere in the body (no marked run, no range
  * markers, no reference in any block's XML) have neither a click target nor a
@@ -429,10 +456,33 @@ export function hasUnanchoredComments(comments: CommentInfo[], blocks: Block[]):
   )
 }
 
+function inferPmEpoch(doc: PmNode): number | null {
+  for (const node of doc.content ?? []) {
+    const ep = node.attrs?.docxEpoch
+    if (typeof ep === 'number') return ep
+  }
+  return null
+}
+
+/** Where each block went in a save that rewrites the document, when the saved file reads
+ *  block for block as the document it was saved from; nothing otherwise. */
+function rewriteCarry(
+  live: ProseMirrorNode,
+  saved: ProseMirrorNode,
+  fromEpoch: number | null,
+): AnchorCarry | undefined {
+  if (live.childCount !== saved.childCount) return undefined
+  for (let i = 0; i < live.childCount; i++) {
+    if (live.child(i).type !== saved.child(i).type) return undefined
+  }
+  return { fromEpoch, indexMap: buildRebaseIndexMap(live, saved, fromEpoch) }
+}
+
 /** The document as the saved file reads, in place of the one it was saved from: not a user edit. */
-export function showSavedDocument(editor: Editor, saved: PmNode): void {
+export function showSavedDocument(editor: Editor, saved: PmNode, carry?: AnchorCarry): void {
   editor
     .chain()
+    .setMeta(ANCHOR_REBASE_META, { kind: 'reset', epoch: inferPmEpoch(saved), carry })
     .setMeta(TRACK_IGNORE, true)
     .setMeta(HEADING_COLLAPSE_KEEP, true)
     .setMeta(PERM_REGIONS_LOAD, true)
@@ -441,14 +491,51 @@ export function showSavedDocument(editor: Editor, saved: PmNode): void {
     .run()
 }
 
-function resetEditorHistory(editor: Editor): void {
+/**
+ * Drop the undo stack: undo across an open/reload boundary or after deleting a
+ * non-regenerable protected block would resurrect the wrong document or a
+ * hollow anchor. Normal saves protect history via `docxEpoch` + in-place rebase.
+ */
+function resetEditorHistory(
+  editor: Editor,
+  epoch: number | null = inferDocEpoch(editor.state.doc),
+  carry?: AnchorCarry,
+): void {
   forgetEditPlaces(editor)
   const plugin = editor.state.plugins.find((p) =>
     String((p as unknown as { key: string }).key).startsWith('history$'),
   )
-  if (!plugin) return
-  editor.unregisterPlugin('history')
-  editor.registerPlugin(history((plugin.spec as { config?: object }).config))
+  if (plugin) {
+    editor.unregisterPlugin('history')
+    editor.registerPlugin(history((plugin.spec as { config?: object }).config))
+  }
+  editor.view.dispatch(
+    editor.state.tr
+      .setMeta('addToHistory', false)
+      .setMeta(ANCHOR_REBASE_META, { kind: 'reset', epoch, carry }),
+  )
+}
+
+function applyAnchorRebase(
+  editor: Editor,
+  patches: readonly TopLevelAttrPatch[],
+  transition: AnchorRebaseTransition,
+): void {
+  const tr = editor.state.tr
+    .setMeta('addToHistory', false)
+    .setMeta(ANCHOR_REBASE_META, { kind: 'transition', ...transition })
+    .setMeta(TRACK_IGNORE, true)
+    .setMeta(HEADING_COLLAPSE_KEEP, true)
+    .setMeta(PERM_REGIONS_LOAD, true)
+    .setMeta(SECTION_GUARD_PASS, true)
+  if (patches.length > 0) {
+    tr.step(new BatchTopLevelAttrStep(patches))
+    // Step sets docChanged, which would otherwise clear storedMarks (genoffice#2004).
+    if (editor.state.storedMarks !== null) {
+      tr.setStoredMarks(editor.state.storedMarks)
+    }
+  }
+  editor.view.dispatch(tr)
 }
 
 /**
@@ -580,6 +667,7 @@ function phasedHostFor(ctx: FileActionContext): PhasedContentHost {
       ctx.editor
         ?.chain()
         .setMeta('addToHistory', false)
+        .setMeta(ANCHOR_REBASE_META, { kind: 'reset', epoch: null })
         .setMeta(TRACK_IGNORE, true)
         .setMeta(TABLE_TRAILING_SKIP, true)
         .setMeta(PHASED_APPEND, true)
@@ -676,11 +764,11 @@ export async function loadFile(
       { owned: true },
     )
     if (generation !== openGeneration) return 'superseded'
-    const tier = openTierFor(docWeight(parsed.blocks))
+    const tier = openTierFor(docWeight(parsed.blocks), docTextWeight(parsed.blocks))
     if (tier === 'refuse') {
       const msg = t('appDocTooLargeBlocks', {
         name: result.name,
-        blocks: parsed.blocks.length,
+        blocks: docParagraphCount(parsed.blocks),
         chars: docTextLength(parsed.blocks),
       })
       ctx.setStatus(msg)
@@ -715,7 +803,7 @@ export async function loadFile(
       phasedHostFor(ctx),
       blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed)),
     )
-    resetEditorHistory(ctx.editor)
+    resetEditorHistory(ctx.editor, anchorEpochOf(parsed.blocks))
     if (tier !== 'readOnly') focusDocumentStart(ctx.editor)
     noteDocumentSwapped()
     ctx.setDoc({
@@ -731,7 +819,7 @@ export async function loadFile(
     // opens files without replacing the current document.
     discardStalePasswordIntents()
     ctx.setAiPanelKey((k) => k + 1)
-    ctx.setDocCss(docStyleCss(parsed))
+    ctx.setDocCss(docStyleCss(parsed, { tableStyles: tableStylesInUse(parsed) }))
     ctx.setSection(readSectionSettings(parsed))
     ctx.setSections(readSections(parsed))
     ctx.setSectionDirty(false)
@@ -826,12 +914,12 @@ export async function loadFile(
     // Recovery content still only exists in the autosave copy. Keep it dirty
     // until an explicit/automatic save lands it on the original path.
     ctx.dirtyRef.current = openedFileStartsDirty(result)
-    const missing = checkMissingFonts(collectDocFonts(parsed), fontSubstituteOf)
+    const missing = checkMissingFonts(collectDocTextFonts(parsed), fontSubstituteOf)
     // one status line per open: the Read Mode explanation outranks the rest
     if (tier === 'readOnly') {
-      ctx.setStatus(t('appDocLargeReadOnly', { blocks: parsed.blocks.length }))
+      ctx.setStatus(t('appDocLargeReadOnly', { blocks: docParagraphCount(parsed.blocks) }))
     } else if (tier === 'lite') {
-      ctx.setStatus(t('appDocLargeSpellOff', { blocks: parsed.blocks.length }))
+      ctx.setStatus(t('appDocLargeSpellOff', { blocks: docParagraphCount(parsed.blocks) }))
     } else if (macrosLeft) {
       ctx.setStatus(t('appTemplateMacrosDropped'))
     } else if (missing.length > 0) {
@@ -889,6 +977,7 @@ export async function withDesignDefault(
     !look?.spacing &&
     !look?.page &&
     !look?.font &&
+    !look?.paragraph &&
     !look?.styles &&
     !look?.drawingGrid
   )
@@ -915,6 +1004,20 @@ export async function withDesignDefault(
       ? []
       : [{ kind: 'original' as const, docxIndex: block.docxIndex }],
   )
+  // the Paragraph dialog's default is the later, more specific choice: it lies over the look's spacing
+  const pPr =
+    look.spacing || look.paragraph
+      ? {
+          ...(look.spacing
+            ? {
+                spaceBeforeTwips: look.spacing.beforeTwips ?? 0,
+                spaceAfterTwips: look.spacing.afterTwips,
+                lineSpacing: look.spacing.line,
+              }
+            : {}),
+          ...look.paragraph,
+        }
+      : undefined
   // the kept style set goes in first: the kept spacing and font are said on top of it
   const setUpserts = look.styles
     ? customStyleSetUpserts(look.styles, await readDocxStylesXml(blank))
@@ -934,23 +1037,15 @@ export async function withDesignDefault(
         }
       : {}),
     styleUpserts:
-      look.spacing || look.font || setUpserts.length > 0
+      pPr || look.font || setUpserts.length > 0
         ? [
             ...setUpserts,
-            ...(look.spacing || look.font
+            ...(pPr || look.font
               ? [
                   {
                     styleId,
                     ...(parsed.styles.has(styleId) ? {} : { builtIn: true }),
-                    ...(look.spacing
-                      ? {
-                          pPr: {
-                            spaceBeforeTwips: look.spacing.beforeTwips ?? 0,
-                            spaceAfterTwips: look.spacing.afterTwips,
-                            lineSpacing: look.spacing.line,
-                          },
-                        }
-                      : {}),
+                    ...(pPr ? { pPr } : {}),
                     ...(look.font
                       ? {
                           rPr: {
@@ -1007,11 +1102,12 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     cancelPhasedContent()
     ctx.editor
       .chain()
+      .setMeta(ANCHOR_REBASE_META, { kind: 'reset', epoch: null })
       .setMeta(PERM_REGIONS_LOAD, true)
       .setMeta(SECTION_GUARD_PASS, true)
       .setContent(blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed)) as never)
       .run()
-    resetEditorHistory(ctx.editor)
+    resetEditorHistory(ctx.editor, anchorEpochOf(parsed.blocks))
     focusDocumentStart(ctx.editor)
     noteDocumentSwapped()
     ctx.setDoc({ parsed, filePath: null, fileName: t('appUntitledDocx'), hash: '', isBlank: true })
@@ -1022,7 +1118,7 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     // the previous draft (its DocState, including the encrypted flag, is gone)
     discardStalePasswordIntents()
     ctx.setAiPanelKey((k) => k + 1)
-    ctx.setDocCss(docStyleCss(parsed))
+    ctx.setDocCss(docStyleCss(parsed, { tableStyles: tableStylesInUse(parsed) }))
     ctx.setSection(readSectionSettings(parsed))
     ctx.setSections(readSections(parsed))
     ctx.setSectionDirty(false)
@@ -1240,7 +1336,11 @@ async function buildDoc(
     : withPendingSectPrs(live, editor.state.doc, ctx.sections, (sec) =>
         applySectionStartType(pendingSectPrXml(hf, sec), sec.startType),
       )
-  const plan = pmDocToSavePlan(pmJson, ctx.shownBlocks?.() ?? doc.parsed.blocks)
+  const plan = pmDocToSavePlan(
+    pmJson,
+    ctx.shownBlocks?.() ?? doc.parsed.blocks,
+    anchorEpochOf(doc.parsed.blocks),
+  )
   // chart data edits patch the chart's own zip part, not the body XML
   const partXml: Record<string, string> = {}
   const partBinary: Record<string, string> = {}
@@ -1739,7 +1839,7 @@ export async function applyAiDocContent(
  * A section break the section list does not hold, as Insert > File brings them: only a reload reads
  * them. One the list holds is written from it, so the base stays and with it the undo history.
  */
-function hasUnlistedBreaks(body: EditorDoc, sections: SectionInfo[]): boolean {
+function hasUnlistedBreaks(body: ProseMirrorNode, sections: SectionInfo[]): boolean {
   const breaks = body.children.filter((node) => String(node.attrs.genXml).includes('<w:sectPr'))
   return breaks.length > sections.filter((sec) => sec.pendingBreak).length
 }
@@ -1926,17 +2026,59 @@ async function saveOnce(
     editor.storage.listNumbering.docDefaults = reparsed.docDefaults
     editor.storage.listNumbering.defs = reparsed.numbering
     applyDocLayoutSettings(editor, reparsed)
-    const rebasedPm = keepGroupMembersApart(
+    const previousEpoch = anchorEpochOf(doc.parsed.blocks)
+    const droppedProtected = droppedProtectedAnchor(
+      doc.parsed.blocks,
+      editor.state.doc,
+      previousEpoch,
+    )
+    const prevVisibleCount = doc.parsed.blocks.reduce((n, b) => n + (b.hidden ? 0 : 1), 0)
+    const nextVisibleCount = reparsed.blocks.reduce((n, b) => n + (b.hidden ? 0 : 1), 0)
+    const blocksShrank = nextVisibleCount < prevVisibleCount
+    const rebasedRaw = keepGroupMembersApart(
       editor.getJSON() as PmNode,
-      blocksToPmDoc(reparsed.blocks, readSections(reparsed), pmDocOptions(reparsed)),
+      blocksToPmDoc(reparsed.blocks, readSections(reparsed), {
+        ...pmDocOptions(reparsed),
+        anchorEpoch: previousEpoch,
+      }),
     )
     let unchanged = false
+    let rebasedNode: ProseMirrorNode | null = null
     try {
-      unchanged = editor.state.doc.eq(editor.schema.nodeFromJSON(rebasedPm))
+      rebasedNode = editor.schema.nodeFromJSON(rebasedRaw)
+      unchanged = editor.state.doc.eq(rebasedNode)
     } catch {
       /* unrepresentable → rewrite */
     }
-    // Equal doc: skip the rewrite so undo history, caret and scroll survive.
+    let rebasedPm = rebasedRaw
+    if (droppedProtected || !rebasedNode) {
+      unchanged = false
+      const nextEpoch = allocateAnchorEpoch(reparsed.blocks)
+      rebasedPm = stampAnchorEpoch(rebasedRaw, nextEpoch)
+    } else if (unchanged && !blocksShrank) {
+      if (previousEpoch !== null) setAnchorEpoch(reparsed.blocks, previousEpoch)
+    } else if (rebasedNode) {
+      const nextEpoch = allocateAnchorEpoch(reparsed.blocks)
+      const rebasedWithEpoch = stampAnchorEpoch(rebasedRaw, nextEpoch)
+      const rebasedEpochNode = editor.schema.nodeFromJSON(rebasedWithEpoch)
+      const anchorPatches = planAnchorRebase(editor.state.doc, rebasedEpochNode)
+      if (anchorPatches) {
+        const indexMap = buildRebaseIndexMap(editor.state.doc, rebasedEpochNode, previousEpoch)
+        const tableSignatures = buildRebaseTableSignatures(rebasedEpochNode, nextEpoch)
+        applyAnchorRebase(editor, anchorPatches, {
+          fromEpoch: previousEpoch,
+          toEpoch: nextEpoch,
+          indexMap,
+          tableSignatures,
+        })
+        rebasedPm = rebasedWithEpoch
+        unchanged = true
+      } else {
+        rebasedPm = rebasedWithEpoch
+      }
+    }
+    // Equal doc (or in-place anchor rebase): skip the full rewrite so undo history, caret,
+    // table CellSelection, storedMarks and scroll survive.
     if (!unchanged) {
       // The caret's marks — the ribbon's font/size live here as storedMarks and
       // apply to whatever is typed next. setContent replaces the doc, so they
@@ -1954,8 +2096,11 @@ async function saveOnce(
       const caretMarks =
         range.from === range.to || editor.state.storedMarks ? caretMarksSnapshot(editor) : null
       // Rebase saved anchors without recording the reload as a user edit.
-      showSavedDocument(editor, rebasedPm)
-      resetEditorHistory(editor)
+      const carry = rebasedNode
+        ? rewriteCarry(editor.state.doc, rebasedNode, previousEpoch)
+        : undefined
+      showSavedDocument(editor, rebasedPm, carry)
+      resetEditorHistory(editor, anchorEpochOf(reparsed.blocks), carry)
       // Restore the selection without scrolling away from the reading position.
       editor.chain().setTextSelection(range).run()
       restoreMarksAfterDocRewrite(editor, caretMarks)
@@ -1971,7 +2116,7 @@ async function saveOnce(
         : prev,
     )
     reload = null
-    ctx.setDocCss(docStyleCss(reparsed))
+    ctx.setDocCss(docStyleCss(reparsed, { tableStyles: tableStylesInUse(reparsed) }))
     ctx.setSection(readSectionSettings(reparsed))
     ctx.setSections(readSections(reparsed))
     ctx.setSectionDirty(false)
@@ -1999,7 +2144,7 @@ async function saveOnce(
     )
     ctx.setFooterDirty(false)
     ctx.setHfVariants(hfVariantsFromParsed(reparsed))
-    // an equal doc kept its undo history: undoing a comment delete still needs the parked card
+    // an equal doc or in-place rebase kept its undo history: undoing a comment delete still needs the parked card
     resetCrossDocEditState(ctx, unchanged)
     ctx.setHfVariantsDirty([])
     ctx.setTitlePg(reparsed.titlePg ?? false)
@@ -2123,6 +2268,7 @@ async function printGroupsMerged(
   scale: number,
   outPath: string | undefined,
   links: PdfInternalLink[],
+  keepParked: boolean,
 ): Promise<boolean> {
   const parts: string[] = []
   // every printToPDF flips the whole document between print and screen media;
@@ -2131,17 +2277,27 @@ async function printGroupsMerged(
   // table-heavy pages otherwise stall Chromium's print for minutes per chunk)
   const appRoot = appRootEl()
   appRoot?.classList.add('pv-exporting')
+  // a retry of a failed single job arrives here past cancelling
+  setExportProgress({ done: 0, total: pvPages.length, overEditor: keepParked })
   try {
     const queue = [...groups]
+    let done = 0
     while (queue.length > 0) {
+      if (exportCancelRequested()) {
+        ctx.setStatus(t('appExportPdfCanceled'))
+        return false
+      }
       const g = queue.shift() as PrintGroup
       pvPages.forEach((page, i) => {
         page.classList.toggle('pv-print-skip', i < g.from || i > g.to)
         page.classList.toggle('pv-print-tail', i === g.to)
       })
       const part = await window.desktop.printPdfBuffer(g.w, g.h, scale)
+      await window.desktop.collectPrintGarbage()
       if (part.ok && part.base64) {
         parts.push(part.base64)
+        done += g.to - g.from + 1
+        setExportProgress({ done, total: pvPages.length, overEditor: keepParked })
         continue
       }
       if (g.to > g.from) {
@@ -2154,11 +2310,22 @@ async function printGroupsMerged(
       ctx.setStatus(t('appExportPdfFailed', { error: part.error ?? t('appPrintGroupFailed') }))
       return false
     }
+    if (exportCancelRequested()) {
+      ctx.setStatus(t('appExportPdfCanceled'))
+      return false
+    }
+    // the save dialog and the write are one call: past cancelling
+    setExportProgress({
+      done: pvPages.length,
+      total: pvPages.length,
+      overEditor: keepParked,
+      cancelable: false,
+    })
   } finally {
-    appRoot?.classList.remove('pv-exporting')
-    pvPages.forEach((page) => page.classList.remove('pv-print-skip', 'pv-print-tail'))
+    if (!keepParked) unparkLayout()
   }
   const result = await window.desktop.saveMergedPdf(fileName, parts, outPath, links)
+  if (!keepParked) await collectAfterLayout()
   const mixed = groups.some((g) => g.w !== groups[0].w || g.h !== groups[0].h)
   ctx.setStatus(
     result.ok
@@ -2172,13 +2339,57 @@ async function printGroupsMerged(
   return result.ok
 }
 
+function unparkLayout(): void {
+  appRootEl()?.classList.remove('pv-exporting')
+  previewPageEls().forEach((page) => page.classList.remove('pv-print-skip', 'pv-print-tail'))
+}
+
+async function collectAfterLayout(): Promise<void> {
+  // a hidden window paints no frame
+  await Promise.race([
+    new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    new Promise((r) => window.setTimeout(r, 300)),
+  ])
+  await window.desktop.collectPrintGarbage()
+}
+
+/**
+ * Ends an export that kept its layout parked (exportPdf's closingPreview). The
+ * caller closes the preview first: unparked while still mounted, every skipped
+ * sheet lays out again only to be thrown away (2.3 GB on a 381-page document).
+ */
+export async function unparkPrintLayout(): Promise<void> {
+  unparkLayout()
+  await collectAfterLayout()
+}
+
+// an occluded window may never answer a capture: the export does not wait on it
+function windowPicture(): Promise<string | null> {
+  return Promise.race([
+    window.desktop.captureWindow().catch(() => null),
+    new Promise<null>((r) => window.setTimeout(() => r(null), 1500)),
+  ])
+}
+
 /** Park the export until the preview mounts; the App effect re-runs it and settles the promise. */
 function deferExportToPreview(ctx: FileActionContext, outPath?: string): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     const closePreview = !previewIsOpen()
-    ctx.pendingMixedExportRef.current = { outPath, resolve, closePreview }
-    ctx.setShowPagePreview(true)
-    ctx.bumpPendingExportTick()
+    setExportProgress({ done: 0, total: 0, overEditor: closePreview })
+    const settle = (ok: boolean) => {
+      setExportProgress(null)
+      resolve(ok)
+    }
+    ctx.pendingMixedExportRef.current = { outPath, resolve: settle, closePreview }
+    const open = () => {
+      ctx.setShowPagePreview(true)
+      ctx.bumpPendingExportTick()
+    }
+    if (!closePreview) return open()
+    void windowPicture().then((shot) => {
+      if (shot) setExportBackdrop(shot)
+      open()
+    })
   })
 }
 
@@ -2191,7 +2402,11 @@ function deferExportToPreview(ctx: FileActionContext, outPath?: string): Promise
 let printJobActive = false
 
 /** Resolves true only when a PDF was written to disk. */
-export async function exportPdf(ctx: FileActionContext, outPath?: string): Promise<boolean> {
+export async function exportPdf(
+  ctx: FileActionContext,
+  outPath?: string,
+  closingPreview = false,
+): Promise<boolean> {
   const { doc } = ctx
   if (!doc) return false
   await waitForFullContent()
@@ -2205,8 +2420,23 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
     // with the pagination preview open: group by actual pv-page size. Mixed paper →
     // print group by group (other pages hidden for printing), then merge in page order
     // with pdf-lib; each page keeps its section's paper size
-    const pvPages = previewPageEls()
+    let pvPages = previewPageEls()
     if (pvPages.length > 0) {
+      // taken before the dialog mounts: the export parks what the window shows
+      const shot = exportProgress() ? null : await windowPicture()
+      // read again: the preview may have rebuilt its sheets during the capture,
+      // and has none left when it was closed
+      pvPages = previewPageEls()
+      if (pvPages.length === 0) {
+        ctx.setStatus(t('appExportPdfCanceled'))
+        return false
+      }
+      setExportProgress({ done: 0, total: pvPages.length, overEditor: closingPreview })
+      if (shot) setExportBackdrop(shot)
+      if (exportCancelRequested()) {
+        ctx.setStatus(t('appExportPdfCanceled'))
+        return false
+      }
       // measured before the print zoom: fractions of each page box
       const links = collectPdfInternalLinks(pvPages, doc.parsed.blocks)
       const scale = setPrintZoom()
@@ -2226,11 +2456,26 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
       const PRINT_CHUNK = 10
       if (pvPages.length > PRINT_CHUNK) groups = chunkPrintGroups(groups, PRINT_CHUNK)
       if (groups.length > 1) {
-        return await printGroupsMerged(ctx, doc.fileName, pvPages, groups, scale, outPath, links)
+        return await printGroupsMerged(
+          ctx,
+          doc.fileName,
+          pvPages,
+          groups,
+          scale,
+          outPath,
+          links,
+          closingPreview,
+        )
       }
       // preview open but uniform paper: single export at the preview size
       const g = groups[0]
       if (g) {
+        setExportProgress({
+          done: 0,
+          total: pvPages.length,
+          overEditor: closingPreview,
+          cancelable: false,
+        })
         const result = await window.desktop.exportPdf(doc.fileName, g.w, g.h, outPath, scale, links)
         if (result.ok) {
           ctx.setStatus(t('appExportedPdf', { path: result.path ?? '' }))
@@ -2253,6 +2498,7 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
             scale,
             retryPath,
             links,
+            closingPreview,
           )
         }
         ctx.setStatus(t('appExportPdfFailed', { error: result.error }))
@@ -2276,6 +2522,9 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
   } finally {
     clearPrintZoom()
     printJobActive = false
+    // a parked export is still running: the preview it opened resumes it, and
+    // the one that closes its preview keeps the dialog up until that is done
+    if (!ctx.pendingMixedExportRef.current && !closingPreview) setExportProgress(null)
   }
 }
 

@@ -11,13 +11,20 @@ import {
   EDITOR_ACTIVATED,
   FOCUSING_EDITOR_INPUT_FORMULA,
   FOCUSING_EDITOR_STANDALONE,
+  IConfirmService,
   IContextService,
   IUndoRedoService,
   RANGE_TYPE,
+  LocaleService,
   WrapStrategy,
   type ICellData,
   type IStyleData,
 } from '@univerjs/core'
+import {
+  mergeWouldDiscardValues,
+  planRibbonMergeAction,
+  selectionReachesUnloadedCells,
+} from './merge-helpers'
 import {
   SetInlineFormatBoldCommand,
   SetInlineFormatFontFamilyCommand,
@@ -79,6 +86,14 @@ import {
 import { outlineSummarySettings, setOutlineSummary } from './outline-actions'
 import { handleVisualCommand, type VisualArrangeContext } from './visual-arrange-actions'
 import { dedupeRows } from './dedupe'
+import { workbookCellCounts } from './load-budget'
+import {
+  fullLoadGate,
+  largestRangeCells,
+  rangeHasStreamedFormulas,
+  reorderGate,
+  type ReorderGateVerdict,
+} from './reorder-gate'
 import { runStreamedErrorCheck } from './error-checking'
 import {
   hyperlinkEditAt,
@@ -127,6 +142,7 @@ import {
 import {
   BORDER_COMMAND_TYPES,
   type ActiveWorkbook,
+  lazySheetScreenExtent,
   type LazyWorkbookState,
   type UniverRuntime,
 } from './univer-state'
@@ -140,7 +156,7 @@ import {
   type VisualActionContext,
 } from './visual-actions'
 import type { ChartDialogKind, ChartEditData, ShapeEditChanges } from './WorkbookVisuals'
-import { clampZoomPercent, clampZoomRatio, stepZoomPercent } from './zoom-range'
+import { clampZoomPercent, percentFromRatio, stepZoomPercent } from './zoom-range'
 
 /** The App refs/state the ribbon dispatcher needs; built fresh per call. */
 export interface RibbonCommandContext {
@@ -158,6 +174,11 @@ export interface RibbonCommandContext {
   chartEditRef: { readonly current: (chartPath: string, edit: ChartEditData) => void }
   shapeEditRef: { readonly current: (visualId: string, changes: ShapeEditChanges) => void }
   refreshSelectionFormatRef: { readonly current: () => void }
+  /// The grid's one zoom entry point: it applies the ratio and re-places the
+  /// open cell editor, so the slider and the +/- buttons keep zooming while a
+  /// cell is edited (worksheet.zoom() is refused there). It takes the percent
+  /// the user sees (zoom-range.ts) and resolves once the zoom has landed.
+  applyZoom: (percent: number) => Promise<unknown>
   selectedVisual: WorkbookVisualObject | null
   selectedChart: {
     readonly isPie: boolean
@@ -171,6 +192,10 @@ export interface RibbonCommandContext {
     readonly series: readonly ChartSeriesVisualState[]
   } | null
   setMessage: (message: string) => void
+  /// Shows why an action that needs the complete data was refused: the
+  /// Load-all offer, the in-progress notice, or `tooLarge` when the workbook
+  /// is over the load budget.
+  reportFullLoadGate: (verdict: Exclude<ReorderGateVerdict, 'allow'>, tooLarge: string) => void
   setChartDialog: (dialog: { kind: ChartDialogKind; editKey: string }) => void
   setSymbolDialogOpen: (open: boolean) => void
   openCellsDialog: (mode: CellsMode) => void
@@ -913,8 +938,8 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       const percent =
         command === 'zoom-reset'
           ? 100
-          : stepZoomPercent(Math.round(worksheet.getZoom() * 100), command === 'zoom-in' ? 1 : -1)
-      worksheet.zoom(percent / 100)
+          : stepZoomPercent(percentFromRatio(worksheet.getZoom()), command === 'zoom-in' ? 1 : -1)
+      ctx.applyZoom(percent)
       ctx.setMessage(t('appZoom', { percent }))
       return
     }
@@ -942,26 +967,21 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       const viewWidth = render.engine.width - skeleton.rowHeaderWidthAndMarginLeft
       const viewHeight = render.engine.height - skeleton.columnHeaderHeightAndMarginTop
       if (right <= left || bottom <= top || viewWidth <= 0 || viewHeight <= 0) return
-      const ratio = clampZoomRatio(
+      // the fit, as the whole percent the user will see
+      const percent = percentFromRatio(
         Math.min(viewWidth / (right - left), viewHeight / (bottom - top)),
       )
       // Scroll only after the zoom lands: the scroll target clamps against
       // the viewport extents, and at the old ratio a selection near the grid
       // edge clamps short and ends up off-screen.
-      void runtime.univerAPI
-        .executeCommand('sheet.command.set-zoom-ratio', {
-          unitId: workbook.getId(),
-          subUnitId: worksheet.getSheetId(),
-          zoomRatio: Number(ratio.toFixed(2)),
-        })
-        .then(() =>
-          runtime.univerAPI.executeCommand('sheet.command.scroll-to-cell', {
-            range: selection,
-            forceTop: true,
-            forceLeft: true,
-          }),
-        )
-      ctx.setMessage(t('appZoom', { percent: Math.round(ratio * 100) }))
+      void ctx.applyZoom(percent).then(() =>
+        runtime.univerAPI.executeCommand('sheet.command.scroll-to-cell', {
+          range: selection,
+          forceTop: true,
+          forceLeft: true,
+        }),
+      )
+      ctx.setMessage(t('appZoom', { percent }))
       return
     }
     case 'toggle-headings': {
@@ -1045,7 +1065,15 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       // Replacing over a partially streamed workbook would silently skip
       // unloaded regions; fully-loaded ones are safe.
       if (ctx.lazyWorkbookRef.current && !ctx.lazyWorkbookRef.current.flags.preloadComplete) {
-        ctx.setMessage(t('appReplaceNeedsFullLoad'))
+        const lazy = ctx.lazyWorkbookRef.current
+        ctx.reportFullLoadGate(
+          fullLoadGate({
+            formulaMode: lazy.formulaMode,
+            preloadRunning: lazy.flags.preloadRunning,
+            cellCounts: workbookCellCounts(lazy.file.sheets),
+          }),
+          t('appReplaceNeedsFullLoad'),
+        )
         return
       }
       void runtime.univerAPI.executeCommand('ui.operation.open-replace-dialog')
@@ -1435,26 +1463,23 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
     // file units: points for rows (max 409.5), character width for columns (max 255)
     if (!Number.isFinite(value) || value < 0 || value > (isRow ? 409.5 : 255)) return
     const area = active.getRange()
-    if (isRow) {
-      worksheet.setRowHeightsForced(
-        area.startRow,
-        area.endRow - area.startRow + 1,
-        Math.round((value * 96) / 72),
-      )
-    } else {
-      worksheet.setColumnWidths(
-        area.startColumn,
-        area.endColumn - area.startColumn + 1,
-        Math.round(characterWidthToPixels(value)),
-      )
-    }
+    const pixels = Math.round(isRow ? (value * 96) / 72 : characterWidthToPixels(value))
+    const first = isRow ? area.startRow : area.startColumn
+    const count = (isRow ? area.endRow : area.endColumn) - first + 1
+    // a size that comes to no pixels hides the lines, as Excel does with 0;
+    // Unhide brings them back at the height they had
+    if (pixels <= 0) {
+      if (isRow) worksheet.hideRows(first, count)
+      else worksheet.hideColumns(first, count)
+    } else if (isRow) worksheet.setRowHeightsForced(first, count, pixels)
+    else worksheet.setColumnWidths(first, count, pixels)
     return
   }
   if (command.startsWith('zoom:')) {
     const raw = Number(command.slice('zoom:'.length))
     if (worksheet && Number.isFinite(raw)) {
       const percent = clampZoomPercent(raw)
-      worksheet.zoom(percent / 100)
+      ctx.applyZoom(percent)
       ctx.setMessage(t('appZoom', { percent }))
     }
     return
@@ -1782,44 +1807,110 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       }
       case 'merge': {
         const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
-        // Merge Across stays on Univer's command: there is no merge_across op
-        // yet, and one merge_cells per row would fan a whole-column selection
-        // out into a million ops.
-        if (ctx.lazyWorkbookRef.current && sheet && argument !== 'across') {
-          const sheetId = sheet.getSheetId()
-          const top = range.getRow()
-          const left = range.getColumn()
-          const bottom = top + range.getHeight() - 1
-          const right = left + range.getWidth() - 1
-          const a1 = `${columnLabel(left)}${top + 1}:${columnLabel(right)}${bottom + 1}`
-          const ops: WorkbookOperation[] =
-            argument === 'unmerge'
-              ? [{ op: 'unmerge_cells', sheetId, range: a1 }]
-              : [{ op: 'merge_cells', sheetId, range: a1 }]
-          if (argument === 'center') {
-            // The merged cell renders its anchor's format; formatting only the
-            // anchor also keeps whole-column merges under the range-op cap.
-            ops.push({
-              op: 'format_range',
-              sheetId,
-              range: `${columnLabel(left)}${top + 1}`,
-              format: { horizontalAlign: 'center' },
-            })
+        const top = range.getRow()
+        const left = range.getColumn()
+        const bottom = top + range.getHeight() - 1
+        const right = left + range.getWidth() - 1
+        const selection = {
+          startRow: top,
+          endRow: bottom,
+          startColumn: left,
+          endColumn: right,
+        }
+        const rawWorksheet = sheet?.getSheet()
+        const existingMerges = rawWorksheet?.getConfig().mergeData ?? []
+        const plan = planRibbonMergeAction({ argument, selection, existingMerges })
+        if (plan.kind === 'noop') return
+        void (async () => {
+          try {
+            if (plan.kind === 'merge' || plan.kind === 'merge-across') {
+              const cellMatrix = rawWorksheet?.getCellMatrix()
+              // a streamed sheet holds only its loaded window: cells of the sheet
+              // outside it may carry values, so the merge asks first. A sheet
+              // added this session has no file extent and is whole in the grid, as
+              // is a formula-mode workbook once its preload has finished
+              const lazy = ctx.lazyWorkbookRef.current
+              const extent =
+                lazy && sheet && !(lazy.formulaMode && lazy.flags.preloadComplete)
+                  ? lazySheetScreenExtent(lazy, sheet.getSheetId())
+                  : null
+              const unseenCells =
+                !!lazy &&
+                !!sheet &&
+                !!extent &&
+                selectionReachesUnloadedCells(
+                  selection,
+                  lazy.loadedRanges.get(sheet.getSheetId()),
+                  extent,
+                )
+              const wouldDiscard = unseenCells
+                ? true
+                : cellMatrix
+                  ? mergeWouldDiscardValues({
+                      mode: plan.kind === 'merge-across' ? 'merge-across' : 'merge',
+                      selection,
+                      forEachCell: (cb) => {
+                        cellMatrix.forValue(cb)
+                      },
+                    })
+                  : false
+              if (wouldDiscard) {
+                const injector = runtime.univer.__getInjector()
+                const confirmService = injector.get(IConfirmService)
+                const locale = injector.get(LocaleService)
+                const confirmed = await confirmService.confirm({
+                  id: 'sheet.merge.confirm',
+                  title: { title: locale.t('sheets.merge.confirm.warning') },
+                  children: { title: locale.t('sheets.merge.confirm.title') },
+                  cancelText: locale.t('sheets.merge.confirm.cancel'),
+                  confirmText: locale.t('sheets.merge.confirm.confirm'),
+                })
+                if (!confirmed) return
+              }
+            }
+            // Merge Across stays on Univer's command: there is no merge_across op
+            // yet, and one merge_cells per row would fan a whole-column selection
+            // out into a million ops.
+            if (ctx.lazyWorkbookRef.current && sheet && plan.kind !== 'merge-across') {
+              const sheetId = sheet.getSheetId()
+              const a1 = `${columnLabel(left)}${top + 1}:${columnLabel(right)}${bottom + 1}`
+              if (plan.kind === 'unmerge') {
+                await ctx.runOps(
+                  [{ op: 'unmerge_cells', sheetId, range: a1 }],
+                  t('appAppliedToSelection'),
+                )
+                return
+              }
+              const ops: WorkbookOperation[] = []
+              if (plan.needsUnmergeFirst) ops.push({ op: 'unmerge_cells', sheetId, range: a1 })
+              ops.push({ op: 'merge_cells', sheetId, range: a1 })
+              if (plan.center) {
+                // The merged cell renders its anchor's format; formatting only the
+                // anchor also keeps whole-column merges under the range-op cap.
+                ops.push({
+                  op: 'format_range',
+                  sheetId,
+                  range: `${columnLabel(left)}${top + 1}`,
+                  format: { horizontalAlign: 'center' },
+                })
+              }
+              await ctx.runOps(ops, t('appAppliedToSelection'))
+              return
+            }
+            if (plan.kind === 'unmerge') {
+              range.breakApart()
+            } else if (plan.kind === 'merge-across') {
+              range.mergeAcross({ isForceMerge: true })
+            } else {
+              range.merge({ isForceMerge: true })
+              if (plan.center) range.setHorizontalAlignment('center')
+            }
+            ctx.setMessage(t('appAppliedToSelection'))
+          } catch (error: unknown) {
+            ctx.setMessage(error instanceof Error ? error.message : t('appApplyTxFailed'))
           }
-          // return, not break: the post-switch notice must not land before
-          // the async apply (or over a gate refusal)
-          void ctx.runOps(ops, t('appAppliedToSelection'))
-          return
-        }
-        if (argument === 'unmerge') {
-          range.breakApart()
-        } else if (argument === 'across') {
-          range.mergeAcross()
-        } else {
-          range.merge()
-          if (argument === 'center') range.setHorizontalAlignment('center')
-        }
-        break
+        })()
+        return
       }
       case 'format':
         range.setNumberFormat(argument)
@@ -2040,15 +2131,33 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
         if (!worksheet) return
         const state = ctx.lazyWorkbookRef.current
         const sheetId = worksheet.getSheetId()
-        // Same data-dependency gate as sorting: partially streamed rows
-        // would dedupe against data the user never saw.
-        if (
-          state &&
-          !state.editJournal.sheets.added.has(sheetId) &&
-          (!state.formulaMode || !state.flags.preloadComplete)
-        ) {
-          ctx.setMessage(t('appDedupeNeedsFullLoad'))
-          return
+        const startRow = range.getRow()
+        const startColumn = range.getColumn()
+        const width = range.getWidth()
+        if (state) {
+          const bounds = [
+            {
+              startRow,
+              endRow: startRow + range.getHeight() - 1,
+              startColumn,
+              endColumn: startColumn + width - 1,
+            },
+          ]
+          // Same gate as sorting: rows are compared and moved, so every cell
+          // must be resident and none may be a formula the engine does not hold.
+          const verdict = reorderGate({
+            formulaMode: state.formulaMode,
+            preloadComplete: state.flags.preloadComplete,
+            preloadRunning: state.flags.preloadRunning,
+            isAddedSheet: state.editJournal.sheets.added.has(sheetId),
+            cellCounts: workbookCellCounts(state.file.sheets),
+            rangeCells: largestRangeCells(bounds),
+            rangeHasStreamedFormulas: () => rangeHasStreamedFormulas(state, sheetId, bounds),
+          })
+          if (verdict !== 'allow') {
+            ctx.reportFullLoadGate(verdict, t('appDedupeNeedsFullLoad'))
+            return
+          }
         }
         if (range.getHeight() < 2) {
           ctx.setMessage(t('appDedupeSelectRows'))
@@ -2061,20 +2170,19 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
           return
         }
         while (rows.length < values.length) {
-          rows.push(Array.from({ length: range.getWidth() }, () => null))
+          rows.push(Array.from({ length: width }, () => null))
         }
-        const startRow = range.getRow()
-        const startColumn = range.getColumn()
-        // Only rewrite rows that actually change, so formulas in rows that
-        // stay put survive; moved rows land as their computed values.
-        for (const [offset, row] of rows.entries()) {
-          const current = values[offset]
-          if (current && row.every((value, index) => value === current[index])) continue
+        // Rows above the first removed one stay put, so their formulas
+        // survive; everything below moves and lands as computed values.
+        const firstChanged = rows.findIndex((row, offset) =>
+          row.some((value, index) => value !== values[offset]?.[index]),
+        )
+        if (firstChanged >= 0) {
           worksheet
-            .getRange(startRow + offset, startColumn, 1, range.getWidth())
+            .getRange(startRow + firstChanged, startColumn, rows.length - firstChanged, width)
             // null clears the cell (the facade type omits it, the runtime
             // treats it as a full delete — same as Clear All).
-            .setValues([[...row]] as unknown as ICellData[][])
+            .setValues(rows.slice(firstChanged) as unknown as ICellData[][])
         }
         ctx.setMessage(t('appDuplicatesRemoved', { count: removed }))
         return

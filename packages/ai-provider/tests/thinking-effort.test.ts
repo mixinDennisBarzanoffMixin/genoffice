@@ -68,7 +68,13 @@ describe('thinkingShapeFor', () => {
       levels: ['low', 'medium', 'high', 'xhigh', 'max'],
     })
     expect(thinkingShapeFor('claude-sonnet-4-6').levels).toEqual(['low', 'medium', 'high'])
-    for (const id of ['claude-fable-5-2', 'anthropic/claude-fable-5.2']) {
+    for (const id of [
+      'claude-fable-5-2',
+      'anthropic/claude-fable-5.2',
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
+      'anthropic/claude-sonnet-5.6',
+    ]) {
       expect(thinkingShapeFor(id).levels).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
     }
     // 4.5 and older reject `{ type: 'adaptive' }`: no knob at all
@@ -103,11 +109,13 @@ describe('thinkingShapeFor', () => {
     }
   })
 
-  it('minimax m3.1 takes the documented effort rungs, without an off; plain m3 stays knobless', () => {
-    // the vendor guide documents reasoning_effort for M3.1-Flash only; the
-    // plain M3 has no documented surface, so per the module rule it waits
+  it('exposes the documented MiniMax effort levels for M4 and M3.1', () => {
     expect(thinkingShapeFor('MiniMax-M3')).toEqual({ kind: 'openai-effort', levels: [] })
     expect(thinkingShapeFor('minimax-m3.1-flash')).toEqual({
+      kind: 'openai-effort',
+      levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    })
+    expect(thinkingShapeFor('MiniMax-M4')).toEqual({
       kind: 'openai-effort',
       levels: ['low', 'medium', 'high', 'xhigh', 'max'],
     })
@@ -115,6 +123,13 @@ describe('thinkingShapeFor', () => {
       kind: 'openai-effort',
       levels: ['low', 'medium', 'high', 'xhigh', 'max'],
     })
+    expect(thinkingShapeFor('minimax/minimax-m4').levels).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ])
   })
 
   it('deepseek takes the OpenAI effort ladder on both id spellings, every rung probed', () => {

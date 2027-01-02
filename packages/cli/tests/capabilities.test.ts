@@ -38,10 +38,14 @@ describe('genoffice capabilities', () => {
     })
     expect(r.code).toBe(0)
     const d = r.json().detail
-    expect(d.search.available).toBe(false)
-    expect(d.image_search.available).toBe(false)
+    // the search command still answers keyless: unconfigured must not read as unreachable
+    expect(d.search).toEqual({ available: false, via: null, fallback: 'keyless' })
+    expect(d.image_search).toEqual({ available: false, via: null, fallback: 'keyless' })
     expect(d.image_generation.available).toBe(false)
     expect(d.media_analysis.available).toBe(false)
+    // the families a deck style may name, by script: never counted as a configured feature
+    expect(Object.values(d.fonts as Record<string, string[]>).every(Array.isArray)).toBe(true)
+    expect(r.json().summary).not.toContain('fonts')
   })
 
   it('counts a Serper key as search + image search and a BYOK image model as generation', async () => {
@@ -54,7 +58,7 @@ describe('genoffice capabilities', () => {
       },
       media: {
         imageProvider: 'openai',
-        providers: { openai: { apiKey: 'sk', imageModel: 'gpt-image-1' } },
+        providers: { openai: { apiKey: 'sk', imageModel: 'gpt-image-2.6-sunburst' } },
       },
     })
     const r = await run(['capabilities', '--json'], {
@@ -126,7 +130,7 @@ describe('genoffice capabilities', () => {
       })
       const d = r.json().detail
       expect(d.search).toEqual({ available: true, via: provider })
-      expect(d.image_search).toEqual({ available: false, via: null })
+      expect(d.image_search).toEqual({ available: false, via: null, fallback: 'keyless' })
       expect(d.image_generation).toEqual({ available: true, via: 'genspark' })
       expect(d.media_analysis).toEqual({ available: true, via: 'genspark' })
     },
@@ -140,6 +144,10 @@ describe('genoffice capabilities', () => {
       env: { ...process.env, GENOFFICE_AI_SETTINGS: settings },
     })
     expect(r.json().detail.search).toEqual({ available: true, via: 'parallel' })
-    expect(r.json().detail.image_search).toEqual({ available: false, via: null })
+    expect(r.json().detail.image_search).toEqual({
+      available: false,
+      via: null,
+      fallback: 'keyless',
+    })
   })
 })

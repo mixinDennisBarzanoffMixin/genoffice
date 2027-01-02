@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -124,11 +124,8 @@ const pictureXml = async (page: Page, pptx: string): Promise<string> => {
  */
 async function openPictureControl(page: Page, group: string, label: string): Promise<void> {
   const control = page.locator(`.ribbon-body button[aria-label="${label}"]`).first()
-  const folded = page.locator(
-    `.ribbon-body [data-rbgroup="${group}"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big`,
-  )
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.first().click({ timeout: 15_000 })
+  const folded = page.locator(`.ribbon-body [data-ribbon-group="${group}"] > button.rb-group-fold`)
+  await revealInGroup(control.first(), folded.first())
   await control.click({ timeout: 15_000 })
 }
 
@@ -290,7 +287,7 @@ test('Color, Artistic Effects, Transparency and Change Picture follow PowerPoint
   }
 })
 
-test("Crop ▾ has PowerPoint's items; Aspect Ratio, Fit, Reset and Crop to Shape write the crop and the frame", async () => {
+test("Crop ▾ has PowerPoint's items; Aspect Ratio, Fit, Reset and Crop to Shape write the crop and the frame; Fit keeps the handles", async () => {
   test.setTimeout(180_000)
   const { app, page, dir, pptx } = await openDeck()
   try {
@@ -333,6 +330,14 @@ test("Crop ▾ has PowerPoint's items; Aspect Ratio, Fit, Reset and Crop to Shap
     await expect
       .poll(async () => frameOf(await pictureXml(page, pptx)))
       .toEqual({ cx: 2858, cy: 2858, crop: [0, -17, 0, -17] })
+    // the handles stay up after Fit too; leaving them as they are adds no undo step
+    await expect(page.locator('.crop-overlay')).toBeVisible(pick)
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.crop-overlay')).toBeHidden(pick)
+    await page.evaluate(() => window.slidesApi.undo())
+    expect(frameOf(await pictureXml(page, pptx)).crop).toEqual([15, 0, 15, 0])
+    await page.evaluate(() => window.slidesApi.redo())
+    expect(frameOf(await pictureXml(page, pptx)).crop).toEqual([0, -17, 0, -17])
 
     await openCrop()
     await crop.getByRole('button', { name: 'Reset', exact: true }).click(pick)
@@ -349,7 +354,7 @@ test("Crop ▾ has PowerPoint's items; Aspect Ratio, Fit, Reset and Crop to Shap
   }
 })
 
-test('Picture Quality opens Compress Pictures; Picture Border is No Outline, colours, Weight and Dashes', async () => {
+test('Picture Quality ▾ opens Compress Pictures; Picture Border is No Outline, colours, Weight and Dashes', async () => {
   test.setTimeout(180_000)
   const { app, page, dir, pptx } = await openDeck()
   try {
@@ -368,7 +373,11 @@ test('Picture Quality opens Compress Pictures; Picture Border is No Outline, col
     // no outline is an explicit line with no fill
     await expect.poll(() => pictureXml(page, pptx)).toMatch(/<a:ln\b[^>]*><a:noFill\/><\/a:ln>/)
 
+    // Picture Quality is a dropdown; Upscale Picture is not offered
     await openPictureControl(page, 'picAdjust', 'Picture Quality')
+    const quality = page.locator('.ribbon-body .rb-drop .rb-menu button')
+    await expect(quality).toHaveText(['Compress Pictures…'], pick)
+    await quality.first().click(pick)
     const dialog = page.getByRole('dialog', { name: 'Compress Pictures' })
     await expect(dialog).toBeVisible(pick)
     await expect(dialog.locator('select option')).toHaveText([

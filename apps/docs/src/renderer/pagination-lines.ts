@@ -2,6 +2,8 @@
 // line-split re-slice, table row cut positions and line anchors.
 import type { EditorView } from '@tiptap/pm/view'
 import { rangeSlot } from './dom-range'
+import { docHyphenation } from './editor/hyphenation'
+import { unobserved } from './editor/unobserved'
 import { applyBlockMeta, blockGapRects, lineLeadPx, unshiftRunRect } from './pagination-measure'
 import { CapacityWindows, SortedYs } from './pagination-index'
 import { blockInlineExtraPx } from './pagination-sections'
@@ -22,6 +24,7 @@ import type {
   NoteBand,
   PageSlice,
   RowCellBox,
+  RowCellCut,
   RowSplitPatch,
   SectionGeom,
   SliceOutputs,
@@ -690,12 +693,22 @@ export function fillLineBoxes(
         boundaries.unshift(y)
     }
     if (boundaries.length > 0) {
-      block.lineBoxes = tileBoxes(boundaries, textH)
+      block.lineBoxes = tileBoxes(
+        boundaries,
+        textH,
+        parseFloat(getComputedStyle(block.el).lineHeight),
+      )
+      markHyphenEnds(block.el, block.lineBoxes, zoomFactor)
       changed = true
     }
   }
   return changed
 }
+
+/** a text area this close to n line heights is tiled as n strut-high lines:
+ *  a line any taller than its strut usually adds far more than this, and one
+ *  that adds less is placed within it */
+const UNIFORM_TILE_TOL_PX = 0.05
 
 function replacedSoleLine(el: HTMLElement): boolean {
   if (el.classList.contains('doc-protected-image') || el.classList.contains('doc-protected-chart'))
@@ -704,8 +717,27 @@ function replacedSoleLine(el: HTMLElement): boolean {
 }
 
 /** Boundary list (excluding 0) → line boxes tiling the block height (heights are adjacent-boundary diffs; the first box starts at 0) */
-export function tileBoxes(boundaries: number[], blockHeight: number): LineBox[] {
+export function tileBoxes(boundaries: number[], blockHeight: number, pitch?: number): LineBox[] {
   let tops = [0, ...boundaries.filter((b) => b > 0.5 && b < blockHeight)]
+  // every line box holds the block's strut, so none is shorter than its line
+  // height: a text area exactly n line heights tall is n boxes of exactly that
+  // height. The boundaries are then the line tops themselves, not ink
+  // midpoints — Blink's glyph box sits off the line centre (Times New Roman
+  // 0.9px high in a 36.8px line), and a sub- or superscript stretches its
+  // line's ink, so the midpoints drift by more than the recentring below can
+  // tell from a genuine difference; the page-bottom fit then counts the lines
+  // above the cut short and keeps a line Word moves on
+  const n = tops.length
+  if (
+    pitch !== undefined &&
+    pitch > 0 &&
+    n > 1 &&
+    Math.abs(blockHeight - n * pitch) <= UNIFORM_TILE_TOL_PX &&
+    tops.every((t, i) => Math.abs(t - i * pitch) < pitch / 2)
+  ) {
+    const step = blockHeight / n
+    return tops.map((_, i) => ({ offsetInBlock: i * step, height: step }))
+  }
   // Blink floors the half-leading above each inline box, so rect-midpoint
   // boundaries sit a fraction high: the first line measures short and the last
   // long by the same amount. Recentre them (sub-pixel only, so a paragraph with
@@ -741,6 +773,15 @@ export function outerTableRows(el: HTMLElement): HTMLElement[] {
  *  the cells' children so only that fragment's lines show, at its top, while the
  *  clone stays a plain clip of the canvas flow */
 export function rowSplitCss(
+  splits: RowSplitPatch[],
+  blocks: BlockBox[],
+  slices: Array<{ start: number }>,
+): string {
+  // the rows are the live editor's
+  return unobserved(blocks.find((b) => b.el)?.el, () => stampRowSplits(splits, blocks, slices))
+}
+
+function stampRowSplits(
   splits: RowSplitPatch[],
   blocks: BlockBox[],
   slices: Array<{ start: number }>,
@@ -855,6 +896,20 @@ function domTableRows(el: HTMLElement, blockHeight: number, zoomFactor: number):
       zoomFactor,
     )
     const splitExtra = parseFloat(trs[i].dataset.splitExtra ?? '')
+    const splitPad = parseFloat(trs[i].dataset.splitPad ?? '')
+    // the pitch at the fill's own height: what lies outside the tr box (cell
+    // spacing, an edge row's outer border) is whatever this row measures
+    let splitFill = NaN
+    if (splitExtra > 0) {
+      const r = trs[i].getBoundingClientRect()
+      // (the gaps in its cells only: one at its bottom edge belongs to what follows)
+      const inside = gaps.reduce(
+        (sum, g) => (g.top >= r.top && g.top < r.bottom - 0.5 ? sum + g.height : sum),
+        0,
+      )
+      const trH = (r.height - inside) / zoomFactor
+      splitFill = b.height - trH + parseFloat(trs[i].style.height)
+    }
     return {
       height: b.height,
       contentBottom,
@@ -868,6 +923,8 @@ function domTableRows(el: HTMLElement, blockHeight: number, zoomFactor: number):
       ...(forcedCuts && forcedCuts.length > 0 ? { forcedCuts } : {}),
       ...(cells ? { cells } : {}),
       ...(splitExtra > 0 ? { splitExtra } : {}),
+      ...(Number.isFinite(splitPad) ? { splitPad } : {}),
+      ...(Number.isFinite(splitFill) ? { splitFill } : {}),
     }
   })
 }
@@ -960,6 +1017,8 @@ function rowCutYs(
   let cellsOk =
     cells.length >= 2 && !tr.querySelector(':scope > * > .cell-clip, :scope > * > .cell-vert')
   let paraSeq = 0
+  /** per measured cell: mid Y of each drawn automatic hyphen (track-bottom rule only) */
+  const cellHyphenYs: number[][] = []
   for (const cell of cells) {
     const bands: Array<[number, number]> = []
     const byPara = new Map<Element, Array<[number, number]>>()
@@ -1030,7 +1089,10 @@ function rowCutYs(
       byPara.set(para, [band])
       addEntry(band, para, para)
     }
-    if (bands.length > 0) cellBands.push(bands)
+    if (bands.length > 0) {
+      cellBands.push(bands)
+      cellHyphenYs.push(drawnHyphenYs(cell, toBand))
+    }
     for (const list of byPara.values()) paraBands.push(list)
     if (cellsOk) cellBoxes.push(cellBoxOf(cell as HTMLElement, entries, zoomFactor, toBand))
   }
@@ -1045,7 +1107,14 @@ function rowCutYs(
   // cut list alone, so there the breaks have to ride along with it.
   const hasCells = cellsOk && cellBoxes.some((c) => c.lines.length > 0)
   return {
-    cuts: cellCutYs(cellBands, rowHeight, paraBands, hasCells ? [] : forcedCuts),
+    cuts: cellCutYs(
+      cellBands,
+      rowHeight,
+      paraBands,
+      hasCells ? [] : forcedCuts,
+      // a row split on its cut list alone (one cell): no page ends on a hyphenated line
+      hasCells ? undefined : cellHyphenYs,
+    ),
     ...(forcedCuts.length > 0 ? { forcedCuts } : {}),
     contentBottom,
     ...(hasCells ? { cells: cellBoxes } : {}),
@@ -1099,7 +1168,61 @@ function cellBoxOf(
       ? 0
       : parseFloat(getComputedStyle(ch).marginTop) || 0,
   )
-  return { ...cellLinesOf(shifted), childBox, childAfter, childBefore, alignDy, alignFrac }
+  const lines = cellLinesOf(shifted)
+  const hyphenEnd = cellHyphenEnds(cell, lines.lines, toBand, alignDy)
+  return {
+    ...lines,
+    childBox,
+    childAfter,
+    childBefore,
+    alignDy,
+    alignFrac,
+    ...(hyphenEnd ? { hyphenEnd } : {}),
+  }
+}
+
+/** per line of a cell: the line ends in a drawn automatic hyphen, when the
+ *  document keeps such a line off a page bottom (useWord2013TrackBottomHyphenation);
+ *  undefined when the rule is off or no line ends in one */
+function cellHyphenEnds(
+  cell: HTMLElement,
+  lines: Array<[number, number]>,
+  toBand: (r: DOMRect) => [number, number],
+  alignDy: number,
+): boolean[] | undefined {
+  const ys = drawnHyphenYs(cell, toBand).map((y) => y - alignDy)
+  return hyphenEndLines(lines, ys)
+}
+
+/** mid Y of each automatic hyphen the cell draws, when the document keeps such a
+ *  line off a page bottom (useWord2013TrackBottomHyphenation); else none */
+function drawnHyphenYs(cell: Element, toBand: (r: DOMRect) => [number, number]): number[] {
+  const config = docHyphenation()
+  if (!config.on || !config.bottomWhole) return []
+  const ys: number[] = []
+  for (const span of cell.querySelectorAll('.doc-shy:not(.doc-shy-off)')) {
+    if (span.closest('.page-gap, .page-float-host')) continue
+    // a candidate the line breaker did not take draws nothing
+    const r = span.getBoundingClientRect()
+    if (r.width <= 0.01 || r.height <= 0) continue
+    const [t, b] = toBand(r)
+    ys.push((t + b) / 2)
+  }
+  return ys
+}
+
+/** Pure core of cellHyphenEnds: flags the line band each hyphen's mid Y falls in */
+export function hyphenEndLines(
+  lines: ReadonlyArray<readonly [number, number]>,
+  ys: readonly number[],
+): boolean[] | undefined {
+  if (ys.length === 0) return undefined
+  const out = lines.map(() => false)
+  for (const y of ys) {
+    const i = lines.findIndex(([t, b]) => y >= t - 0.5 && y <= b + 0.5)
+    if (i >= 0) out[i] = true
+  }
+  return out.some(Boolean) ? out : undefined
 }
 
 /** Pure core of cellBoxOf: rect entries → clustered lines (same overlap rule as
@@ -1132,6 +1255,71 @@ export function cellLinesOf(
  *  taller than the row pitch), and chain-merging them would swallow a whole
  *  nested table into one cut-less band (fdo48718), so a merge needs substantial
  *  overlap relative to the smaller band. */
+/** count of values in sorted `xs` that are <= v */
+function countAtMost(xs: readonly number[], v: number): number {
+  let lo = 0
+  let hi = xs.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (xs[mid] <= v) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+/** count of values in sorted `xs` that are < v */
+function countBelow(xs: readonly number[], v: number): number {
+  let lo = 0
+  let hi = xs.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (xs[mid] < v) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+/** whether y falls strictly inside any line box shrunk by 2px each side (the union
+ *  of the open intervals (top + 2, bottom - 2), searched by binary search) */
+function insideLineTest(cellLines: ReadonlyArray<ReadonlyArray<[number, number]>>) {
+  const spans = cellLines
+    .flat()
+    .map(([t, b]): [number, number] => [t + 2, b - 2])
+    .filter(([a, b]) => b > a)
+    .sort((x, y) => x[0] - y[0])
+  const merged: Array<[number, number]> = []
+  for (const [a, b] of spans) {
+    const last = merged[merged.length - 1]
+    // open intervals: (a1, b1) and (a2, b2) cover one run only when a2 < b1
+    if (last && a < last[1]) last[1] = Math.max(last[1], b)
+    else merged.push([a, b])
+  }
+  const starts = merged.map(([a]) => a)
+  return (y: number): boolean => {
+    // the last run starting strictly below y
+    let lo = 0
+    let hi = starts.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (starts[mid] < y) lo = mid + 1
+      else hi = mid
+    }
+    return lo > 0 && y < merged[lo - 1][1]
+  }
+}
+
+/** a paragraph's lines as counts above / below a cut y (2px tolerance each way) */
+function paraCounts(lines: ReadonlyArray<[number, number]>) {
+  const bottoms = lines.map(([, b]) => b).sort((a, b) => a - b)
+  const tops = lines.map(([t]) => t).sort((a, b) => a - b)
+  return {
+    /** lines whose bottom is at or above y + 2 */
+    above: (y: number) => countAtMost(bottoms, y + 2),
+    /** lines whose top is at or below y - 2 */
+    below: (y: number) => tops.length - countBelow(tops, y - 2),
+  }
+}
+
 function clusterLineBands(bands: Array<[number, number]>): Array<[number, number]> {
   const sorted = [...bands].sort((a, b) => a[0] - b[0])
   const lines: Array<[number, number]> = []
@@ -1165,8 +1353,21 @@ export function cellCutYs(
   rowHeight: number,
   paraBands?: Array<Array<[number, number]>>,
   forcedCuts: readonly number[] = [],
+  /** per cell (as cellBands): mid Y of each drawn automatic hyphen; a cut below a
+   *  line ending in one is not taken, so no page ends on it (MS-DOCX 2.3.8) */
+  hyphenYs?: ReadonlyArray<readonly number[]>,
 ): number[] {
   const cellLines = cellBands.map(clusterLineBands)
+  // the line just above y in a cell ends in a hyphen
+  const hyphenAbove = (y: number): boolean =>
+    !!hyphenYs &&
+    cellLines.some((lines, k) => {
+      const ys = hyphenYs[k]
+      if (!ys?.length) return false
+      let above: [number, number] | undefined
+      for (const line of lines) if (line[1] <= y + 2) above = line
+      return !!above && ys.some((h) => h >= above![0] - 0.5 && h <= above![1] + 0.5)
+    })
   const paraLines = (paraBands ?? []).map(clusterLineBands)
   const candidates: number[] = []
   for (const lines of cellLines) {
@@ -1175,22 +1376,29 @@ export function cellCutYs(
     }
   }
   candidates.sort((a, b) => a - b)
+  // a row of a long table holds many lines: each test is a binary search, not a
+  // scan of every line per candidate (a table of 739 rows and 14k cells spent
+  // most of its export in this filter)
+  const inside = insideLineTest(cellLines)
+  const paras = paraLines.map(paraCounts)
   const cuts: number[] = []
   for (const y of candidates) {
     if (y <= 2 || y >= rowHeight - 2) continue
     // 2px tolerance: grazing line boxes of tight table rows overlap their row
     // boundary by ~1px, and the between-rows midpoint must stay a legal cut
-    if (cellLines.some((lines) => lines.some(([t, b]) => y > t + 2 && y < b - 2))) continue
+    if (inside(y)) continue
     if (
-      paraLines.some((lines) => {
-        const above = lines.filter(([, b]) => b <= y + 2).length
-        const below = lines.filter(([t]) => t >= y - 2).length
+      paras.some((para) => {
+        const above = para.above(y)
+        if (above === 0) return false
+        const below = para.below(y)
         // the cut is inside this paragraph only when lines exist on both sides
-        return above > 0 && below > 0 && (above < 2 || below < 2)
+        return below > 0 && (above < 2 || below < 2)
       })
     )
       continue
     if (cuts.length > 0 && y - cuts[cuts.length - 1] < 1) continue
+    if (hyphenAbove(y)) continue
     cuts.push(y)
   }
   const forced = [...forcedCuts].sort((a, b) => a - b)
@@ -1266,12 +1474,44 @@ function joinedParagraphs(el: HTMLElement): HTMLElement[] {
   return out
 }
 
-function domLineRects(el: HTMLElement, zoomFactor: number): DomLineRect[] {
-  const roots = joinedParagraphs(el)
+/** height of the in-block page gaps above a viewport Y (they are not part of the text) */
+function inlineGapAbove(roots: HTMLElement[]): (top: number) => number {
   const gaps = roots.flatMap((root) =>
     Array.from(root.querySelectorAll('.page-gap-inline')).map((g) => g.getBoundingClientRect()),
   )
-  const gapAbove = (top: number) => gaps.reduce((s, g) => (g.top <= top ? s + g.height : s), 0)
+  return (top: number) => gaps.reduce((s, g) => (g.top <= top ? s + g.height : s), 0)
+}
+
+/** in-block Y (the line offsets' space) of every automatic hyphen drawn at a line end */
+function hyphenEndYs(el: HTMLElement, zoomFactor: number): number[] {
+  const roots = joinedParagraphs(el)
+  const gapAbove = inlineGapAbove(roots)
+  const elTop = el.getBoundingClientRect().top
+  const out: number[] = []
+  for (const root of roots) {
+    for (const span of root.querySelectorAll('.doc-shy:not(.doc-shy-off)')) {
+      // a candidate the line breaker did not take draws nothing
+      const r = span.getBoundingClientRect()
+      if (r.width <= 0.01 || r.height <= 0) continue
+      out.push((r.top + r.height / 2 - elTop - gapAbove(r.top)) / zoomFactor)
+    }
+  }
+  return out
+}
+
+/** flags the line boxes that end in an automatic hyphen when the document keeps those off a page bottom */
+function markHyphenEnds(el: HTMLElement, boxes: LineBox[], zoomFactor: number): void {
+  const config = docHyphenation()
+  if (!config.on || !config.bottomWhole) return
+  for (const y of hyphenEndYs(el, zoomFactor)) {
+    const box = boxes.find((b) => b.offsetInBlock <= y && y < b.offsetInBlock + b.height)
+    if (box) box.hyphenEnd = true
+  }
+}
+
+function domLineRects(el: HTMLElement, zoomFactor: number): DomLineRect[] {
+  const roots = joinedParagraphs(el)
+  const gapAbove = inlineGapAbove(roots)
   const range = lineRange()
   const rects: Array<{ r: DOMRect; node: Text | Element }> = []
   for (const root of roots) {
@@ -1603,4 +1843,103 @@ export function singleCutCell(
     if (c !== host && cellContentBottom(c) > cutTop + 1) return null
   }
   return host
+}
+
+/** how far a resolved line may sit from the planned one (px) before the row keeps its marker */
+const SPLIT_LINE_TOL_PX = 3
+
+/**
+ * The cells of a split row that resume on the page opening at boundaryY, and
+ * the cell whose gap stands for the page turn: one that carries on to the
+ * row's last page, so the turns of a row over several pages stay in document
+ * order (a cell still going at a later turn has a gap at every earlier one).
+ */
+export function rowCellCutsAt(
+  splits: readonly RowSplitPatch[],
+  blockTop: number,
+  row: number,
+  boundaryY: number,
+): { cuts: RowCellCut[]; turnCell: number } {
+  const all = splits.find((p) => p.row === row && Math.abs(p.blockTop - blockTop) < 0.5)?.cuts ?? []
+  const last = Math.max(...all.map((c) => c.from))
+  return {
+    cuts: all.filter((c) => Math.abs(c.from - boundaryY) < 0.5),
+    turnCell: Math.min(...all.filter((c) => c.from === last).map((c) => c.cell)),
+  }
+}
+
+export interface SplitRowAnchor {
+  cut: RowCellCut
+  anchor: LineAnchor
+  /** the cell's block holding the line (the gap bleeds from its edges to the paper's) */
+  block: Element
+}
+
+/**
+ * A multi-cell row split over a page turn, as Word shows it: every cell that
+ * carries on gets its own in-cell gap at its first line on the next page. Null
+ * keeps the zero-height marker: a row inside a vertical merge or with a
+ * middle/bottom-aligned text cell (as singleCutCell), a cell resuming inside
+ * a nested table, or a planned line the DOM does not have where the plan put it.
+ */
+export function splitRowAnchors(
+  row: Element | null,
+  cuts: readonly RowCellCut[],
+  zoomFactor: number,
+  rectsOf: DomLineRectsFn = domLineRects,
+): SplitRowAnchor[] | null {
+  if (!row || cuts.length === 0) return null
+  const cells = Array.from(row.children).filter((c) => c.tagName === 'TD' || c.tagName === 'TH')
+  if (insideVerticalMerge(row) || hasHeightCoupledCell(cells, null)) return null
+  const rowTop = row.getBoundingClientRect().top
+  const out: SplitRowAnchor[] = []
+  for (const cut of cuts) {
+    const cell = cells[cut.cell] as HTMLElement | undefined
+    if (!cell) return null
+    const cellTop = cell.getBoundingClientRect().top
+    const anchor = nextLineAnchor(
+      cell,
+      (rowTop - cellTop) / zoomFactor + cut.lineY,
+      zoomFactor,
+      rectsOf,
+    )
+    const top = anchor ? anchorLineTop(anchor, zoomFactor) : null
+    if (!anchor || top === null) return null
+    if (Math.abs((top - rowTop) / zoomFactor - cut.lineY) > SPLIT_LINE_TOL_PX) return null
+    // a line inside the read-only nested-table view has no position of its own
+    if (anchorElement(anchor)?.closest('.doc-nested-table')) return null
+    out.push({ cut, anchor, block: anchorElement(anchor)?.closest('td > *, th > *') ?? cell })
+  }
+  return out
+}
+
+/** The widest border the cells draw on one side, as a CSS border value ('' = none) */
+function widestBorder(cells: readonly Element[], side: 'Top' | 'Bottom'): string {
+  let best = ''
+  let bestW = 0
+  for (const c of cells) {
+    const cs = getComputedStyle(c)
+    const w = parseFloat(cs[`border${side}Width`]) || 0
+    if (cs[`border${side}Style`] === 'none' || w <= bestW) continue
+    bestW = w
+    best = `${w}px ${cs[`border${side}Style`]} ${cs[`border${side}Color`]}`
+  }
+  return best
+}
+
+/**
+ * The lines Word closes a split row with: the row's bottom border at the foot
+ * of the page it leaves and its top border at the head of the next. A
+ * collapsed table may declare the line on the neighbouring row.
+ */
+export function splitRowEdges(row: Element): { foot: string; head: string } {
+  const cellsOf = (r: Element | null) =>
+    r && r.tagName === 'TR' && !r.classList.contains('page-gap-inline')
+      ? Array.from(r.children)
+      : []
+  const own = cellsOf(row)
+  return {
+    foot: widestBorder(own, 'Bottom') || widestBorder(cellsOf(row.nextElementSibling), 'Top'),
+    head: widestBorder(own, 'Top') || widestBorder(cellsOf(row.previousElementSibling), 'Bottom'),
+  }
 }

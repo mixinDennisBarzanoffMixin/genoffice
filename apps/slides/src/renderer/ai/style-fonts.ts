@@ -13,6 +13,11 @@ import {
 import { BUILTIN_FONT_FAMILIES, partitionFontFamilies } from '@genoffice/ui'
 import type { FontScript } from '@genoffice/pipelines/slides/prompts'
 import {
+  familyKey as key,
+  resolveFamily,
+  scriptOfText,
+} from '@genoffice/pipelines/slides/font-resolve'
+import {
   deckStyleFamilies,
   formatDeckStyle,
   mapDeckStyleFamilies,
@@ -20,6 +25,11 @@ import {
 } from '@genoffice/pipelines/slides/deck-style'
 
 export type { FontScript }
+export {
+  resolveFamily,
+  rewriteSpecFonts,
+  scriptOfText,
+} from '@genoffice/pipelines/slides/font-resolve'
 
 export interface FontOption {
   family: string
@@ -63,76 +73,47 @@ export function buildFontMenu(
   return menu
 }
 
-function key(name: string): string {
-  return name.trim().toLowerCase().replace(/\s+/g, ' ')
-}
-
-const WEIGHT_SUFFIX =
-  /\s+(thin|hairline|extra ?light|ultra ?light|light|regular|normal|book|medium|semi ?bold|demi ?bold|bold|extra ?bold|ultra ?bold|heavy|black|italic|oblique|w\d)$/i
-
-const han = (...codes: number[]) => String.fromCharCode(...codes)
-/** Names models reach for that the catalog carries under another name. */
-const ALIASES: Record<string, string> = {
-  'source han sans': 'Noto Sans SC',
-  'source han sans sc': 'Noto Sans SC',
-  'source han sans cn': 'Noto Sans SC',
-  'noto sans cjk sc': 'Noto Sans SC',
-  [han(0x601d, 0x6e90, 0x9ed1, 0x4f53)]: 'Noto Sans SC',
-  'source han serif': 'Noto Serif SC',
-  'source han serif sc': 'Noto Serif SC',
-  'source han serif cn': 'Noto Serif SC',
-  'noto serif cjk sc': 'Noto Serif SC',
-  [han(0x601d, 0x6e90, 0x5b8b, 0x4f53)]: 'Noto Serif SC',
-  'source han sans tc': 'Noto Sans TC',
-  'noto sans cjk tc': 'Noto Sans TC',
-  'source han serif tc': 'Noto Serif TC',
-  'source han sans jp': 'Noto Sans JP',
-  'noto sans cjk jp': 'Noto Sans JP',
-  'source han serif jp': 'Noto Serif JP',
-  'source han sans kr': 'Noto Sans KR',
-  'noto sans cjk kr': 'Noto Sans KR',
-  'source han serif kr': 'Noto Serif KR',
-  'source sans pro': 'Source Sans 3',
-}
-
-/** The menu family a written name means: itself, itself without a weight, or what it is an alias of. */
-export function resolveFamily(name: string, menu: readonly FontOption[]): string | undefined {
-  const find = (n: string) => menu.find((o) => key(o.family) === key(n))?.family
-  let bare = name.trim()
-  for (let i = 0; i < 4; i++) {
-    const hit = find(bare) ?? find(ALIASES[key(bare)] ?? '')
-    if (hit) return hit
-    const shorter = bare.replace(WEIGHT_SUFFIX, '')
-    if (shorter === bare) return undefined
-    bare = shorter
-  }
-  return undefined
-}
-
-const KANA = /[\u3040-\u30ff]/
-const HANGUL = /[\uac00-\ud7af]/
-const HAN = /[\u3400-\u9fff]/
-
-/** Common characters only Traditional text writes this way: Simplified and Japanese each have another form, or none. */
-const TRADITIONAL = new Set(
-  [
-    0x5011, 0x9019, 0x4f86, 0x8aaa, 0x5c0d, 0x6703, 0x5b78, 0x570b, 0x8207, 0x767c, 0x95dc, 0x9ad4,
-    0x9ede, 0x9ebc, 0x7522, 0x7d93, 0x6fdf, 0x5c08, 0x5be6,
-  ].map((code) => String.fromCharCode(code)),
-)
+const CJK = '\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Hangul}'
+const CJK_CHAR = new RegExp(`[${CJK}]`, 'u')
+// CJK text runs on without spaces, so only a letter or digit of a spaced script continues a name
+const WORD_CHAR = `(?![${CJK}])[\\p{L}\\p{N}]`
 
 /**
- * The script a deck's fonts have to cover, read off its own text. Han text
- * alone does not say which: a Japanese app language decides for `ja`,
- * Traditional-only forms for `tc`, and the app language again for the rest.
+ * The menu with the families the request names added, when this machine has them: a font the
+ * user asked for is one of the choices, not one the menu rules out.
  */
-export function scriptOfText(text: string, lang?: string): FontScript {
-  if (KANA.test(text)) return 'ja'
-  if (HANGUL.test(text)) return 'ko'
-  if (!HAN.test(text)) return 'latin'
-  if (lang === 'ja') return 'ja'
-  if ([...text].some((ch) => TRADITIONAL.has(ch))) return 'tc'
-  return lang === 'zh-TW' ? 'tc' : 'sc'
+export function withNamedFamilies(
+  menu: readonly FontOption[],
+  systemFamilies: readonly string[],
+  said: string,
+  lang?: string,
+): FontOption[] {
+  const known = new Set(menu.map((o) => key(o.family)))
+  const named = systemFamilies.filter((family) => {
+    const shortest = CJK_CHAR.test(family) ? 2 : 4
+    if (family.length < shortest || family.startsWith('.') || known.has(key(family))) return false
+    const name = family.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(?<!${WORD_CHAR})${name}(?!${WORD_CHAR})`, 'u').test(said)
+  })
+  return [
+    ...menu,
+    ...named.map((family) => ({
+      family,
+      script: scriptOfNamedFamily(family, said, lang),
+      installed: true,
+      catalog: false,
+    })),
+  ]
+}
+
+/** A family outside the built-in lists is read off its name; Han alone takes the script the request reads as, the way the deck's does. */
+function scriptOfNamedFamily(family: string, said: string, lang?: string): FontScript {
+  const listed = scriptOfFamily(family)
+  if (listed !== 'latin' || !CJK_CHAR.test(family)) return listed
+  const own = scriptOfText(family)
+  if (own !== 'sc') return own
+  const around = scriptOfText(said, lang)
+  return around === 'latin' ? scriptOfText(family, lang) : around
 }
 
 const FONT_LINE = /^([ \t]*(CJK title font|Latin title font|Body font)[ \t]*:[ \t]*)(.*)$/gim
@@ -207,30 +188,6 @@ export function replaceStyleFamily(style: string, from: string, to: string): str
   return style.replace(FONT_LINE, (whole, head: string, _label: string, value: string) =>
     key(value) === key(from) ? head + to : whole,
   )
-}
-
-const FONT_FIELD = /"font"(\s*:\s*)"((?:[^"\\]|\\.)*)"/g
-
-/** Every `"font"` a page spec names, mapped onto the menu; an unknown one takes `fallback`. */
-export function rewriteSpecFonts(
-  specText: string,
-  menu: readonly FontOption[],
-  fallback?: string,
-  slots: readonly string[] = [],
-): string {
-  if (menu.length === 0) return specText
-  return specText.replace(FONT_FIELD, (whole, sep: string, raw: string) => {
-    let name = raw
-    try {
-      name = JSON.parse(`"${raw}"`) as string
-    } catch {
-      // keep the raw text: it still compares against the menu
-    }
-    // a name from the style's font table is not a family: the style resolves it
-    if (slots.includes(name)) return whole
-    const family = resolveFamily(name, menu) ?? fallback
-    return family ? `"font"${sep}${JSON.stringify(family)}` : whole
-  })
 }
 
 /**

@@ -28,7 +28,11 @@ import { dropActiveSubEditor, notifySubEditorState, setActiveSubEditor } from '.
 import { pictureVectorOf } from './picture-vectors'
 import { inlineToRuns, runsToInline, type PmNode } from './convert'
 import { setDkBackground, setDkBackgroundImage, setDkBorder } from './dark-page'
-import { TextboxParagraph, textboxSubExtensions } from './extensions'
+import {
+  TextboxParagraph,
+  textboxSubExtensions,
+  withoutSameNameAttributeParsing,
+} from './extensions'
 import { TWIPS_PER_PX } from './anchor-geometry'
 import {
   hfFieldNumbersKey,
@@ -314,10 +318,7 @@ const HfCellNode = Node.create({
 
 export const hfSubExtensions = [
   ...textboxSubExtensions.filter((ext) => ext.name !== 'docParagraph'),
-  HfParagraphNode,
-  HfRowNode,
-  HfCellNode,
-  HfFieldNode,
+  ...[HfParagraphNode, HfRowNode, HfCellNode, HfFieldNode].map(withoutSameNameAttributeParsing),
   HfFieldNumbersExtension,
 ]
 
@@ -332,6 +333,7 @@ export function hfEditablePara(para: HfParagraph): boolean {
 const HF_CELL_PARA_KEYS = [
   'styleId',
   'align',
+  'bidi',
   'indentLeft',
   'indentFirstLine',
   'spaceBefore',

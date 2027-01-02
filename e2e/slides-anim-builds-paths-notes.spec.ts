@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -250,11 +250,22 @@ const openTab = (page: Page, name: string): Promise<void> =>
 
 /** a ribbon control that a narrow window may have folded into its group's one button */
 async function ribbonControl(page: Page, group: string, label: RegExp) {
-  const control = page.locator('.ribbon-body button').filter({ hasText: label }).first()
-  const folded = page.locator(`.ribbon-body [data-rbgroup="${group}"] button.rb-big`).first()
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.click({ timeout: 15_000 })
+  const control = page
+    .locator('.ribbon-body button:not(.rb-group-fold)')
+    .filter({ hasText: label })
+    .first()
+  const folded = page
+    .locator(`.ribbon-body [data-ribbon-group="${group}"] button.rb-group-fold`)
+    .first()
+  await revealInGroup(control.first(), folded.first())
   return control
+}
+
+/** a narrow window has the folded group's panel open under the menu: one more Escape each */
+async function closeRibbonPanels(page: Page): Promise<void> {
+  const open = page.locator('.ribbon-body .rb-drop')
+  for (let i = 0; i < 3 && (await open.count()) > 0; i++) await page.keyboard.press('Escape')
+  await expect(open).toHaveCount(0)
 }
 
 async function drag(page: Page, from: [number, number], to: [number, number]): Promise<void> {
@@ -401,14 +412,25 @@ test("the picked effect's motion path is drawn on the slide: dragging it moves i
 
     await options.click({ timeout: 15_000 })
     await expect(menu.locator('button[data-anim-path-edit]')).toHaveClass(/active/)
-    await options.click({ timeout: 15_000 })
-    await expect(menu).toHaveCount(0)
-    // Escape leaves Edit Points and the effect stays picked
+    // Escape with the menu open closes the menu: Edit Points stays on, the selection stays as it is
+    const formatTab = page.locator('.ribbon-tab').filter({ hasText: /Format$/ })
+    const selected = await formatTab.count()
     await page.keyboard.press('Escape')
-    await options.click({ timeout: 15_000 })
-    await expect(menu.locator('button[data-anim-path-edit]')).not.toHaveClass(/active/)
-    await options.click({ timeout: 15_000 })
     await expect(menu).toHaveCount(0)
+    await closeRibbonPanels(page)
+    await expect(formatTab).toHaveCount(selected)
+    await (await ribbonControl(page, 'animAdvanced', /^Effect Options$/)).click({ timeout: 15_000 })
+    await expect(menu.locator('button[data-anim-path-edit]')).toHaveClass(/active/)
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await closeRibbonPanels(page)
+    // with no menu open Escape leaves Edit Points and the effect stays picked
+    await page.keyboard.press('Escape')
+    await (await ribbonControl(page, 'animAdvanced', /^Effect Options$/)).click({ timeout: 15_000 })
+    await expect(menu.locator('button[data-anim-path-edit]')).not.toHaveClass(/active/)
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await closeRibbonPanels(page)
 
     expect((await page.evaluate(() => window.slidesApi.save())).ok).toBe(true)
     const xml = await (

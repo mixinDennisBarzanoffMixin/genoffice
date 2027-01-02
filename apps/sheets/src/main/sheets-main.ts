@@ -23,6 +23,7 @@ import {
 } from 'node:fs/promises'
 import { runCopyEmfHelper } from './copy-emf-helper'
 import { refreshCsvDigest } from './csv-digest'
+import { readWorkbookCalcSettings } from './workbook-calc-settings'
 import { ImportRegistry } from './import-registry'
 import { createServer } from 'node:http'
 import { basename, dirname, isAbsolute, join } from 'node:path'
@@ -1875,7 +1876,8 @@ interface SessionInfo {
   /// Present only for an Office-encrypted workbook; saves re-encrypt the
   /// patched OOXML package with this password before replacing the source.
   readonly password?: string
-  /// Digest of the snapshot (== the file at open time).
+  /// Digest of the file as this session last knew it: at open time, or as
+  /// written by a save that kept the session.
   readonly sha256: string
   readonly sheetNames: ReadonlyMap<string, string>
   readonly automaticRecoveryDisabled: boolean
@@ -2370,7 +2372,16 @@ export function setSheetsWorkbookOpenedHook(
 
 /** forward an application-menu File command into the sheets renderer */
 export function sendSheetsMenuAction(
-  action: 'open' | 'save' | 'save-as' | 'print' | 'export-pdf' | 'export-csv' | 'undo' | 'redo',
+  action:
+    | 'open'
+    | 'save'
+    | 'save-as'
+    | 'name-with-ai'
+    | 'print'
+    | 'export-pdf'
+    | 'export-csv'
+    | 'undo'
+    | 'redo',
 ): void {
   activeSheetsWebContents?.send(IPC_CHANNELS.menuAction, action)
 }
@@ -2608,6 +2619,7 @@ function startCaptureServer(): void {
         action === 'open' ||
         action === 'save' ||
         action === 'save-as' ||
+        action === 'name-with-ai' ||
         action === 'print' ||
         action === 'export-pdf' ||
         action === 'export-csv' ||
@@ -3132,6 +3144,9 @@ export function registerSheetsIpc(): void {
     () =>
       process.env.GENOFFICE_NUMBER_LOCALE ?? (isHeadlessMode() ? 'en-US' : app.getSystemLocale()),
   )
+  // the same rule for month names, the long date and the default currency
+  ipcMain.removeHandler('sheets:is-headless-export')
+  ipcMain.handle('sheets:is-headless-export', () => isHeadlessMode())
 
   /** returns true once when shell opened this tab for a new blank workbook */
   ipcMain.handle('sheets:consume-new-blank', () => {
@@ -3892,7 +3907,9 @@ export function registerSheetsIpc(): void {
     sessionFor(event)
     const request = workbookExportPdfRequestSchema.parse(input)
     const result = await exportPdf(event, request)
-    if (!result.canceled && result.path) openGeneratedFile(result.path)
+    // a job sent in parts has its file once the last part is joined, not before
+    const written = !request.part || request.part.index === request.part.count - 1
+    if (written && !result.canceled && result.path) openGeneratedFile(result.path)
     return result
   })
 
@@ -4959,7 +4976,13 @@ async function writeWorkbookTo(
     if ('range' in op) {
       sheetOps.push({ kind: op.kind, range: op.range })
     } else if ('size' in op) {
-      sheetOps.push({ kind: op.kind, start: op.start, end: op.end, size: op.size })
+      sheetOps.push({
+        kind: op.kind,
+        start: op.start,
+        end: op.end,
+        size: op.size,
+        ...(op.fitted ? { fitted: true } : {}),
+      })
     } else if ('level' in op) {
       sheetOps.push({
         kind: op.kind,
@@ -5040,6 +5063,11 @@ async function writeWorkbookTo(
   const cellImageAdditions = (request.cellImageAdditions ?? []).map(({ sheetId, ...addition }) => ({
     sheetName: resolveSheetName(sheetId),
     ...addition,
+  }))
+  const cellImageRemovals = (request.cellImageRemovals ?? []).map(({ sheetId, row, column }) => ({
+    sheetName: resolveSheetName(sheetId),
+    row,
+    column,
   }))
   const tableAdditions = request.tableAdditions.map((table) => ({
     sheetName: resolveSheetName(table.sheetId),
@@ -5171,6 +5199,7 @@ async function writeWorkbookTo(
       protectedRangeStates,
       visualAdditions,
       cellImageAdditions,
+      cellImageRemovals,
       pageSetupStates,
       noteStates,
       tableAdditions,
@@ -5279,10 +5308,13 @@ async function snapshotWorkbook(path: string, bytes?: Buffer): Promise<string> {
 let cachedShortDate: string | undefined
 
 /// Derived from the OS region (not the UI language) and shared with the
-/// gateway's save-side numFmtId mapping via setSystemShortDate.
+/// gateway's save-side numFmtId mapping via setSystemShortDate. The same
+/// override as sheets:get-number-locale: one region drives both notations.
 function systemShortDate(): string {
   if (cachedShortDate === undefined) {
-    cachedShortDate = shortDatePatternForSystemLocale(app.getSystemLocale())
+    cachedShortDate = shortDatePatternForSystemLocale(
+      process.env.GENOFFICE_NUMBER_LOCALE ?? app.getSystemLocale(),
+    )
     setSystemShortDate(cachedShortDate)
   }
   return cachedShortDate
@@ -5343,20 +5375,24 @@ async function openWorkbookSession(
   // copy. The digest also describes exactly those bytes.
   const snapshotPath = await snapshotWorkbook(path, snapshotBytes)
   try {
-    const [rawOpened, digest, fileBytes, restoreTargetSha, csvSourceSha] = await Promise.all([
-      client.open(snapshotPath, getUiLang(), systemShortDate(), progressive),
-      sourceBytes
-        ? createHash('sha256').update(sourceBytes).digest('hex')
-        : sha256File(snapshotPath),
-      sourceBytes ? sourceBytes.byteLength : stat(snapshotPath).then((s) => s.size),
-      // Missing original (deleted since the crash) is fine: the write-back recreates it.
-      restoreTarget === undefined
-        ? Promise.resolve(undefined)
-        : sha256File(restoreTarget).catch(() => undefined),
-      csvSourcePath === undefined
-        ? Promise.resolve(undefined)
-        : sha256File(csvSourcePath).catch(() => undefined),
-    ])
+    const [rawOpened, digest, fileBytes, restoreTargetSha, csvSourceSha, calcSettings] =
+      await Promise.all([
+        client.open(snapshotPath, getUiLang(), systemShortDate(), progressive),
+        sourceBytes
+          ? createHash('sha256').update(sourceBytes).digest('hex')
+          : sha256File(snapshotPath),
+        sourceBytes ? sourceBytes.byteLength : stat(snapshotPath).then((s) => s.size),
+        // Missing original (deleted since the crash) is fine: the write-back recreates it.
+        restoreTarget === undefined
+          ? Promise.resolve(undefined)
+          : sha256File(restoreTarget).catch(() => undefined),
+        csvSourcePath === undefined
+          ? Promise.resolve(undefined)
+          : sha256File(csvSourcePath).catch(() => undefined),
+        // Read out of the snapshot, not the sidecar: the flag lives in the
+        // package's workbook part and the sidecar does not surface it.
+        readWorkbookCalcSettings(snapshotPath),
+      ])
     const opened = sidecarOpenResultSchema.parse(rawOpened)
     sessions.set(opened.sessionId, {
       path,
@@ -5387,6 +5423,7 @@ async function openWorkbookSession(
       name: basename(restoreTarget ?? path),
       sha256: digest,
       fileBytes,
+      ...(calcSettings?.fullCalcOnLoad ? { fullCalcOnLoad: true } : {}),
       readOnly: false,
       needsSaveAs: suggestSaveAs !== undefined,
       passwordProtected: encrypted,
@@ -5673,6 +5710,10 @@ function installApplicationMenu(): void {
             accelerator: 'Shift+CmdOrCtrl+S',
             click: () => sendMenuAction('save-as'),
           },
+          {
+            label: labels.nameWithAi,
+            click: () => sendMenuAction('name-with-ai'),
+          },
           { type: 'separator' },
           {
             label: tm('menuPrint'),
@@ -5689,15 +5730,15 @@ function installApplicationMenu(): void {
             click: () => sendMenuAction('export-csv'),
           },
           { type: 'separator' },
+          // ⌘W / Ctrl+W closes the workbook, as in Excel on both platforms
+          // (Ctrl+F4 too: tab-keys.ts in the shell)
           closeActiveTabHook
             ? {
-                label: process.platform === 'darwin' ? tm('menuClose') : tm('menuQuit'),
-                accelerator: process.platform === 'darwin' ? 'CmdOrCtrl+W' : 'CmdOrCtrl+Q',
+                label: tm('menuClose'),
+                accelerator: 'CmdOrCtrl+W',
                 click: () => closeActiveTabHook?.(),
               }
-            : process.platform === 'darwin'
-              ? { role: 'close' as const, label: tm('menuClose') }
-              : { role: 'quit' as const, label: tm('menuQuit') },
+            : { role: 'close' as const, label: tm('menuClose') },
           { type: 'separator' },
           settingsMenuItem(labels),
         ],
@@ -5811,7 +5852,6 @@ export function startSheetsStandalone(): void {
   app.whenReady().then(() => {
     installRendererProtocol({ sheets: join(__dirname, '../renderer') })
     setUiLang(normalizeLang(process.env.GENOFFICE_LANG ?? app.getLocale()))
-    app.setAccessibilitySupportEnabled(true)
     installApplicationMenu()
     startCaptureServer()
     return createSheetsWindow()

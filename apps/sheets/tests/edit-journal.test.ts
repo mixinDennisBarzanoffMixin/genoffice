@@ -45,6 +45,7 @@ import {
   toSaveStructuralOps,
   recordCellImageAdd,
 } from '../src/renderer/edit-journal'
+import { workbookPageSetupStateSchema } from '../src/shared/desktop-api'
 
 describe('bulk constant-fill journal', () => {
   it('stores a whole-column fill as one save entry', () => {
@@ -724,6 +725,96 @@ describe('recordStructuralOp', () => {
     ])
   })
 
+  it('sends a whole-range resize undone twice as spans, not one op per row', () => {
+    const journal = createEditJournal()
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 0, end: 999, size: 30 })
+    for (let round = 0; round < 2; round += 1) {
+      for (let row = 0; row < 1000; row += 1) {
+        recordStructuralOp(journal, 'sheet-1', {
+          kind: 'set-row-size',
+          start: row,
+          end: row,
+          size: row < 400 ? 15 : 18,
+        })
+      }
+      recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 0, end: 999, size: 30 })
+    }
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 400, end: 400, size: 18 })
+    for (let row = 0; row < 400; row += 1) {
+      recordStructuralOp(journal, 'sheet-1', {
+        kind: 'set-row-size',
+        start: row,
+        end: row,
+        size: 15,
+      })
+    }
+    expect(toSaveStructuralOps(journal)).toEqual([
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 0, end: 399, size: 15 },
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 400, end: 400, size: 18 },
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 401, end: 999, size: 30 },
+    ])
+    expect(journal.structuralOps.get('sheet-1')).toHaveLength(2404)
+  })
+
+  it('keeps sizes on either side of a row shift apart and compacts hidden flags', () => {
+    const journal = createEditJournal()
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 2, end: 2, size: 20 })
+    recordStructuralOp(journal, 'sheet-1', {
+      kind: 'set-rows-hidden',
+      start: 0,
+      end: 4,
+      hidden: true,
+    })
+    recordStructuralOp(journal, 'sheet-1', {
+      kind: 'set-rows-hidden',
+      start: 1,
+      end: 2,
+      hidden: false,
+    })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 0, count: 1 })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 2, end: 2, size: 20 })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 3, end: 3, size: 20 })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-col-size', start: 3, end: 3, size: 9 })
+    expect(toSaveStructuralOps(journal)).toEqual([
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 2, end: 2, size: 20 },
+      { sheetId: 'sheet-1', kind: 'set-rows-hidden', start: 0, end: 0, hidden: true },
+      { sheetId: 'sheet-1', kind: 'set-rows-hidden', start: 1, end: 2, hidden: false },
+      { sheetId: 'sheet-1', kind: 'set-rows-hidden', start: 3, end: 4, hidden: true },
+      { sheetId: 'sheet-1', kind: 'insert-rows', index: 0, count: 1 },
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 2, end: 3, size: 20 },
+      { sheetId: 'sheet-1', kind: 'set-col-size', start: 3, end: 3, size: 9 },
+    ])
+  })
+
+  it('saves an auto-fitted row with the height the grid fitted', () => {
+    const journal = createEditJournal()
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 1, end: 1, size: null })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 0, count: 1 })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 4, end: 8, size: null })
+    const fitted = (_sheetId: string, row: number): number | undefined =>
+      row === 5 || row === 6 ? 20.25 : row === 1 ? 99 : undefined
+    expect(toSaveStructuralOps(journal, fitted)).toEqual([
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 1, end: 1, size: null },
+      { sheetId: 'sheet-1', kind: 'insert-rows', index: 0, count: 1 },
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 4, end: 4, size: null },
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 5, end: 6, size: 20.25, fitted: true },
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 7, end: 8, size: null },
+    ])
+  })
+
+  it('leaves fitted rows as plain auto rows when they would overflow the save cap', () => {
+    const journal = createEditJournal()
+    recordStructuralOp(journal, 'sheet-1', {
+      kind: 'set-row-size',
+      start: 0,
+      end: 2999,
+      size: null,
+    })
+    expect(toSaveStructuralOps(journal, (_sheetId, row) => 20 + (row % 2))).toEqual([
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 0, end: 2999, size: null },
+    ])
+  })
+
   it('records outline ops without shifting cell entries', () => {
     const journal = createEditJournal()
     recordSetRangeValues(journal, 'sheet-1', { 5: { 2: { v: 'keep' } } })
@@ -1277,6 +1368,72 @@ describe('workbook protection / theme / protected-range journaling', () => {
     expect(journalSize(journal)).toBe(2)
     recordSheetRemove(journal, 'sheet-2')
     expect(journalSize(journal)).toBe(2) // sheet-2's dirt swaps for the removal op
+  })
+})
+
+describe('custom page margins in the journal', () => {
+  const custom = { left: 0.5, right: 0.6, top: 1.25, bottom: 1.5, header: 0.2, footer: 0.4 }
+
+  it('hands the six values to the save untouched', () => {
+    const journal = createEditJournal()
+    recordPageSetup(journal, 'sheet-1', { orientation: 'landscape' })
+    recordPageSetup(journal, 'sheet-1', { margins: custom })
+    expect(toSavePageSetupStates(journal)).toEqual([
+      { sheetId: 'sheet-1', orientation: 'landscape', margins: custom },
+    ])
+    expect(workbookPageSetupStateSchema.safeParse(toSavePageSetupStates(journal)[0]).success).toBe(
+      true,
+    )
+  })
+
+  it('keeps whichever of preset and custom was set last', () => {
+    const journal = createEditJournal()
+    recordPageSetup(journal, 'sheet-1', { margins: custom })
+    recordPageSetup(journal, 'sheet-1', { margins: 'wide' })
+    expect(journal.pageSetup.get('sheet-1')?.margins).toBe('wide')
+    recordPageSetup(journal, 'sheet-1', { margins: custom })
+    expect(journal.pageSetup.get('sheet-1')?.margins).toEqual(custom)
+  })
+
+  it('is refused by the save wire when an edge is missing or out of range', () => {
+    const { footer: _footer, ...short } = custom
+    expect(workbookPageSetupStateSchema.safeParse({ sheetId: 's', margins: short }).success).toBe(
+      false,
+    )
+    expect(
+      workbookPageSetupStateSchema.safeParse({ sheetId: 's', margins: { ...custom, top: 3.2 } })
+        .success,
+    ).toBe(false)
+  })
+})
+
+describe('recordStructuralOp print ranges', () => {
+  it('moves a newly set print area with the table, including its last column, and back on undo', () => {
+    const journal = createEditJournal()
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 0, count: 3 })
+    recordPageSetup(journal, 'sheet-1', { printArea: 'A1:F4', colBreaks: [3] })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-cols', index: 0, count: 1 })
+    expect(toSavePageSetupStates(journal)).toEqual([
+      { sheetId: 'sheet-1', printArea: 'B1:G4', colBreaks: [4] },
+    ])
+    recordStructuralOp(journal, 'sheet-1', { kind: 'remove-cols', index: 0, count: 1 })
+    expect(journal.pageSetup.get('sheet-1')).toEqual({ printArea: 'A1:F4', colBreaks: [3] })
+  })
+
+  it('keeps repeated headers aligned and clears ranges when all their rows are removed', () => {
+    const journal = createEditJournal()
+    recordPageSetup(journal, 'sheet-1', { printArea: 'A2:F6', printTitles: '2:3' })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 1, count: 2 })
+    expect(journal.pageSetup.get('sheet-1')).toEqual({ printArea: 'A4:F8', printTitles: '4:5' })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'remove-rows', index: 3, count: 5 })
+    expect(journal.pageSetup.get('sheet-1')).toEqual({ printArea: null, printTitles: null })
+  })
+
+  it('drops over-limit title rows without enumerating an entire sheet', () => {
+    const journal = createEditJournal()
+    recordPageSetup(journal, 'sheet-1', { printTitles: '1:1048576' })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'remove-rows', index: 0, count: 1 })
+    expect(journal.pageSetup.get('sheet-1')?.printTitles).toBeNull()
   })
 })
 

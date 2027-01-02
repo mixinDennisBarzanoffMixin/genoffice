@@ -23,6 +23,10 @@
   --surface: #ffffff;
   --surface-subtle: #f6f7f9;
   --chrome-bg: #ffffff;
+  /* Office's ribbon on Mac: grey chrome around the command band, which sits on
+     it as a raised card */
+  --ribbon-frame-bg: #eeeff1;
+  --ribbon-card-shadow: 0 1px 4px rgb(0 0 0 / 5%);
   --canvas: #e6e6e6;
   --border: #e3e6ea;
   --border-subtle: #efefef;
@@ -54,6 +58,9 @@
   --search-hit-bg: #ffe28a;
   --search-hit-active-bg: #ff9632;
   --search-hit-active-ink: #fff;
+  /* A picked object on the canvas (frame and resize handles) */
+  --object-select: #1a73e8;
+  --object-handle-bg: #ffffff;
   --danger-border: #f0c8c9;
   --success: #107c41;
   --success-bg: #eaf7ef;
@@ -70,8 +77,10 @@
   --color-btn-primary: #232425;
   --color-btn-primary-hover: #393a3b;
   --color-btn-primary-text: #ffffff;
-  --color-ai-action: #e8663f;
-  --color-ai-action-hover: #d4552f;
+  /* everything AI wears one blue: the ribbon's AI icons, the panel's chips,
+     and through these the in-document AI entry and its confirm button */
+  --color-ai-action: var(--color-brand-secondary);
+  --color-ai-action-hover: color-mix(in srgb, var(--color-brand-secondary) 88%, black);
   --color-ai-action-text: #ffffff;
   --color-brand-secondary: #0f7fff;
   --color-text-primary: #232425;
@@ -85,6 +94,62 @@
   --color-error: #ef4444;
   --color-error-hover: #dc2626;
 
+  /* Toolbar chrome shared by every app's ribbon (measured off Apple Pages):
+     grey glyph and caption ink a step lighter than the text ramp, translucent
+     hover / pressed plates that work on any band colour, and quiet rules.
+     The divider is band-tall, so it carries about two thirds of the edge
+     hairline's contrast. */
+  --toolbar-ink: #5a5c5f;
+  --toolbar-label: #6c6f72;
+  --toolbar-hover: rgb(0 0 0 / 6%);
+  --toolbar-pressed: rgb(0 0 0 / 10%);
+  --toolbar-hairline: #d8d8d8;
+  --toolbar-divider: rgb(0 0 0 / 12%);
+  --toolbar-field-border: #dcdcdc;
+  /* side panes (AI panel) sit in a grey well that holds white fields */
+  --toolbar-well: #efefef;
+
+  /* Ribbon glyph fills and coloured strokes (word-glyph.tsx / word-glyph.css),
+     sampled off Word for Mac and shared by every app's ribbon.
+     Chrome, so all three theme blocks carry them; never use them for
+     document data (chart palettes, highlight maps, WordArt presets). */
+  --wd-ico-tan: #e8c77d;
+  --wd-ico-metal: #9aa0a6;
+  /* Word's glyph paper: #fafafa, a step brighter than its #f5f5f5 ribbon */
+  --wd-ico-paper: #fafafa;
+  --wd-ico-orange: #f2a33a;
+  --wd-ico-pink: #f4a7c2;
+  /* one mid blue for every glyph, as Word paints them (the soft tint is its
+     pale wash behind pictures and text effects) */
+  --wd-ico-blue: #3c92e6;
+  --wd-ico-blue-light: var(--wd-ico-blue);
+  --wd-ico-blue-soft: #d6e7f8;
+  --wd-ico-shade: #c8c6c4;
+  /* Word paints #eee on its white ribbon; ours is #eeeff1, so a step darker */
+  --wd-ico-bar: #d4d4d4;
+  /* Word's eraser (Clear Formatting) and its phonetic-guide blue */
+  --wd-ico-purple: #922e9b;
+  --wd-ico-purple-soft: #d492d8;
+  --wd-ico-sky: var(--wd-ico-blue);
+  /* Insert tab: cross-reference red, new-comment green */
+  --wd-ico-red: #d13438;
+  --wd-ico-green: #18ab50;
+  --wd-ico-wordart: #1e8bcd;
+
+  /* The flat ribbon band every editor shares (Docs' Word-for-Mac values,
+     RIBBON-SPEC.md "Chrome and tokens"): one near-white band from title bar
+     through ribbon to status bar, its rules, Word's darker caret ink, the
+     status bar's current-view plate and zoom slider. New names: an app opts
+     in by reading them; nothing that exists changes. */
+  --ribbon-band-bg: #f5f5f5;
+  --ribbon-band-rule: #cccccc;
+  --status-band-rule: #c1c1c1;
+  --ribbon-caret-ink: #3a3a38;
+  --status-view-on: rgb(0 0 0 / 25%);
+  --zoom-track: #a8a8a8;
+  --zoom-knob: #ffffff;
+  --zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 14%), 0 1px 2px rgb(0 0 0 / 22%);
+
   /* non-color */
   --radius-6: 6px;
   --radius-8: 8px;
@@ -97,12 +162,30 @@
   --text-caption: 12px;
 
   color-scheme: light;
+  --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 8%);
+  /* AI input box (measured off the Genspark composer): the card, its hint
+     text, the outline shared by the footer pills, and the idle send plate */
+  --ai-composer-bg: #ffffff;
+  --ai-composer-placeholder: #757575;
+  --ai-chip-border: #efefef;
+  --ai-chip-border-hover: #e0e0e0;
+  --ai-send-disabled-bg: #f4f4f4;
+  /* turns a brand-coloured vendor mark into a one-ink glyph in the text colour */
+  --ai-logo-mono: brightness(0) invert(0.14);
+  --ai-focus-ring: rgb(74 141 246 / 30%);
+  --ai-error: #c62828;
+  --ai-shimmer-base: #666666;
+  --ai-shimmer-hi: #d9d9d9;
+  /* the running work-session header sweeps from a lighter gray than the thinking label */
+  --ai-shimmer-quiet: #888888;
 }
 
 [data-theme='dark'] {
   --surface: #1e1e1e;
   --surface-subtle: #2a2a2a;
   --chrome-bg: #252525;
+  --ribbon-frame-bg: #1a1a1a;
+  --ribbon-card-shadow: 0 1px 3px rgb(0 0 0 / 20%);
   --canvas: #2b2b2b;
   --border: #3a3a3a;
   --border-subtle: #3a3a3a;
@@ -131,6 +214,8 @@
   --search-hit-bg: #745a1e;
   --search-hit-active-bg: #d4781f;
   --search-hit-active-ink: #1e1e1e;
+  --object-select: #4a9eff;
+  --object-handle-bg: #1e1e1e;
   --danger-border: #5a3030;
   --success: #52c082;
   --success-bg: #20342a;
@@ -143,8 +228,8 @@
   --color-btn-primary: #e4e4e4;
   --color-btn-primary-hover: #d0d0d0;
   --color-btn-primary-text: #1e1e1e;
-  --color-ai-action: #e8663f;
-  --color-ai-action-hover: #f07a55;
+  --color-ai-action: var(--color-brand-secondary);
+  --color-ai-action-hover: color-mix(in srgb, var(--color-brand-secondary) 85%, white);
   --color-ai-action-text: #ffffff;
   --color-brand-secondary: #4a9eff;
   --color-text-primary: #e4e4e4;
@@ -156,7 +241,54 @@
   --color-border-strong: #555;
   --color-border-brand: #4a9eff;
 
+  --toolbar-ink: #c2c2c2;
+  --toolbar-label: #a9a9a9;
+  --toolbar-hover: rgb(255 255 255 / 8%);
+  --toolbar-pressed: rgb(255 255 255 / 14%);
+  --toolbar-hairline: #3a3a3a;
+  --toolbar-divider: rgb(255 255 255 / 14%);
+  --toolbar-field-border: #4a4a4a;
+  --toolbar-well: #232323;
+
+  --wd-ico-tan: #b8955a;
+  --wd-ico-metal: #8a9096;
+  --wd-ico-paper: #3a3a3a;
+  --wd-ico-orange: #d98c2b;
+  --wd-ico-pink: #c77d98;
+  --wd-ico-blue: #4a9eff;
+  --wd-ico-blue-light: var(--wd-ico-blue);
+  --wd-ico-blue-soft: #1e3a5f;
+  --wd-ico-shade: #5a5a5a;
+  --wd-ico-bar: #4a4a4a;
+  --wd-ico-purple: #c77dd0;
+  --wd-ico-purple-soft: #6a3a72;
+  --wd-ico-sky: var(--wd-ico-blue);
+  --wd-ico-red: #f1707b;
+  --wd-ico-green: #6ccb5f;
+  --wd-ico-wordart: #4ba9e6;
+
+  --ribbon-band-bg: #1a1a1a;
+  --ribbon-band-rule: var(--toolbar-hairline);
+  --status-band-rule: var(--toolbar-hairline);
+  --ribbon-caret-ink: #d6d6d6;
+  --status-view-on: rgb(255 255 255 / 20%);
+  --zoom-track: #5c5c5c;
+  --zoom-knob: #cfcfcf;
+  --zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 45%);
+
   color-scheme: dark;
+  --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
+  --ai-composer-bg: #2b2b2e;
+  --ai-composer-placeholder: #b8bbbf;
+  --ai-chip-border: #444444;
+  --ai-chip-border-hover: #555555;
+  --ai-send-disabled-bg: rgb(238 238 238 / 19%);
+  --ai-logo-mono: brightness(0) invert(0.89);
+  --ai-focus-ring: rgb(74 158 255 / 40%);
+  --ai-error: #f28b82;
+  --ai-shimmer-base: #8a8a8a;
+  --ai-shimmer-hi: #d0d0d0;
+  --ai-shimmer-quiet: #8a8a8a;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -164,6 +296,8 @@
     --surface: #1e1e1e;
     --surface-subtle: #2a2a2a;
     --chrome-bg: #252525;
+    --ribbon-frame-bg: #1a1a1a;
+    --ribbon-card-shadow: 0 1px 3px rgb(0 0 0 / 20%);
     --canvas: #2b2b2b;
     --border: #3a3a3a;
     --border-subtle: #3a3a3a;
@@ -192,6 +326,8 @@
     --search-hit-bg: #745a1e;
     --search-hit-active-bg: #d4781f;
     --search-hit-active-ink: #1e1e1e;
+    --object-select: #4a9eff;
+    --object-handle-bg: #1e1e1e;
     --danger-border: #5a3030;
     --success: #52c082;
     --success-bg: #20342a;
@@ -204,8 +340,8 @@
     --color-btn-primary: #e4e4e4;
     --color-btn-primary-hover: #d0d0d0;
     --color-btn-primary-text: #1e1e1e;
-    --color-ai-action: #e8663f;
-    --color-ai-action-hover: #f07a55;
+    --color-ai-action: var(--color-brand-secondary);
+    --color-ai-action-hover: color-mix(in srgb, var(--color-brand-secondary) 85%, white);
     --color-ai-action-text: #ffffff;
     --color-brand-secondary: #4a9eff;
     --color-text-primary: #e4e4e4;
@@ -217,6 +353,53 @@
     --color-border-strong: #555;
     --color-border-brand: #4a9eff;
 
+    --toolbar-ink: #c2c2c2;
+    --toolbar-label: #a9a9a9;
+    --toolbar-hover: rgb(255 255 255 / 8%);
+    --toolbar-pressed: rgb(255 255 255 / 14%);
+    --toolbar-hairline: #3a3a3a;
+    --toolbar-divider: rgb(255 255 255 / 14%);
+    --toolbar-field-border: #4a4a4a;
+    --toolbar-well: #232323;
+
+    --wd-ico-tan: #b8955a;
+    --wd-ico-metal: #8a9096;
+    --wd-ico-paper: #3a3a3a;
+    --wd-ico-orange: #d98c2b;
+    --wd-ico-pink: #c77d98;
+    --wd-ico-blue: #4a9eff;
+    --wd-ico-blue-light: var(--wd-ico-blue);
+    --wd-ico-blue-soft: #1e3a5f;
+    --wd-ico-shade: #5a5a5a;
+    --wd-ico-bar: #4a4a4a;
+    --wd-ico-purple: #c77dd0;
+    --wd-ico-purple-soft: #6a3a72;
+    --wd-ico-sky: var(--wd-ico-blue);
+    --wd-ico-red: #f1707b;
+    --wd-ico-green: #6ccb5f;
+    --wd-ico-wordart: #4ba9e6;
+
+    --ribbon-band-bg: #1a1a1a;
+    --ribbon-band-rule: var(--toolbar-hairline);
+    --status-band-rule: var(--toolbar-hairline);
+    --ribbon-caret-ink: #d6d6d6;
+    --status-view-on: rgb(255 255 255 / 20%);
+    --zoom-track: #5c5c5c;
+    --zoom-knob: #cfcfcf;
+    --zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 45%);
+
     color-scheme: dark;
+    --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
+    --ai-composer-bg: #2b2b2e;
+    --ai-composer-placeholder: #b8bbbf;
+    --ai-chip-border: #444444;
+    --ai-chip-border-hover: #555555;
+    --ai-send-disabled-bg: rgb(238 238 238 / 19%);
+    --ai-logo-mono: brightness(0) invert(0.89);
+    --ai-focus-ring: rgb(74 158 255 / 40%);
+    --ai-error: #f28b82;
+    --ai-shimmer-base: #8a8a8a;
+    --ai-shimmer-hi: #d0d0d0;
+    --ai-shimmer-quiet: #8a8a8a;
   }
 }

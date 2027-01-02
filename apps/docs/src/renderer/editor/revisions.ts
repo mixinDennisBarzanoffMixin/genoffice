@@ -28,7 +28,8 @@ import {
   ReplaceStep,
 } from '@tiptap/pm/transform'
 import { authorName } from '../author-name'
-import { charScaleEm, wordKerns } from '../line-metrics'
+import { charScaleEm } from '../line-metrics'
+import { wordKernsFace } from '../text-layout/font-rules'
 import type { Run, TextboxDisplay } from '@genoffice/docx-engine'
 import type { StoryLocation } from './story-revisions'
 import {
@@ -153,6 +154,7 @@ export const PARAGRAPH_FORMAT_FIELDS = [
   'tabStops',
   'dropCap',
   'bidi',
+  'bidiOff',
 ] as const
 const PARAGRAPH_STRUCTURE_FIELDS = ['styleId', 'level', 'kind', 'numId', 'ilvl'] as const
 /** recorded and restored with a paragraph-format change, but not what starts one while typing */
@@ -175,6 +177,15 @@ export interface ParagraphSnapshot {
   ilvl: unknown
 }
 
+/**
+ * Whether recorded paragraph properties say left-to-right themselves. The
+ * editor's records say it as bidiOff; one read from a file has no such key and
+ * holds bidi false only for a w:bidi that is switched off.
+ */
+export function recordedBidiOff(format: Record<string, unknown>): boolean {
+  return 'bidiOff' in format ? format.bidiOff === true : format.bidi === false
+}
+
 /** what a paragraph-format change records of a paragraph, from its node type and attrs */
 export function paragraphSnapshotOf(
   type: string,
@@ -183,6 +194,7 @@ export function paragraphSnapshotOf(
   const format: Record<string, unknown> = {}
   for (const field of [...PARAGRAPH_FORMAT_FIELDS, ...PARAGRAPH_FLOW_FIELDS])
     format[field] = attrs[field] ?? null
+  format.bidiOff = recordedBidiOff(attrs)
   return {
     type,
     format,
@@ -256,7 +268,15 @@ function rejectedTextStyleAttrs(
   next.cs = old.rtl ?? null
   const kern = old.kernHalfPoints as number | undefined
   const size = old.sizeHalfPoints as number | undefined
-  next.kern = wordKerns(kern ?? undefined, size ?? undefined) ?? null
+  next.kern =
+    wordKernsFace(
+      kern ?? undefined,
+      size ?? undefined,
+      (old.fontAscii as string | null) ?? undefined,
+      undefined,
+      old.bold === true,
+      old.italic === true,
+    ) ?? null
   const scale = old.charScalePct as number | undefined
   next.charScaleEm = scale
     ? charScaleEm(text, scale, {
@@ -795,13 +815,14 @@ export function applyRevisions(
 
     if (r.kind === 'pPrChange') {
       const $pos = state.doc.resolve(r.from + 1)
-      if ($pos.parent.attrs && $pos.parent.attrs.pPrChange != null) {
+      const source = $pos.parent.attrs?.pPrChange
+      if (typeof source === 'string') {
         const nodePos = $pos.before($pos.depth)
+        const pPrResolution = { source, mode }
         if (mode === 'reject') {
-          const oldFormatStr = $pos.parent.attrs.pPrChange as string
           let old: Record<string, unknown> = {}
           try {
-            const info = JSON.parse(oldFormatStr)
+            const info = JSON.parse(source)
             old = (info?.old ?? {}) as Record<string, unknown>
             if (info?.oldAlign !== undefined) old = { ...old, align: info.oldAlign }
           } catch {
@@ -812,6 +833,7 @@ export function applyRevisions(
           ) as Record<string, unknown>
           const restore: Record<string, unknown> = {}
           for (const field of PARAGRAPH_FORMAT_FIELDS) restore[field] = oldFormat[field] ?? null
+          restore.bidiOff = recordedBidiOff(oldFormat)
           // a record read from a file lists every property the paragraph had; an older snapshot may not
           const fromFile = oldFormat === old
           for (const field of PARAGRAPH_FLOW_FIELDS)
@@ -825,11 +847,16 @@ export function applyRevisions(
           tr.setNodeMarkup(nodePos, oldType, {
             ...$pos.parent.attrs,
             pPrChange: null,
+            pPrResolution,
             ...restore,
           })
         } else {
           // accept: just clear the pPrChange attr (keep current format)
-          tr.setNodeMarkup(nodePos, undefined, { ...$pos.parent.attrs, pPrChange: null })
+          tr.setNodeMarkup(nodePos, undefined, {
+            ...$pos.parent.attrs,
+            pPrChange: null,
+            pPrResolution,
+          })
         }
       }
       continue
@@ -862,6 +889,7 @@ export function applyRevisions(
             // fields above agree with it, so the merge keeps its bytes
             if (oldRPr != null) nextAttrs.rawRPr = oldRPr ? `<w:rPr>${oldRPr}</w:rPr>` : null
             if (ts) nextAttrs.tblRun = ts.attrs.tblRun ?? null
+            if (old.effRtl === true) nextAttrs.effRtl = true
             const hasAny = Object.values(nextAttrs).some((v) => v !== null && v !== undefined)
             if (ts || hasAny) tr.addMark(from, to, tsType.create(nextAttrs))
           }
@@ -1557,6 +1585,22 @@ export function selectRevision(editor: Editor, target: RevisionRange): void {
   tr.scrollIntoView()
   tr.setMeta(TRACK_IGNORE, true)
   editor.view.dispatch(tr)
+}
+
+/**
+ * After selectRevision from a side panel. A click there leaves the editor
+ * without focus, and an unfocused editor neither draws its selection nor
+ * scrolls to it: the change is selected and nothing on screen says so. Focus
+ * the editor and bring the start of the change on screen — a long change is
+ * selected whole, and its end, where the selection's own scroll would go, can
+ * be pages further on.
+ */
+export function revealSelectedRevision(editor: Editor): void {
+  const { view } = editor
+  view.focus()
+  const dom = view.domAtPos(view.state.selection.from).node
+  const el = dom instanceof HTMLElement ? dom : dom.parentElement
+  el?.scrollIntoView({ block: 'center' })
 }
 
 /** move the selection to the next / previous revision (wraps around) */

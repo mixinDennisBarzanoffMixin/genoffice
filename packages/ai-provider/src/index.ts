@@ -113,7 +113,7 @@ export {
   type ThinkingShape,
 } from './thinking-effort'
 export { chatForProvider } from './chat'
-export { setAiUserAgent, setRescueFetch } from './fetch'
+export { setAiUserAgent, setGskAppId, setRescueFetch } from './fetch'
 export { isAiNetworkError } from './network-error'
 export { isAiOverloadedError } from './overload-error'
 export { isAiRegionBlockedError } from './region-error'
@@ -124,7 +124,10 @@ export {
   AI_CHAT_RESPONSE_TIMEOUT_MS,
   AI_CONNECT_TIMEOUT_MS,
   AI_IDLE_TIMEOUT_MS,
+  AI_WATCHDOG_HEARTBEAT_MS,
+  AI_WATCHDOG_MAX_TIMEOUT_MS,
   AiTimeoutError,
+  createEndpointWatchdog,
   createStreamWatchdog,
 } from './watchdog'
 export type { StreamWatchdog } from './watchdog'

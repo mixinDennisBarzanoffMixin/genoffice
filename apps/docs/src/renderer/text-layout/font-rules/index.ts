@@ -16,8 +16,10 @@ import { type FactorSource, lineFactorDecision, tableLineHeightFactor } from './
 export * from './availability'
 export * from './css-chains'
 export * from './font-table'
+export * from './kerning'
 export * from './latin-slot'
 export * from './line-factor'
+export * from './script-size'
 export * from './slot-faces'
 
 export type FaceSource =

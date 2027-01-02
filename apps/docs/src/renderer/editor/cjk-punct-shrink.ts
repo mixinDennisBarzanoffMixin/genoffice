@@ -9,7 +9,12 @@ import {
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import { DeferredMeasure, SettledParagraphCache, noteFloatTransaction } from './settled-measure'
+import {
+  DeferredMeasure,
+  SettledParagraphCache,
+  ViewMemories,
+  noteFloatTransaction,
+} from './settled-measure'
 import { applyDecorations, planDecorations } from './shrink-decorations'
 import { sameLine } from './justify-shrink'
 import {
@@ -19,7 +24,13 @@ import {
   kinsokuLang,
 } from './kinsoku-tables'
 import { rangeSlot } from '../dom-range'
-import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
+import {
+  PHASED_CONTENT_LANDED_EVENT,
+  PHASED_CONTENT_SETTLED_EVENT,
+  isPhasedContentPending,
+  isPhasedMeasureHeld,
+  phasedStream,
+} from '../phased-content'
 
 /**
  * Word's CJK line breaking (settings characterSpacingControl =
@@ -102,6 +113,8 @@ const COMPRESSIBLE_CLOSE = new Set('、。，．」）』】｝〕》〉〗〙')
 /** leading-blank opening brackets */
 const COMPRESSIBLE_OPEN = new Set('「（『【｛〔《〈〖〘')
 const COMPRESSIBLE = new Set([...COMPRESSIBLE_CLOSE, ...COMPRESSIBLE_OPEN])
+/** compressed as well under a zh language; the fullwidth question mark is not (SimSun 14pt probes 2026-12-03) */
+const COMPRESSIBLE_ZH = new Set('\uff1a\uff1b\uff01')
 /** Word's default line-start kinsoku (JIS closers, ASCII closers included) */
 const KINSOKU_CLOSE = new Set([
   ...COMPRESSIBLE_CLOSE,
@@ -223,6 +236,12 @@ export const DOC_CSS_COMMITTED_EVENT = 'genoffice:doc-css'
  *  letter-spacing): the line breaks the shrink loops measured are stale */
 export const WRAP_WIDTHS_COMMITTED_EVENT = 'genoffice:wrap-widths'
 
+/** the top-level blocks a wrap-widths event names; null when it is about every block */
+export function wrapWidthBlocksOf(event: Event): readonly HTMLElement[] | null {
+  const detail = (event as CustomEvent<{ blocks?: readonly HTMLElement[] } | null>).detail
+  return detail?.blocks ?? null
+}
+
 export function measuresAlignment(textAlign: string, legacyLayout: boolean): boolean {
   return textAlign === 'justify' || legacyLayout
 }
@@ -240,6 +259,8 @@ interface CharBox {
   from: number
   /** the run's effective East Asian language enables Word's line rules for this glyph */
   ea: boolean
+  /** the paragraph's East Asian language is zh */
+  zh?: boolean
   /** natural advance (layout px), independent of active decorations */
   width: number
   /** inherited letter-spacing (px) included in width */
@@ -254,8 +275,9 @@ interface CharBox {
 
 const shiftShrinks = (r: MeasuredShrink[], d: number) => r.map((s) => ({ ...s, from: s.from + d }))
 
-const isPunct = (c: CharBox) => c.ea && COMPRESSIBLE.has(c.ch)
-const isClose = (c: CharBox) => c.ea && COMPRESSIBLE_CLOSE.has(c.ch)
+const isZhClose = (c: CharBox) => c.zh === true && COMPRESSIBLE_ZH.has(c.ch)
+const isPunct = (c: CharBox) => c.ea && (COMPRESSIBLE.has(c.ch) || isZhClose(c))
+const isClose = (c: CharBox) => c.ea && (COMPRESSIBLE_CLOSE.has(c.ch) || isZhClose(c))
 const isKinsokuClose = (c: CharBox) => c.ea && KINSOKU_CLOSE.has(c.ch)
 
 interface MeasuredShrink {
@@ -294,6 +316,8 @@ export interface ShrinkLineChars {
   hungWidth?: number | null
   /** the chain ends with a stop / closing bracket that may hang */
   candEndsWithStop?: boolean
+  /** natural width of the spaces that end the line: they hang past the margin until a pull puts a character after them */
+  trailSpace?: number
 }
 
 export interface HangLineChars {
@@ -427,27 +451,31 @@ export function decideCjkShrinks(lines: ShrinkLineChars[]): Array<number | null>
     if (line.hungWidth != null) return null
     if (line.avgPunctW <= 0) return null
     const overflow = line.natural - line.avail
+    const trail = line.trailSpace ?? 0
+    const held = overflow - trail
     if (line.punctCount === 0) {
       // the pulled stop is the line's only compressible glyph: it absorbs the
       // whole deficit itself (Word halves it), so the amount lands on the chain
-      if (overflow > NOISE || !line.forced || line.candPunctCount === 0) return null
+      if (held > NOISE || !line.forced || line.candPunctCount === 0) return null
       const deficit = overflow + line.candWidths.reduce((s, w) => s + w, 0)
       if (deficit <= NOISE) return null
       const perGlyph = (deficit + SHRINK_EPS) / line.candPunctCount
       return perGlyph <= FORCED_CAP * line.avgPunctW ? perGlyph : null
     }
     const spread = line.punctCount + (line.openCount ?? 0)
-    if (overflow > NOISE) {
+    if (held > NOISE) {
       // the line already holds characters pulled by a previous round: keep the
       // compression that fits them (recomputed fresh from natural advances)
-      const total = overflow + SHRINK_EPS
+      const total = held + SHRINK_EPS
       return total / line.punctCount <= FORCED_CAP * line.avgPunctW ? total / spread : null
     }
     if (line.candWidths.length === 0) return null
     const deficit = overflow + line.candWidths.reduce((s, w) => s + w, 0)
     if (deficit <= NOISE) return null
     const pool = line.punctCount + line.candPunctCount
-    const capFrac = line.forced ? FORCED_CAP : VOLUNTARY_CAP
+    // a word after spaces comes up as far as half of a lone mark (probes 2026-12-03,
+    // 1 to 6.8pt of a 14pt mark taken, a line without a mark left alone)
+    const capFrac = line.forced || (trail > 0 && pool === 1) ? FORCED_CAP : VOLUNTARY_CAP
     if ((deficit + SHRINK_EPS) / pool > capFrac * line.avgPunctW) return null
     return (deficit + SHRINK_EPS) / spread
   })
@@ -517,7 +545,7 @@ function isCandidate(node: ProseMirrorNode, kana: boolean): boolean {
     if (is) {
       is = false
       for (const ch of text) {
-        if (COMPRESSIBLE.has(ch) || (kana && KANA_CLASS.test(ch))) {
+        if (COMPRESSIBLE.has(ch) || COMPRESSIBLE_ZH.has(ch) || (kana && KANA_CLASS.test(ch))) {
           is = true
           break
         }
@@ -551,21 +579,31 @@ function charAdvancePx(font: string, ch: string): number {
   return w
 }
 
+interface ViewMemory {
+  results: SettledParagraphCache<MeasuredShrink[]>
+  /** per paragraph: the offsets of the line-start brackets trimmed last pass, and of those pinned */
+  trimmed: WeakMap<ProseMirrorNode, Set<number>>
+  pinned: WeakMap<ProseMirrorNode, Set<number>>
+  domWidth: number
+}
+const memories = new ViewMemories<ViewMemory>(() => ({
+  results: new SettledParagraphCache<MeasuredShrink[]>(shiftShrinks, (r) => r.length === 0),
+  trimmed: new WeakMap(),
+  pinned: new WeakMap(),
+  domWidth: -1,
+}))
+
 class CjkPunctShrinkView {
   private lastSig = ''
-  private results = new SettledParagraphCache<MeasuredShrink[]>(shiftShrinks, (r) => r.length === 0)
+  private mem: ViewMemory
   private seenSigs = new Set<string>()
   private afterEdit = new DeferredMeasure(() => this.measure())
   /** the passes since an edit, until a layout input changes: only what the edit touched is measured */
   private afterTyping = false
-  /** per paragraph: the offsets of the line-start brackets trimmed last pass, and of those pinned */
-  private trimmed = new WeakMap<ProseMirrorNode, Set<number>>()
-  private pinned = new WeakMap<ProseMirrorNode, Set<number>>()
   private frozen = false
   private retryRaf = 0
   private retries = 0
   private resizeObserver?: ResizeObserver
-  private lastDomWidth = -1
   private onFontsLoaded = () => {
     // canvas advances measured before a @font-face finished loading are stale
     advanceCache.clear()
@@ -577,8 +615,38 @@ class CjkPunctShrinkView {
     this.invalidate()
     this.measure()
   }
-  private onPhasedSettled = () => {
-    this.invalidate()
+  /** a pass over the streaming tail ran; how many of them a layout input then
+   *  threw away. Twice and the widths are still landing with every pagination
+   *  pass (columns): the rest waits for the settled event */
+  private streamMeasured = false
+  private streamWasted = 0
+  private stream = -1
+  // the paragraphs measured while the tail streamed keep their results
+  private onPhasedContent = (event: Event) => {
+    const landed = event.type === PHASED_CONTENT_LANDED_EVENT
+    if (this.stream !== phasedStream()) this.streamWasted = 0
+    this.stream = phasedStream()
+    if (landed && this.streamWasted >= 2) return
+    this.streamMeasured = landed
+    if (!landed) this.mem.results.restartRounds()
+    if (!landed)
+      for (const node of this.mem.results.forgetLateRewrapped(this.view.state.doc)) {
+        this.mem.trimmed.delete(node)
+        this.mem.pinned.delete(node)
+      }
+    this.afterTyping = false
+    this.restartConvergence()
+    this.measure()
+  }
+  private onWrapWidths = (event: Event) => {
+    const blocks = wrapWidthBlocksOf(event)
+    if (!blocks) return this.onDocCss()
+    for (const node of this.mem.results.forgetWithin(blocks)) {
+      this.mem.trimmed.delete(node)
+      this.mem.pinned.delete(node)
+    }
+    this.afterTyping = false
+    this.restartConvergence()
     this.measure()
   }
 
@@ -586,16 +654,18 @@ class CjkPunctShrinkView {
     private view: EditorView,
     private storage: CjkPunctShrinkStorage,
   ) {
+    this.mem = memories.claim(view, this)
     this.measure()
     document.fonts?.addEventListener('loadingdone', this.onFontsLoaded)
     document.addEventListener(DOC_CSS_COMMITTED_EVENT, this.onDocCss)
-    document.addEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onDocCss)
-    document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
+    document.addEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onWrapWidths)
+    document.addEventListener(PHASED_CONTENT_LANDED_EVENT, this.onPhasedContent)
+    document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedContent)
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
         const w = this.view.dom.offsetWidth
-        if (w === this.lastDomWidth) return
-        this.lastDomWidth = w
+        if (w === this.mem.domWidth) return
+        this.mem.domWidth = w
         this.invalidate()
         this.measure()
       })
@@ -605,10 +675,14 @@ class CjkPunctShrinkView {
 
   /** layout input changed (resize, fonts, stylesheet): every paragraph re-measures */
   private invalidate() {
+    if (this.streamMeasured && isPhasedContentPending()) {
+      this.streamMeasured = false
+      this.streamWasted++
+    }
     this.afterTyping = false
-    this.results.clear()
-    this.trimmed = new WeakMap()
-    this.pinned = new WeakMap()
+    this.mem.results.clear()
+    this.mem.trimmed = new WeakMap()
+    this.mem.pinned = new WeakMap()
     this.restartConvergence()
   }
 
@@ -637,11 +711,13 @@ class CjkPunctShrinkView {
   destroy() {
     document.fonts?.removeEventListener('loadingdone', this.onFontsLoaded)
     document.removeEventListener(DOC_CSS_COMMITTED_EVENT, this.onDocCss)
-    document.removeEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onDocCss)
-    document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
+    document.removeEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onWrapWidths)
+    document.removeEventListener(PHASED_CONTENT_LANDED_EVENT, this.onPhasedContent)
+    document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedContent)
     this.resizeObserver?.disconnect()
     if (this.retryRaf) cancelAnimationFrame(this.retryRaf)
     this.afterEdit.cancel()
+    memories.release(this.view, this)
   }
 
   private scheduleRetry() {
@@ -660,8 +736,8 @@ class CjkPunctShrinkView {
       this.retryRaf = 0
     }
     const { view } = this
-    // a streamed tail is still landing: measured once, when it has (settled event)
-    if (isPhasedContentPending()) return
+    // a streamed tail is still landing: measured when the landed and settled events ask
+    if (isPhasedMeasureHeld()) return
     // PDF export parks the editor subtree (.app.pv-exporting); any layout
     // read here would force the parked document to re-lay out per print chunk
     if (view.dom.closest('.app.pv-exporting')) {
@@ -693,7 +769,7 @@ class CjkPunctShrinkView {
 
     const shrinks: MeasuredShrink[] = []
     let measurable = paras.length === 0
-    const measuredAll = this.results.measureAll(
+    const measuredAll = this.mem.results.measureAll(
       view,
       paras,
       (para, el) => this.measureParagraph(para.node, para.pos, el),
@@ -770,8 +846,8 @@ class CjkPunctShrinkView {
   private lineStartOpeners(node: ProseMirrorNode, pos: number): MeasuredShrink[] {
     const { view } = this
     const out: MeasuredShrink[] = []
-    const was = this.trimmed.get(node)
-    const pins = this.pinned.get(node) ?? new Set<number>()
+    const was = this.mem.trimmed.get(node)
+    const pins = this.mem.pinned.get(node) ?? new Set<number>()
     const now = new Set<number>()
     node.forEach((child, offset) => {
       if (!child.isText) return
@@ -791,8 +867,8 @@ class CjkPunctShrinkView {
         out.push({ from: at, ch: text[i], perChar: 0, baseLs: 0, lineStart: true, pin })
       }
     })
-    this.trimmed.set(node, now)
-    this.pinned.set(node, pins)
+    this.mem.trimmed.set(node, now)
+    this.mem.pinned.set(node, pins)
     return out
   }
 
@@ -925,6 +1001,7 @@ class CjkPunctShrinkView {
         }
       })
     if (bail || chars.length === 0) return []
+    if (/^zh/i.test(paraLang ?? '')) for (const c of chars) c.zh = true
 
     // group into rendered lines
     const lines: CharBox[][] = []
@@ -996,11 +1073,14 @@ class CjkPunctShrinkView {
       // report their own compressed extent, which would ratchet the keep
       // amount — measure those against the paragraph content box instead
       const ragged = !justified || k === lines.length - 1 || brBetween
-      const avail = ragged ? contentW - (k === 0 ? textIndent : 0) : (right - left) / zoom
       // a hung stop keeps its trailing spaces on the line: look past them
       let lastIx = line.length - 1
       while (lastIx > 0 && line[lastIx].ch === ' ') lastIx--
       const last = line[lastIx]
+      const trailSpace = line.slice(lastIx + 1).reduce((s, c) => s + c.width, 0)
+      // spaces hung past the margin say nothing about the room the line has
+      const avail =
+        ragged || trailSpace > 0 ? contentW - (k === 0 ? textIndent : 0) : (right - left) / zoom
       hangModels.push({
         natural,
         avail,
@@ -1020,6 +1100,7 @@ class CjkPunctShrinkView {
         forced,
         hungWidth: isClose(last) && hungDecorated(last) ? last.width : null,
         candEndsWithStop: candLast !== null && isClose(candLast),
+        trailSpace,
       }
     })
 

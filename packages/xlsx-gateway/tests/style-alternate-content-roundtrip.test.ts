@@ -127,3 +127,43 @@ describe('styles.xml with mc:AlternateContent entries across a save', () => {
     )
   })
 })
+
+it('an edit whose style changes nothing saves over a stylesheet the editor refuses', async () => {
+  const zip = await JSZip.loadAsync(await workbook())
+  zip.file('xl/styles.xml', `<styleSheet xmlns="${SML}"></styleSheet>`)
+  const source = await zip.generateAsync({ type: 'nodebuffer' })
+  const blank = { sheetName: 'Sheet1', row: 0, cell: { value: null } }
+  const saved = await applyCellEditsToXlsx(source, [
+    { ...blank, column: 0, writeValue: false, style: {} },
+    { ...blank, column: 1, writeValue: true, cell: { value: 7 } },
+  ])
+  const sheet = await (
+    await JSZip.loadAsync(saved.buffer)
+  )
+    .file('xl/worksheets/sheet1.xml')
+    ?.async('string')
+  expect(sheet).toContain('<c r="A1" s="1"><v>1</v></c>')
+  expect(sheet).toContain('<c r="B1"><v>7</v></c>')
+  await expect(
+    applyCellEditsToXlsx(source, [
+      { ...blank, column: 0, writeValue: false, style: { bold: true } },
+    ]),
+  ).rejects.toThrow('style edits cannot be saved')
+})
+
+it('an edit whose style changes nothing leaves its cell alone beside a styled one', async () => {
+  const blank = { sheetName: 'Sheet1', row: 0, writeValue: false, cell: { value: null } }
+  const saved = await applyCellEditsToXlsx(await workbook(), [
+    { ...blank, column: 0, style: {} },
+    { ...blank, column: 4, style: {} },
+    { ...blank, column: 1, style: { bold: true } },
+  ])
+  const sheet = await (
+    await JSZip.loadAsync(saved.buffer)
+  )
+    .file('xl/worksheets/sheet1.xml')
+    ?.async('string')
+  expect(sheet).toContain('<c r="A1" s="1"><v>1</v></c>')
+  expect(sheet).not.toContain('r="E1"')
+  expect(await stylesOf(saved.buffer)).toContain('<cellXfs count="3">')
+})

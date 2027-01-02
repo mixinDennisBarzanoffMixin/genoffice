@@ -52,9 +52,13 @@ export interface LevelTextStyle {
   italic?: boolean
   /** Character casing <a:defRPr cap>: 'all' | 'small' | 'none' */
   cap?: string
+  /** Letter spacing <a:defRPr spc> (pt) */
+  letterSpacing?: number
   color?: string
   /** <a:defRPr><a:effectLst><a:outerShdw> (rare; e.g. watermark text boxes) */
   shadow?: import('./types').ShadowEffect
+  /** <a:defRPr><a:ln> with a solid colour: the outline its runs are drawn with */
+  outline?: { color: string; widthEmu: number }
   latinFont?: string
   eaFont?: string
   /** The level's unresolved ea theme ref (+mj-ea / +mn-ea): a run re-resolves it with its own
@@ -404,8 +408,16 @@ export function parseDefRPrStyle(
   if (defRPr['@_b'] != null) out.bold = defRPr['@_b'] === '1' || defRPr['@_b'] === 'true'
   if (defRPr['@_i'] != null) out.italic = defRPr['@_i'] === '1' || defRPr['@_i'] === 'true'
   if (defRPr['@_cap'] != null) out.cap = String(defRPr['@_cap'])
+  const spc = parseInt(String(defRPr['@_spc']), 10)
+  if (Number.isFinite(spc)) out.letterSpacing = spc / 100
   const color = resolveColorNode(defRPr['a:solidFill'], theme, phClr)
   if (color) out.color = color
+  const ln = asXmlNode(defRPr['a:ln'])
+  const lnColor = resolveColorNode(ln['a:solidFill'], theme, phClr)
+  if (lnColor) {
+    const w = parseInt(String(ln['@_w'] ?? ''), 10)
+    out.outline = { color: lnColor, widthEmu: Number.isFinite(w) ? w : 9525 }
+  }
   const shdw = asXmlNode(asXmlNode(defRPr['a:effectLst'])['a:outerShdw'])
   const shdwColor = resolveColorNode(shdw, theme, phClr)
   if (shdwColor) {
@@ -418,6 +430,11 @@ export function parseDefRPrStyle(
       blurRad: num('@_blurRad'),
       dist: num('@_dist'),
       dirDeg: num('@_dir') / 60000,
+      ...(shdw['@_sx'] != null ? { sx: num('@_sx') / 100000 } : {}),
+      ...(shdw['@_sy'] != null ? { sy: num('@_sy') / 100000 } : {}),
+      ...(num('@_kx') ? { kxDeg: num('@_kx') / 60000 } : {}),
+      ...(num('@_ky') ? { kyDeg: num('@_ky') / 60000 } : {}),
+      ...(typeof shdw['@_algn'] === 'string' ? { algn: shdw['@_algn'] } : {}),
     }
   }
   const eaScript = eaScriptOfLang(defRPr['@_altLang']) ?? eaScriptOfLang(defRPr['@_lang'])
@@ -688,11 +705,14 @@ export function mergeTextStyleChain(
       src.italic = from
     }
     if (out.cap == null && lvl.cap != null) out.cap = lvl.cap
+    if (out.letterSpacing == null && lvl.letterSpacing != null)
+      out.letterSpacing = lvl.letterSpacing
     if (out.color == null && lvl.color != null) {
       out.color = lvl.color
       src.color = from
     }
     if (out.shadow == null && lvl.shadow != null) out.shadow = lvl.shadow
+    if (out.outline == null && lvl.outline != null) out.outline = lvl.outline
     if (out.latinFont == null && lvl.latinFont != null) {
       out.latinFont = lvl.latinFont
       if (lvl.latinFontRef != null) out.latinFontRef = lvl.latinFontRef

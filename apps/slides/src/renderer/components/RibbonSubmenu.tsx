@@ -6,6 +6,8 @@
  * side or slides up when the window is too narrow or short.
  */
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEscapeLayer } from '@genoffice/ui'
+import { IconChevronRight } from '@genoffice/ui/chrome-icons'
 
 const OPEN_DELAY = 120
 const CLOSE_DELAY = 220
@@ -130,6 +132,11 @@ export function RbSubmenu({ label, glyph, disabled, panelClass, children }: Prop
     now(false)
     triggerRef.current?.focus()
   }
+  // opened by hover the focus is still in the text being edited, and stays there
+  useEscapeLayer(open, () => {
+    if (panelRef.current?.contains(document.activeElement)) closeToTrigger()
+    else now(false)
+  })
 
   return (
     <div
@@ -160,7 +167,7 @@ export function RbSubmenu({ label, glyph, disabled, panelClass, children }: Prop
         {glyph !== undefined && <span className="rb-menu-glyph">{glyph}</span>}
         <span className="rb-sub-label">{label}</span>
         <span className="rb-sub-caret" aria-hidden>
-          ▸
+          <IconChevronRight size={12} />
         </span>
       </button>
       {open && (
@@ -172,7 +179,7 @@ export function RbSubmenu({ label, glyph, disabled, panelClass, children }: Prop
           className={`rb-submenu rb-menu rb-menu-wide${panelClass ? ` ${panelClass}` : ''}`}
           style={style}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowLeft' || e.key === 'Escape') {
+            if (e.key === 'ArrowLeft') {
               e.preventDefault()
               e.stopPropagation()
               closeToTrigger()

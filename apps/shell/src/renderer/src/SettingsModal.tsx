@@ -9,7 +9,7 @@ import {
   clampAiCustomFontSize,
 } from '@genoffice/ui'
 import type { AiFontSize, AiPanelPrefs, AiPanelSide } from '@genoffice/ui'
-import { getProviderAdapter, thinkingShapeFor } from '@genoffice/ai-provider/browser'
+import { getProviderAdapter, liveModelList, thinkingShapeFor } from '@genoffice/ai-provider/browser'
 import type {
   DecisionEndpoint,
   DefaultAppStatus,
@@ -35,6 +35,7 @@ import {
   selectCustomEndpoint,
   upsertCustomEndpoint,
   AI_CUSTOM_PROTOCOLS,
+  AI_WATCHDOG_MAX_TIMEOUT_MS,
 } from '@genoffice/ai-provider/browser'
 import type {
   AiCustomCompat,
@@ -60,6 +61,7 @@ import type {
 } from '../../shared/home-api'
 import { ProviderLogo } from './provider-logos'
 import { IntegrationsPane, skillUpdateDue } from './IntegrationsPane'
+import { VoiceSettingsSection } from './voice/shell-entry'
 import { FoundSkills } from './FoundSkills'
 import { CountUp, useSlidingIndicator } from './settings-fx'
 import {
@@ -69,6 +71,8 @@ import {
   type MeasurementUnitState,
 } from '@genoffice/ui/measurement'
 
+const IDLE_TIMEOUT_MAX_SECONDS = AI_WATCHDOG_MAX_TIMEOUT_MS / 1000
+
 const UNIT_LABEL_KEYS = {
   in: 'setUnitIn',
   cm: 'setUnitCm',
@@ -76,6 +80,7 @@ const UNIT_LABEL_KEYS = {
   pt: 'setUnitPt',
   pi: 'setUnitPi',
 } as const satisfies Record<MeasurementUnit, string>
+import { PersonIcon } from './PersonIcon'
 import './settings.css'
 import './settings-skin.css'
 import './settings-fx.css'
@@ -340,12 +345,13 @@ function Field({
  */
 const CUSTOM_MODELS_DEBOUNCE_MS = 400
 
-/** replace one catalog entry's model list, leaving every other entry untouched */
-function foldModels(providerId: string, models: string[]) {
+/**
+ * Replace one catalog entry's model list, leaving every other entry untouched.
+ * `defaultModel` is cleared unless given: a live list carries no default to trust.
+ */
+function foldModels(providerId: string, models: string[], defaultModel = '') {
   return (current: AiCatalogEntry[]): AiCatalogEntry[] =>
-    current.map((entry) =>
-      entry.id === providerId ? { ...entry, models, defaultModel: '' } : entry,
-    )
+    current.map((entry) => (entry.id === providerId ? { ...entry, models, defaultModel } : entry))
 }
 
 /** AI model pane: provider / model / key / base URL, saved to userData/ai-settings.json */
@@ -433,6 +439,8 @@ function AiModelPane({ t }: { t: TFunc }) {
     (liveEntry?.liveModels ? liveEntry.defaultBaseUrl : '')
   /** the lists as shipped, restored when a live list is withdrawn */
   const shippedModelsRef = useRef(new Map(catalog.map((entry) => [entry.id, entry.models])))
+  /** the shipped defaults, kept where the live list keeps the shipped models (OpenAI) */
+  const shippedDefaultRef = useRef(new Map(catalog.map((entry) => [entry.id, entry.defaultModel])))
   const endpointApiKey = endpointConfig?.apiKey ?? ''
   // The probe speaks the endpoint's declared protocol: an Anthropic- or
   // Gemini-shaped gateway answers a different route, and the list it returns
@@ -457,7 +465,15 @@ function AiModelPane({ t }: { t: TFunc }) {
     if (listedForRef.current && listedForRef.current !== endpointBaseUrl) {
       listedForRef.current = ''
       probedProfilesRef.current = undefined
-      setCatalog(foldModels(endpointProvider, shippedModelsRef.current.get(endpointProvider) ?? []))
+      const shipped = shippedModelsRef.current.get(endpointProvider) ?? []
+      const { keepsShipped } = liveModelList(endpointProvider, shipped, [])
+      setCatalog(
+        foldModels(
+          endpointProvider,
+          shipped,
+          keepsShipped ? shippedDefaultRef.current.get(endpointProvider) : undefined,
+        ),
+      )
     }
     if (!endpointBaseUrl || !window.aiOffice.getCustomModels) return
     let cancelled = false
@@ -468,16 +484,26 @@ function AiModelPane({ t }: { t: TFunc }) {
           // A server that will not answer leaves the current list alone: a blip
           // must not wipe a picker mid-use.
           if (cancelled || !live || live.models.length === 0) return
+          const shipped = shippedModelsRef.current.get(endpointProvider) ?? []
+          const listed = liveModelList(endpointProvider, shipped, live.models)
           // A hand-typed id is pinned to the top so it never vanishes from the
           // picker. The catalog is the only thing written — writing settings
           // here would revert whatever the user typed while the probe was in
           // flight, since `updateConfig` rebuilds them from its own render.
           const selected = selectedModelRef.current.trim()
           const models =
-            selected && !live.models.includes(selected) ? [selected, ...live.models] : live.models
+            selected && !listed.models.includes(selected)
+              ? [selected, ...listed.models]
+              : listed.models
           listedForRef.current = endpointBaseUrl
           probedProfilesRef.current = live.profiles
-          setCatalog(foldModels(endpointProvider, models))
+          setCatalog(
+            foldModels(
+              endpointProvider,
+              models,
+              listed.keepsShipped ? shippedDefaultRef.current.get(endpointProvider) : undefined,
+            ),
+          )
         })
         .catch(() => undefined)
     }, CUSTOM_MODELS_DEBOUNCE_MS)
@@ -682,7 +708,6 @@ function AiModelPane({ t }: { t: TFunc }) {
           </button>
         </div>
       </div>
-      <p className="set-pane-desc">{t('setAiModelSub')}</p>
       <div className="set-field">
         <div className="set-field-text">
           <label className="set-field-label">{t('setAiProvider')}</label>
@@ -1006,7 +1031,7 @@ function AiModelPane({ t }: { t: TFunc }) {
                   className="set-input set-num-input"
                   type="number"
                   min={1}
-                  max={600}
+                  max={IDLE_TIMEOUT_MAX_SECONDS}
                   step={10}
                   value={
                     endpoint.idleTimeoutMs === undefined
@@ -1023,7 +1048,8 @@ function AiModelPane({ t }: { t: TFunc }) {
                     const seconds = Number.parseInt(raw, 10)
                     if (!Number.isFinite(seconds)) return
                     updateEndpointProfile({
-                      idleTimeoutMs: Math.max(1, Math.min(600, seconds)) * 1000,
+                      idleTimeoutMs:
+                        Math.max(1, Math.min(IDLE_TIMEOUT_MAX_SECONDS, seconds)) * 1000,
                     })
                   }}
                 />
@@ -1620,7 +1646,6 @@ function AiMediaPane({
           </button>
         </div>
       </div>
-      <p className="set-pane-desc">{t('setAiMediaSub')}</p>
       <div className="set-field-desc set-ai-note">{t('setAiSharedKeyHint')}</div>
       <section>
         {subhead('search', t('setAiCapSearch'))}
@@ -1801,6 +1826,8 @@ export interface SettingsModalProps {
   /** device auth URL while waiting — rescue actions when the browser did not auto-open */
   loginUrl: string | null
   urlCopied: boolean
+  /** why the last sign-in did not finish (timeout, network…), shown on the account page */
+  loginErrorText?: string | null
   onOpenLoginUrl: () => void
   onCopyLoginUrl: () => void
   onClose: () => void
@@ -1822,6 +1849,7 @@ export function SettingsModal({
   loginWaiting,
   loginUrl,
   urlCopied,
+  loginErrorText = null,
   onOpenLoginUrl,
   onCopyLoginUrl,
   onClose,
@@ -1849,6 +1877,7 @@ export function SettingsModal({
   const [analyticsSaving, setAnalyticsSaving] = useState(false)
   const [autoSaveOn, setAutoSaveOn] = useState(false)
   const [tabSleepOn, setTabSleepOn] = useState(true)
+  const [stayOnHomeOn, setStayOnHomeOn] = useState(false)
   const [restoreSessionOn, setRestoreSessionOn] = useState(true)
   const [excludedFolders, setExcludedFoldersList] = useState<string[]>([])
   const [autoUpdateCheckOn, setAutoUpdateCheckOn] = useState(true)
@@ -1890,6 +1919,9 @@ export function SettingsModal({
     })
     void window.aiOffice.getTabSleepEnabled?.().then((on) => {
       if (alive) setTabSleepOn(on)
+    })
+    void window.aiOffice.getStayOnHome?.().then((on) => {
+      if (alive) setStayOnHomeOn(on)
     })
     void window.aiOffice.getCsvImportLimit?.().then((mb) => {
       if (alive && mb > 0) setCsvLimitMb(mb)
@@ -2082,17 +2114,23 @@ export function SettingsModal({
             ))}
             <button type="button" className="set-nav-account" onClick={() => setSection('account')}>
               <span className="set-nav-avatar" aria-hidden="true">
-                {(authorName.value || authorName.fallback || email || '?')
-                  .slice(0, 1)
-                  .toUpperCase()}
+                {loggedIn ? (
+                  (authorName.value || authorName.fallback || email || '?')
+                    .slice(0, 1)
+                    .toUpperCase()
+                ) : (
+                  <PersonIcon className="set-nav-avatar-person" />
+                )}
               </span>
               <span className="set-nav-account-text">
                 <span className="set-nav-account-name">
-                  {authorName.value || authorName.fallback || t('setSecAccount')}
+                  {loggedIn
+                    ? authorName.value || authorName.fallback || t('setSecAccount')
+                    : loginWaiting
+                      ? t('waitingShort')
+                      : t('login')}
                 </span>
-                <span className="set-nav-account-email">
-                  {loggedIn ? email : t('setNotLoggedIn')}
-                </span>
+                {loggedIn && <span className="set-nav-account-email">{email}</span>}
               </span>
             </button>
           </nav>
@@ -2104,8 +2142,55 @@ export function SettingsModal({
             {section === 'account' && (
               <>
                 <h3 className="set-pane-title">{t('setSecAccount')}</h3>
-                <p className="set-pane-desc">{t('setAccountSub')}</p>
-                <Field label={t('setEmail')} value={loggedIn ? email : t('setNotLoggedIn')} />
+                {/* one row per sign-in state: a status line left, its actions right.
+                    The email / credits fields only appear once there is an account. */}
+                {loggedIn ? (
+                  <Field
+                    label={t('setEmail')}
+                    value={email}
+                    action={
+                      <button className="set-btn danger" disabled={loggingOut} onClick={onLogout}>
+                        {loggingOut ? t('loggingOut') : t('logout')}
+                      </button>
+                    }
+                  />
+                ) : (
+                  <div className="set-field set-acct-state">
+                    <div
+                      className={`set-acct-lead${!loginWaiting && loginErrorText ? ' err' : ''}`}
+                      role="status"
+                    >
+                      {loginWaiting ? (
+                        <>
+                          <span className="set-ai-spin" aria-hidden="true" />
+                          {t('accountWaitingLead')}
+                        </>
+                      ) : (
+                        (loginErrorText ?? t('accountSignInLead'))
+                      )}
+                    </div>
+                    <div className="set-acct-actions">
+                      {loginWaiting ? (
+                        <>
+                          {loginUrl && (
+                            <button className="set-btn" onClick={onCopyLoginUrl}>
+                              {urlCopied ? t('loginCopied') : t('loginCopyUrl')}
+                            </button>
+                          )}
+                          {/* the page's URL is known: open it again; not yet: relaunch the
+                              sign-in — and say so, since that closes Settings and restarts it */}
+                          <button className="set-btn" onClick={loginUrl ? onOpenLoginUrl : onLogin}>
+                            {loginUrl ? t('loginReopenPage') : t('loginRetry')}
+                          </button>
+                        </>
+                      ) : (
+                        <button className="set-btn primary" onClick={onLogin}>
+                          {loginErrorText ? t('loginRetry') : t('login')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
                 {loggedIn && (
                   <Field
                     label={t('credits')}
@@ -2130,29 +2215,6 @@ export function SettingsModal({
                     }
                   />
                 )}
-                <div className="set-pane-footer">
-                  {loggedIn ? (
-                    <button className="set-btn danger" disabled={loggingOut} onClick={onLogout}>
-                      {loggingOut ? t('loggingOut') : t('logout')}
-                    </button>
-                  ) : (
-                    <>
-                      {loginWaiting && loginUrl && (
-                        <>
-                          <button className="set-btn" onClick={onOpenLoginUrl}>
-                            {t('loginOpenManually')}
-                          </button>
-                          <button className="set-btn" onClick={onCopyLoginUrl}>
-                            {urlCopied ? t('loginCopied') : t('loginCopyUrl')}
-                          </button>
-                        </>
-                      )}
-                      <button className="set-btn primary" onClick={onLogin}>
-                        {loginWaiting ? t('waitingShort') : t('loginGenspark')}
-                      </button>
-                    </>
-                  )}
-                </div>
               </>
             )}
             {section === 'aiModel' && <AiModelPane t={t} />}
@@ -2166,7 +2228,6 @@ export function SettingsModal({
             {section === 'general' && (
               <>
                 <h3 className="set-pane-title">{t('setSecGeneral')}</h3>
-                <p className="set-pane-desc">{t('setGeneralSub')}</p>
                 <h4 className="set-pane-subtitle">{t('setGrpInterface')}</h4>
                 <div className="set-field">
                   <div className="set-field-text">
@@ -2546,6 +2607,25 @@ export function SettingsModal({
                 <div className="set-field">
                   <div className="set-field-text">
                     <div className="set-field-stack">
+                      <div className="set-field-label">{t('setStayOnHome')}</div>
+                      <div className="set-field-desc">{t('setStayOnHomeDesc')}</div>
+                    </div>
+                  </div>
+                  <button
+                    className="set-switch"
+                    role="switch"
+                    aria-checked={stayOnHomeOn}
+                    aria-label={t('setStayOnHome')}
+                    onClick={() => {
+                      const next = !stayOnHomeOn
+                      setStayOnHomeOn(next)
+                      void window.aiOffice.setStayOnHome?.(next).catch(() => {})
+                    }}
+                  />
+                </div>
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <div className="set-field-stack">
                       <div className="set-field-label">{t('setAnalytics')}</div>
                       <div className="set-field-desc">{t('setAnalyticsDesc')}</div>
                     </div>
@@ -2569,6 +2649,7 @@ export function SettingsModal({
                     }}
                   />
                 </div>
+                <VoiceSettingsSection t={t} />
               </>
             )}
             {section === 'integrations' && (
@@ -2578,7 +2659,6 @@ export function SettingsModal({
             {section === 'about' && (
               <>
                 <h3 className="set-pane-title">{t('setSecAbout')}</h3>
-                <p className="set-pane-desc">{t('setAboutSub')}</p>
                 <Field label={t('versionLabel')} value={appVersion || '—'} />
                 {updateState && (
                   <div className="set-field">
@@ -2687,6 +2767,7 @@ export function SettingsModal({
 /** Friendly label per declared protocol; the wire ids stay the stored value. */
 const PROTOCOL_LABEL_KEYS: Record<AiCustomProtocol, StringKey> = {
   'openai-compatible': 'setAiApiOpenai',
+  'openai-responses': 'setAiApiResponses',
   anthropic: 'setAiApiAnthropic',
   gemini: 'setAiApiGemini',
 }

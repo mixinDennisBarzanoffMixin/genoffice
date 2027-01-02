@@ -72,6 +72,7 @@ export const vi = {
   aiNameFile: 'Đặt tên bằng AI…',
   ribbonCollapse: 'Thu gọn dải băng',
   ribbonExpand: 'Mở rộng dải băng',
+  ribbonCompact: 'Dải băng thu gọn (chỉ biểu tượng)',
   ribbonGroupInsert: 'Chèn',
   editText: 'Chỉnh sửa văn bản',
   fontSize: 'Cỡ chữ',
@@ -178,4 +179,6 @@ export const vi = {
   presentInTab: 'Trong thẻ này',
   presentFullscreen: 'Toàn màn hình',
   presentNewTab: 'Thẻ mới',
+  base64Badge: '[dữ liệu Base64 · {size}]',
+  base64Tooltip: 'Dữ liệu Base64 (khoảng {size})',
 } satisfies Record<keyof typeof zh, string>

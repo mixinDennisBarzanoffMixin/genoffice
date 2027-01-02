@@ -474,22 +474,42 @@ export function ChangePictureMenu({ onPick }: { onPick: (from: 'file' | 'clipboa
   )
 }
 
+/** Picture Quality ▾ */
+export function PictureQualityMenu({ onCompress }: { onCompress: () => void }) {
+  const { t } = useI18n()
+  return (
+    <div className="rb-menu">
+      <button onMouseDown={keepFocus} onClick={onCompress}>
+        {t('ribbonPicCompressMenu')}
+      </button>
+    </div>
+  )
+}
+
+/** PowerPoint's dialog opens on the choices it was last closed with, until the app quits */
+let lastCompressChoice = { quality: 0, deleteCropped: true, selectedOnly: false }
+
 export function CompressPicturesDialog({
   hasSelection,
   onApply,
   onClose,
 }: {
   hasSelection: boolean
-  onApply: (choice: { ppi: number | null; deleteCropped: boolean; selectedOnly: boolean }) => void
+  onApply: (choice: {
+    ppi: number | null
+    deleteCropped: boolean
+    selectedOnly: boolean
+    original?: true
+  }) => void
   onClose: () => void
 }) {
   const { t } = useI18n()
-  const [quality, setQuality] = useState(0)
-  const [deleteCropped, setDeleteCropped] = useState(true)
-  const [selectedOnly, setSelectedOnly] = useState(false)
+  const [quality, setQuality] = useState(lastCompressChoice.quality)
+  const [deleteCropped, setDeleteCropped] = useState(lastCompressChoice.deleteCropped)
+  const [selectedOnly, setSelectedOnly] = useState(hasSelection && lastCompressChoice.selectedOnly)
   const { titleId, dialogProps } = useModalDialog(onClose)
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal rb-pic-compress" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonPicCompressTitle')}</h2>
         <p className="rb-pic-compress-intro">{t('ribbonPicCompressIntro')}</p>
@@ -545,9 +565,16 @@ export function CompressPicturesDialog({
           <button onClick={onClose}>{t('ribbonCancel')}</button>
           <button
             className="primary"
-            onClick={() =>
-              onApply({ ppi: QUALITY_CHOICES[quality]!.ppi, deleteCropped, selectedOnly })
-            }
+            onClick={() => {
+              const { ppi, original } = QUALITY_CHOICES[quality]!
+              lastCompressChoice = {
+                quality,
+                deleteCropped,
+                // with nothing selected the choice could not be made: the last one stands
+                selectedOnly: hasSelection ? selectedOnly : lastCompressChoice.selectedOnly,
+              }
+              onApply({ ppi, deleteCropped, selectedOnly, ...(original ? { original } : {}) })
+            }}
           >
             {t('ribbonOk')}
           </button>
@@ -754,7 +781,7 @@ export function AltTextDialog({
   const [text, setText] = useState(initial)
   const { titleId, dialogProps } = useModalDialog(onClose)
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal rb-pic-alt" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonPicAltText')}</h2>
         <p className="rb-pic-alt-hint">{t('ribbonPicAltTextHint')}</p>

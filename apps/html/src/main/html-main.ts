@@ -1,13 +1,5 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs'
-import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -903,6 +895,7 @@ function canReadAttachment(wcId: number, filePath: string): boolean {
 }
 /** Latest buffer text pushed by each renderer; served by html-preview:// to the preview iframe */
 const previewTextByWc = new Map<number, string>()
+const previewBytesCacheByWc = new Map<number, { baseHref: string | null; bytes: Buffer }>()
 const closeSaveWaiters = new Map<number, (ok: boolean) => void>()
 /** Resolvers for menu-triggered saves, resolved when the renderer's save invoke completes */
 const saveWaiters = new Map<number, (ok: boolean) => void>()
@@ -1000,6 +993,9 @@ const HTML2DOCX_VIEWPORT = { width: 794, height: 1123, deviceScaleFactor: 2 }
 // the hidden conversion window.
 const HTML_EXPORT_TIMEOUT_MS = 180_000
 
+/** The text is written as UTF-8 whatever charset the page declares; the BOM outranks the declaration. */
+const utf8Page = (text: string): string => `\ufeff${text.replace(/^\ufeff/, '')}`
+
 /** Print the document in a hidden script-free window (sheets-style). Relative assets
  * resolve through html-asset:// against the document's folder, exactly as in the preview. */
 async function renderPrintPdf(
@@ -1009,7 +1005,7 @@ async function renderPrintPdf(
 ): Promise<Buffer> {
   const base = docPath ? assetBaseHref(dirname(docPath)) : null
   const htmlPath = join(workDir, 'print.html')
-  await writeFile(htmlPath, buildPreviewDocument(html, base), 'utf8')
+  await writeFile(htmlPath, utf8Page(buildPreviewDocument(html, base)), 'utf8')
   const printWin = new BrowserWindow({
     show: false,
     webPreferences: { sandbox: true, javascript: false },
@@ -1030,6 +1026,12 @@ async function renderPrintPdf(
 export function sendHtmlExportRequest(contents: WebContents, format: ExportFormat): void {
   if (contents.isDestroyed() || presentOwnerByWc.has(contents.id)) return
   contents.send(HTML_CHANNELS.exportRequest, format)
+}
+
+/** Shell menu Name with AI: the renderer asks for a name, then opens Save As with it */
+export function sendHtmlNameWithAiRequest(contents: WebContents): void {
+  if (contents.isDestroyed() || presentOwnerByWc.has(contents.id)) return
+  contents.send(HTML_CHANNELS.nameWithAiRequest)
 }
 
 /** Shell menu Print: ask the renderer to build the print HTML and open the system dialog */
@@ -1315,7 +1317,12 @@ function registerImageProtocol(): void {
     if (/^\/[a-zA-Z]:\//.test(target)) target = target.slice(1)
     target = resolve(target)
     const knownExt = PREVIEW_ASSET_EXTS.has(extname(target).toLowerCase())
-    if (!existsSync(target)) return new Response(null, { status: 404 })
+    try {
+      const targetStat = await stat(target)
+      if (!targetStat.isFile()) return new Response(null, { status: 404 })
+    } catch {
+      return new Response(null, { status: 404 })
+    }
     let inDocDir = false
     for (const doc of new Set([...openPathByWc.values(), ...savePathByWc.values()])) {
       const dir = resolve(dirname(doc))
@@ -1359,7 +1366,14 @@ function registerHtmlIpc(): void {
     const text = previewTextByWc.get(wcId)
     if (text === undefined) return null
     const doc = savePathByWc.get(wcId)
-    return { text, baseHref: doc ? assetBaseHref(dirname(doc)) : null }
+    const baseHref = doc ? assetBaseHref(dirname(doc)) : null
+    let cached = previewBytesCacheByWc.get(wcId)
+    if (!cached || cached.baseHref !== baseHref) {
+      const bytes = Buffer.from(buildPreviewDocument(text, baseHref), 'utf8')
+      cached = { baseHref, bytes }
+      previewBytesCacheByWc.set(wcId, cached)
+    }
+    return { text, baseHref, bytes: cached.bytes }
   })
 
   ipcMain.handle(HTML_CHANNELS.consumePending, (e) => openPathByWc.get(e.sender.id) ?? null)
@@ -1384,7 +1398,10 @@ function registerHtmlIpc(): void {
   })
 
   ipcMain.on(HTML_CHANNELS.previewUpdate, (e, text: unknown) => {
-    if (typeof text === 'string') previewTextByWc.set(e.sender.id, text)
+    if (typeof text === 'string') {
+      previewTextByWc.set(e.sender.id, text)
+      previewBytesCacheByWc.delete(e.sender.id)
+    }
   })
 
   ipcMain.handle(HTML_CHANNELS.previewInfo, (e) => ({
@@ -1521,6 +1538,7 @@ function registerHtmlIpc(): void {
           await watcher?.endOwnWrite(target)
         }
         savePathByWc.set(e.sender.id, target)
+        previewBytesCacheByWc.delete(e.sender.id)
         // keep the reload path in sync — a stale openPathByWc would make a
         // reloaded renderer load the OLD file and then save it over the new one
         openPathByWc.set(e.sender.id, target)
@@ -1625,23 +1643,26 @@ function registerHtmlIpc(): void {
     },
   )
 
-  ipcMain.handle(HTML_CHANNELS.filesReadImage, (e, filePath: string): AttachmentImageResult => {
-    if (!canReadAttachment(e.sender.id, filePath))
-      return { ok: false, error: 'html: path not granted to this view' }
-    const name = basename(filePath)
-    const ext = name.split('.').pop()?.toLowerCase() ?? ''
-    const mime = ATTACHMENT_IMAGE_MIME[ext]
-    if (!mime) return { ok: false, error: `${name}: ${tm('errNotImage')}` }
-    try {
-      const stat = statSync(filePath)
-      if (stat.size > ATTACHMENT_IMAGE_MAX_BYTES) {
-        return { ok: false, error: `${name}: ${tm('errImageTooLarge')}` }
+  ipcMain.handle(
+    HTML_CHANNELS.filesReadImage,
+    async (e, filePath: string): Promise<AttachmentImageResult> => {
+      if (!canReadAttachment(e.sender.id, filePath))
+        return { ok: false, error: 'html: path not granted to this view' }
+      const name = basename(filePath)
+      const ext = name.split('.').pop()?.toLowerCase() ?? ''
+      const mime = ATTACHMENT_IMAGE_MIME[ext]
+      if (!mime) return { ok: false, error: `${name}: ${tm('errNotImage')}` }
+      try {
+        const info = await stat(filePath)
+        if (info.size > ATTACHMENT_IMAGE_MAX_BYTES) {
+          return { ok: false, error: `${name}: ${tm('errImageTooLarge')}` }
+        }
+        return { ok: true, base64: (await readFile(filePath)).toString('base64'), mime }
+      } catch {
+        return { ok: false, error: `${name}: ${tm('errUnreadable')}` }
       }
-      return { ok: true, base64: readFileSync(filePath).toString('base64'), mime }
-    } catch {
-      return { ok: false, error: `${name}: ${tm('errUnreadable')}` }
-    }
-  })
+    },
+  )
 
   ipcMain.handle(HTML_CHANNELS.pickImage, async (e): Promise<string | null> => {
     const docPath = savePathByWc.get(e.sender.id)
@@ -1767,7 +1788,7 @@ function registerHtmlIpc(): void {
         const docPath = savePathByWc.get(e.sender.id)
         const base = docPath ? assetBaseHref(dirname(docPath)) : null
         const htmlPath = join(workDir, 'export.html')
-        await writeFile(htmlPath, buildPreviewDocument(request.html, base), 'utf8')
+        await writeFile(htmlPath, utf8Page(buildPreviewDocument(request.html, base)), 'utf8')
         driver = await ElectronBrowserDriver.create(HTML2DOCX_VIEWPORT)
         // AI-generated markup with a script that never yields keeps
         // executeJavaScript pending forever, which would strand the hidden
@@ -1952,6 +1973,7 @@ function grantAndTrack(wc: WebContents, openPath?: string | null): void {
     savePathByWc.delete(wcId)
     dirtyByWc.delete(wcId)
     previewTextByWc.delete(wcId)
+    previewBytesCacheByWc.delete(wcId)
     closeSaveWaiters.get(wcId)?.(false)
     closeSaveWaiters.delete(wcId)
     saveWaiters.get(wcId)?.(false)

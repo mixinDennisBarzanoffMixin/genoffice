@@ -74,6 +74,7 @@ export const nl = {
   aiNameFile: 'Naam geven met AI…',
   ribbonCollapse: 'Het lint samenvouwen',
   ribbonExpand: 'Het lint uitvouwen',
+  ribbonCompact: 'Compact lint (alleen pictogrammen)',
   ribbonGroupInsert: 'Invoegen',
   editText: 'Tekst bewerken',
   fontSize: 'Lettergrootte',
@@ -180,4 +181,6 @@ export const nl = {
   presentInTab: 'In dit tabblad',
   presentFullscreen: 'Volledig scherm',
   presentNewTab: 'Nieuw tabblad',
+  base64Badge: '[Base64-gegevens · {size}]',
+  base64Tooltip: 'Base64-gegevens (ca. {size})',
 } satisfies Record<keyof typeof zh, string>

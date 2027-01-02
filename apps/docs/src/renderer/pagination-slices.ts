@@ -6,6 +6,7 @@ import type {
   BlockBox,
   PageSlice,
   RowCellBox,
+  RowCellCut,
   RowSplitRule,
   SectionGeom,
   SliceOutputs,
@@ -956,10 +957,29 @@ export function computeSectionedSlicesF2(
           )
     return fresh - (curBlockNotes ? noteSeparatorPx('footnote') : 0)
   }
+  // equal-width column seams the canvas cannot paint a line cut at push the
+  // paragraph whole (see _placeParaBlock). A seamCuts section cuts like Word
+  // at a seam inside the page (the mixed-column painter shows the paragraph
+  // as one multicol box), a seamTurns one also at the page turn from its last
+  // column to the next page's first (the painter's turn shape); a block the
+  // painter has no cut shape for (noSeamCut) moves whole at both
+  const noCutColH = (block: BlockBox): (() => number) | undefined => {
+    const g = geomOf(curSection)
+    const painted = g.seamCuts && !block.noSeamCut && (colIdx + 1 < colCount || g.seamTurns)
+    return colCount > 1 && g.colWidths === undefined && !painted
+      ? () => Math.min(capColH(), freshColH())
+      : undefined
+  }
   // whether height h fits in the current column (runaway degrade: everything fits)
   const fits = (h: number): boolean => runaway || usedInCol + h <= capColH() + 0.01
   // whether the current column is empty (just changed columns or at column top)
   const colEmpty = () => usedInCol <= 0.01
+  // a fresh top: the column is empty AND nothing sits above it on this page. A
+  // continuous section moves its column top below the text above it, so its
+  // start is empty but not fresh: a block that does not fit there turns the page
+  // instead of running off it (Word: continuous sections that run off a page go
+  // onto the next; only a block with nothing above it on the page overflows)
+  const freshTop = () => usedInCol <= 0.01 && regionTop <= 0.01
   // whether the current page is entirely blank (guards forced breaks against empty pages)
   // a zero-height break carrier (floating anchor paragraph) still owns its page
   let pagePlaced = false
@@ -1462,16 +1482,17 @@ export function computeSectionedSlicesF2(
         advance,
         curSection,
         out?.rowFills
-          ? (row, targetPx, extraPx) =>
+          ? (row, targetPx, extraPx, padPx) =>
               out.rowFills!.push({
                 blockTop: block.top,
                 row,
                 targetPx,
                 ...(extraPx ? { extraPx } : {}),
+                ...(padPx !== undefined ? { padPx } : {}),
               })
           : undefined,
         out?.rowSplits
-          ? (row, rules) => out.rowSplits!.push({ blockTop: block.top, row, rules })
+          ? (row, rules, cuts) => out.rowSplits!.push({ blockTop: block.top, row, rules, cuts })
           : undefined,
       )
       if (block.spaceAfterPx) place(block.spaceAfterPx) // space after the table (may overflow into the bottom margin)
@@ -1492,7 +1513,15 @@ export function computeSectionedSlicesF2(
       // a keepNext chain placed just above must keep its anchor: stay and clip
       // into the remainder (the chain head already pushed the pair together)
       const keptWithPrev = bi > 0 && blocks[bi - 1].keepNext === true
-      if (!keptWithPrev && !colEmpty() && !fits(block.height - (block.spaceAfterPx ?? 0))) {
+      // a column below a continuous break is not a fresh top: move on until one is
+      for (
+        let turns = 0;
+        !keptWithPrev &&
+        !freshTop() &&
+        !fits(block.height - (block.spaceAfterPx ?? 0)) &&
+        turns < 64;
+        turns++
+      ) {
         advance(block.top, curSection)
       }
       out?.oversizeClips?.push({
@@ -1659,9 +1688,15 @@ export function computeSectionedSlicesF2(
         for (let n = 0; n < ls.length - minL; n++) h += ls[n].height
         return b.height - h > freshColH() ? undefined : h
       }
+      // a column of a region opened mid-page (continuous column change) is no
+      // fresh column: Word keeps the chain together there and moves it on until
+      // a column at the page top takes it (probe 2026-12-05: a keepNext heading
+      // 50px above the footer in a two-column region opens the next page with
+      // its paragraph instead of staying alone in the left column)
+      const fullCol = () => regionTop <= 0.01
       let avail = capColH() - usedInCol
       let used = 0
-      let colTop = colEmpty()
+      let colTop = colEmpty() && fullCol()
       let segStart = bi
       chain: for (let k = bi; k <= effectiveChainEnd; k++) {
         const b = blocks[k]
@@ -1710,12 +1745,12 @@ export function computeSectionedSlicesF2(
             break chain
           }
           // the chain head opens the column: its padded space-before is dropped
-          const moved = !colEmpty()
+          const moved = !colEmpty() || !fullCol()
           if (moved) advancePastPad()
-          avail = freshColH()
+          avail = fullCol() ? freshColH() : capColH()
           used = moved ? -(block.padBeforePx ?? 0) : 0
           for (let j = bi; j < k; j++) used += blocks[j].height
-          colTop = true
+          colTop = fullCol()
         }
         // the run already opens its column: the keep is dropped here
         if (used + b.height - (b.spaceAfterPx ?? 0) - (b.lineLeadPx ?? 0) <= avail + 0.01) {
@@ -1754,9 +1789,7 @@ export function computeSectionedSlicesF2(
           curSection,
           colCount > 1,
           (y, section) => startPage(breakY(y), section),
-          colCount > 1 && geomOf(curSection).colWidths === undefined
-            ? () => Math.min(capColH(), freshColH())
-            : undefined,
+          noCutColH(block),
         )
         queueBreakAfter(block)
         if (block.colBreakAfter) pendingColBreak = true
@@ -1771,7 +1804,11 @@ export function computeSectionedSlicesF2(
     // 2026-09-05, sas2 079 p5)
     if (block.keepLines && !innerBroken(block)) {
       const textH = block.height - spaceAfterPx - (block.lineLeadPx ?? 0)
-      if (!fits(textH) && textH <= freshColH() && !colEmpty()) {
+      for (
+        let turns = 0;
+        !fits(textH) && textH <= freshColH() && !freshTop() && turns < 64;
+        turns++
+      ) {
         advancePastPad()
       }
       if (!fits(textH)) {
@@ -1817,14 +1854,12 @@ export function computeSectionedSlicesF2(
       freshColH(),
       fits,
       place,
-      colEmpty,
+      freshTop,
       advance,
       curSection,
       colCount > 1,
       (y, section) => startPage(breakY(y), section),
-      colCount > 1 && geomOf(curSection).colWidths === undefined
-        ? () => Math.min(capColH(), freshColH())
-        : undefined,
+      noCutColH(block),
     )
     queueBreakAfter(block)
     if (block.colBreakAfter) pendingColBreak = true
@@ -1905,8 +1940,57 @@ const childAfter = (c: RowCellBox, ch: number) => c.childAfter?.[ch] ?? 0
 const childBefore = (c: RowCellBox, i: number) =>
   i === 0 || c.childOf[i - 1] !== c.childOf[i] ? (c.childBefore?.[c.childOf[i]] ?? 0) : 0
 
+/** bottom of the tallest cell's content (px from the row top), empty paragraphs included */
+function rowContentBottom(row: TableRowBox): number {
+  return Math.max(
+    0,
+    ...(row.cells ?? []).map((c) =>
+      Math.max(
+        c.childBox?.[c.childBox.length - 1]?.[1] ?? 0,
+        c.lines[c.lines.length - 1]?.[1] ?? 0,
+      ),
+    ),
+  )
+}
+
+/** the row stands taller than the fill a previous pass held it at: content of its own */
+const outgrewFill = (row: TableRowBox) =>
+  row.splitFill !== undefined && row.height > row.splitFill + 1.5
+
+/**
+ * A row's height without the split fill a previous pass stamped on it. The
+ * stamped extra is what that pass added, so taking it off the measured height
+ * is only right while the content is what that pass saw: a row edited since
+ * measures the fill (shorter content) or its own taller content, and the extra
+ * taken off either one planned the next split a line or more early. The
+ * height comes from the row as it is now: its measured height once it outgrew
+ * the fill, else its content plus the pad below it stamped with the fill (an
+ * authored minimum holds a row until its content passes it).
+ */
+export function rowNaturalHeight(row: TableRowBox): number {
+  const stamped = row.height - (row.splitExtra ?? 0)
+  if (!row.splitExtra || !row.cells) return stamped
+  if (outgrewFill(row)) return row.height
+  const content = rowContentBottom(row)
+  const minH = row.minHPx
+  let natural = stamped
+  if (row.splitPad !== undefined) natural = Math.max(content + row.splitPad, minH ?? 0)
+  // no pad stamped (the minimum held the row): it is at least as tall as its content
+  else if (minH !== undefined) natural = Math.max(minH, content)
+  natural = Math.min(row.height, natural)
+  // unchanged content: keep the stamped value (free of measuring noise)
+  return Math.abs(natural - stamped) < 0.75 ? stamped : natural
+}
+
+/** the pad to stamp with a fill, when the natural height it comes from is the row's own */
+function rowSplitPad(row: TableRowBox, naturalH: number): number | undefined {
+  if (row.minHPx !== undefined && naturalH <= row.minHPx + 0.5) return undefined
+  if (row.splitExtra && row.splitPad === undefined && !outgrewFill(row)) return undefined
+  return naturalH - rowContentBottom(row)
+}
+
 function rowBottomPad(row: TableRowBox): number {
-  const naturalH = row.height - (row.splitExtra ?? 0)
+  const naturalH = rowNaturalHeight(row)
   const lastBottom = (c: RowCellBox) => (c.lines.length ? c.lines[c.lines.length - 1][1] : 0)
   return Math.max(0, naturalH - Math.max(0, ...(row.cells ?? []).map(lastBottom)))
 }
@@ -1918,11 +2002,15 @@ export function planRowSplit(
   turn: (placed: number, y: number) => number,
   widow = true,
   forcedCuts: readonly number[] = row.forcedCuts ?? [],
-): { lastFragment: number; target: number; rules: RowSplitRule[] } | 'nofit' | null {
+):
+  | { lastFragment: number; target: number; rules: RowSplitRule[]; cuts: RowCellCut[] }
+  | 'nofit'
+  | null {
   const cells = row.cells ?? []
   const next = cells.map(() => 0)
   const dy = cells.map(() => 0)
   const rules: RowSplitRule[] = []
+  const cuts: RowCellCut[] = []
   const lastBottom = (c: RowCellBox) => (c.lines.length ? c.lines[c.lines.length - 1][1] : 0)
   // clip-path insets are border-box relative: without measured boxes the ink
   // extents stand in (synthetic rows tile lines edge to edge)
@@ -1939,7 +2027,7 @@ export function planRowSplit(
     i > 0 && c.childOf[i - 1] === c.childOf[i]
       ? (c.lines[i - 1][1] + c.lines[i][0]) / 2
       : Math.min(c.lines[i][0], childTop(c, c.childOf[i]))
-  const naturalH = row.height - (row.splitExtra ?? 0)
+  const naturalH = rowNaturalHeight(row)
   const padB = rowBottomPad(row)
   // empty paragraphs after a cell's last line are lines of their own (Word
   // carries them over), not row margin: a fragment cut before a cell's last
@@ -1987,6 +2075,19 @@ export function planRowSplit(
         if (end - fit < 2) fit = end - 2
         if (start >= j && fit - start < 2) fit = start
       }
+      // Word 2013+ (useWord2013TrackBottomHyphenation) ends no page on a
+      // hyphenated line, in a cell as in the body (MS-DOCX 2.3.8): the line
+      // moves on, and the orphan rule then judges what stays behind. Word's
+      // print PDF of a journal manuscript moves a whole abstract row (2 lines of room, the
+      // second ending "fol-") to the next page.
+      if (fit > j && fit < c.lines.length && c.hyphenEnd?.[fit - 1]) {
+        while (fit > j && c.hyphenEnd[fit - 1]) fit--
+        if (widow && fit > j && c.paraOf[fit - 1] === c.paraOf[fit]) {
+          let start = fit
+          while (start > 0 && c.paraOf[start - 1] === c.paraOf[fit]) start--
+          if (start >= j && fit - start < 2) fit = start
+        }
+      }
       // a forced cut (a page-break-before paragraph inside a cell) splits at
       // the first line at or below it, ahead of the widow logic: the
       // instruction demands a page there regardless of what fits. It only ever
@@ -2030,7 +2131,8 @@ export function planRowSplit(
     stalled = !progressed && held
     const allDone = cutIdx.every((f, k) => f >= cells[k].lines.length)
     // the whole row box fits (lines and bottom margin): no split at all
-    if (allDone && frag === 0) return { lastFragment: naturalH, target: naturalH, rules: [] }
+    if (allDone && frag === 0)
+      return { lastFragment: naturalH, target: naturalH, rules: [], cuts: [] }
     let target = 0
     if (allDone) {
       target = Math.max(0, ...cells.map((c, k) => lastBottom(c) + dy[k])) + padB
@@ -2094,13 +2196,17 @@ export function planRowSplit(
         rules.push({ from, cell: k, child: last, tail: true, hide: true })
       }
     })
-    if (allDone) return { lastFragment: target - y, target, rules }
+    if (allDone) return { lastFragment: target - y, target, rules, cuts }
     // a continuation opening at a paragraph keeps that paragraph's
     // space-before below the fragment top (Word probe 2026-10-20)
     cells.forEach((c, k) => {
       const fit = cutIdx[k]
       next[k] = fit
-      if (fit < c.lines.length) dy[k] = y + step - lineTop(c, fit) + childBefore(c, fit)
+      if (fit >= c.lines.length) return
+      const beforePx = childBefore(c, fit)
+      const liftPx = y + step - lineTop(c, fit) - dy[k]
+      dy[k] = y + step - lineTop(c, fit) + beforePx
+      cuts.push({ from: y + step, cell: k, lineY: c.lines[fit][0], liftPx, beforePx })
     })
     y += step
     avail = turn(step, y)
@@ -2130,7 +2236,9 @@ function firstLegalCut(
     if (c.lines.length === 0) continue
     let n = 0
     while (n < c.lines.length && c.paraOf[n] === c.paraOf[0]) n++
-    const keep = !widow ? 1 : n >= 4 ? 2 : n
+    let keep = !widow ? 1 : n >= 4 ? 2 : n
+    // no fragment ends on a hyphenated line (useWord2013TrackBottomHyphenation)
+    while (keep < n && c.hyphenEnd?.[keep - 1]) keep++
     const after = keep === n && n < c.lines.length ? childAfter(c, c.childOf[n - 1]) : 0
     cut = Math.max(cut, c.lines[keep - 1][1] + after)
   }
@@ -2202,8 +2310,8 @@ function _placeTable(
   pageEmpty: () => boolean,
   newPage: (y: number, section: number, headerH?: number, headerTop?: number) => void,
   curSection: number,
-  onRowFill?: (row: number, targetPx: number, extraPx?: number) => void,
-  onRowSplit?: (row: number, rules: RowSplitRule[]) => void,
+  onRowFill?: (row: number, targetPx: number, extraPx?: number, padPx?: number) => void,
+  onRowSplit?: (row: number, rules: RowSplitRule[], cuts: RowCellCut[]) => void,
 ): number {
   // find header rows (the first N consecutive isHeader rows); a header block
   // taller than a full page doesn't repeat (Word probe 2026-08-16: a block at
@@ -2350,8 +2458,20 @@ function _placeTable(
         }
         turnedForMinH = true
       }
+      // a can't-split row taller than a page cannot stay whole anywhere: Word
+      // moves it to a new page when it starts below text and splits it where
+      // that page ends; an exact row has no cut points and stays atomic
+      const tallCantSplit = !!row.cantSplit && row.height > contentH + 0.01
+      if (tallCantSplit && !pageEmpty() && !turnedForMinH) {
+        if (turnBeforeRow(ri, repeatH)) {
+          ri = -1
+          continue
+        }
+        turnedForMinH = true
+      }
+      const splittable = !row.cantSplit || tallCantSplit
       const keepWhole = row.isHeader && ri < leadHeaderRows && row.height <= contentH + 0.01
-      if (row.cells && !row.cantSplit && !keepWhole && onRowSplit) {
+      if (row.cells && splittable && !keepWhole && onRowSplit) {
         let firstFragment = true
         const turn = (placed: number, y: number) => {
           // the notes ride the first fragment (the references sit in the row head)
@@ -2372,24 +2492,26 @@ function _placeTable(
         if (plan === null) rowSplitOverflows++
         if (plan && plan !== 'nofit') {
           place(plan.lastFragment + (firstFragment ? notes : 0))
-          const naturalH = row.height - (row.splitExtra ?? 0)
-          if (plan.target > naturalH + 0.5) onRowFill?.(ri, plan.target, plan.target - naturalH)
+          const naturalH = rowNaturalHeight(row)
+          if (plan.target > naturalH + 0.5)
+            onRowFill?.(ri, plan.target, plan.target - naturalH, rowSplitPad(row, naturalH))
           if (plan.rules.length > 0)
             onRowSplit(
               ri,
               plan.rules.map((r) => ({ ...r, from: r.from + rowCursor })),
+              plan.cuts.map((c) => ({ ...c, from: c.from + rowCursor })),
             )
           rowCursor += row.height
           if (row.isHeader && ri < headerRows) placedHeader = true
           continue
         }
       }
-      let cuts = !row.cantSplit && !keepWhole && row.cutYs ? [...row.cutYs] : []
+      let cuts = splittable && !keepWhole && row.cutYs ? [...row.cutYs] : []
       let segTurns = 0
       let lastTurnPrev = 0
       // an authored break among the cuts turns the page even when the segment
       // would fit (a single-cell row has no cell boxes, so this is its only path)
-      const forced = !row.cantSplit && !keepWhole ? (row.forcedCuts ?? []) : []
+      const forced = splittable && !keepWhole ? (row.forcedCuts ?? []) : []
       const placeSegments = (bounds: number[]) => {
         let prev = 0
         for (const cut of bounds) {
@@ -2438,7 +2560,7 @@ function _placeTable(
       // rows keep the fill glued to the last segment: a clipped fill would desync
       // bookkeeping from DOM height, leaking shading/empty rows past the page edge.
       if (row.height > contentH + 0.01) {
-        if (!row.cantSplit && contentEnd > contentH) {
+        if (splittable && contentEnd > contentH) {
           // A fixed-height row can be taller than a page while containing only one
           // text band, so DOM line sampling may provide too few natural cuts. Keep
           // every segment page-sized; natural inter-band cuts remain preferred and
@@ -2538,6 +2660,17 @@ export function keepDemandLines(widowOn: boolean, nLines: number): number {
   return nLines <= 3 ? nLines : 2
 }
 
+/**
+ * The first line of the next page when the page may not end in a hyphenated
+ * line: lines move on until the last one left ends in a whole word; -1 (move
+ * the paragraph) when fewer than `minKeep` lines would stay behind.
+ */
+export function bottomLineWhole(lineBoxes: LineBox[], splitLine: number, minKeep: number): number {
+  let split = splitLine
+  while (split > 0 && lineBoxes[split - 1].hyphenEnd) split--
+  return split >= minKeep ? split : -1
+}
+
 function _placeParaBlock(
   block: BlockBox,
   lineBoxes: LineBox[] | null,
@@ -2553,7 +2686,9 @@ function _placeParaBlock(
   multiCol = false,
   forcePage?: (y: number, section: number) => void,
   /** live capacity of the column a whole push would land in, when line cuts must
-   *  be avoided (equal-width multi-column seams: the painter has no cut realization) */
+   *  be avoided (equal-width multi-column seams the painter cannot realize a cut
+   *  at: every seam of a uniform-multicol canvas, a page turn of a mixed one
+   *  without seamTurns) */
   noCutColH?: () => number,
 ) {
   if (
@@ -2589,7 +2724,12 @@ function _placeParaBlock(
     place(-pad)
   }
   const pushWhole = (): void => {
-    if (!pageEmpty()) newPagePastPad()
+    // the next column can sit below a continuous break too: move on until the
+    // paragraph fits or the column top is fresh
+    for (let turns = 0; !pageEmpty() && turns < 64; turns++) {
+      newPagePastPad()
+      if (fits(totalH - spaceAfterPx - lead)) break
+    }
     place(totalH)
   }
 
@@ -2724,10 +2864,17 @@ function _placeParaBlock(
     splitLine = -1
   }
 
-  // equal-width column seam: the mixed-column painter places blocks whole into
-  // the column containing their top (column-layout v1), so a line cut here has
-  // no paint realization — the head column's tail runs under the seam band and
-  // the next column opens with a hole where the tail was reserved. Push the
+  // Word 2013+ (useWord2013TrackBottomHyphenation) ends no page on a hyphenated
+  // word: the line moves on with the rest of the paragraph, under the same
+  // orphan minimum (a manuscript's Word print PDF: 8 pages leave that line's room empty,
+  // none of 32 ends in a hyphen)
+  if (splitLine > 0 && lineBoxes[splitLine - 1].hyphenEnd) {
+    splitLine = bottomLineWhole(lineBoxes, splitLine, widowOn ? 2 : 1)
+  }
+
+  // equal-width column seam without a paint realization for a line cut (see
+  // noCutColH): the head column's tail would run under the seam band and the
+  // next column open with a hole where the tail was reserved. Push the
   // paragraph whole instead when it fits an empty column of this region
   // (otherwise the cut stays: a push could never fit and would only recreate
   // the overflow). Unequal-width cuts stay: columnLineSplits paints those.

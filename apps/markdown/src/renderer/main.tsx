@@ -4,6 +4,7 @@ import App from './App'
 import { LocaleProvider } from './i18n/locale'
 import type { DocTheme, UiTheme } from '../shared/ipc'
 import '@genoffice/ui/tokens.css'
+import '@genoffice/ui/word-glyph.css'
 import '@genoffice/ui/screentip.css'
 import '@genoffice/ui/ai-model-picker.css'
 import '@genoffice/ui/ai-queue-strip.css'
@@ -12,27 +13,25 @@ import '@genoffice/ui/ai-skills.css'
 import '@genoffice/ui/dropdown.css'
 import '@genoffice/ui/find-panel.css'
 import '@genoffice/ui/ribbon-collapse.css'
+import '@genoffice/ui/ribbon-edge-scroll.css'
 import '@genoffice/ui/markdown.css'
 import '@genoffice/ui/ai-panel-prefs.css'
 import '@genoffice/ui/ai-scope-quote.css'
+import '@genoffice/ui/ai-panel-look.css'
+import '@genoffice/ui/ai-composer.css'
 import '@genoffice/ui/image-viewer.css'
 import 'katex/dist/katex.min.css'
 import './styles.css'
 import './markdown-themes.css'
-import { applyAiPanelPrefs, installScreenTips } from '@genoffice/ui'
-import type { MarkdownTheme } from '../shared/markdown-theme'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@genoffice/ui'
+import { applyMarkdownTheme } from './user-theme'
 
 installScreenTips()
+installDialogDrag()
 
 function applyTheme(theme: UiTheme): void {
   if (theme === 'system') document.documentElement.removeAttribute('data-theme')
   else document.documentElement.setAttribute('data-theme', theme)
-}
-
-function applyMarkdownTheme(theme: MarkdownTheme): void {
-  // a picked paper theme overrides the light/dark document theme for the paper
-  if (theme === 'default') document.documentElement.removeAttribute('data-markdown-theme')
-  else document.documentElement.setAttribute('data-markdown-theme', theme)
 }
 
 function applyDocumentTheme(theme: DocTheme): void {
@@ -52,7 +51,7 @@ void (async () => {
   document.documentElement.dir = htmlDir(lang)
   applyTheme(theme)
   applyDocumentTheme(docTheme ?? 'follow')
-  applyMarkdownTheme(mdTheme)
+  void applyMarkdownTheme(mdTheme)
   window.markdownApi.onThemeChanged(applyTheme)
   window.markdownApi.onDocumentThemeChanged?.(applyDocumentTheme)
   await window.markdownApi

@@ -75,6 +75,7 @@ export const it = {
   aiNameFile: 'Assegna un nome con IA…',
   ribbonCollapse: 'Riduci a icona la barra multifunzione',
   ribbonExpand: 'Espandi la barra multifunzione',
+  ribbonCompact: 'Barra multifunzione compatta (solo icone)',
   ribbonGroupInsert: 'Inserisci',
   editText: 'Modifica testo',
   fontSize: 'Dimensione carattere',
@@ -181,4 +182,6 @@ export const it = {
   presentInTab: 'In questa scheda',
   presentFullscreen: 'Schermo intero',
   presentNewTab: 'Nuova scheda',
+  base64Badge: '[dati Base64 · {size}]',
+  base64Tooltip: 'Dati Base64 (circa {size})',
 } satisfies Record<keyof typeof zh, string>

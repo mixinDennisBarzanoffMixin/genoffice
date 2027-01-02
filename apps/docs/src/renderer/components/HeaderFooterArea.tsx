@@ -14,15 +14,18 @@ import {
   enforceStaticLineRules,
   hyphenPieces,
 } from '../editor/hyphenation-static'
-import { HyphenatedText } from './HyphenatedText'
 import { spellcheckEnabled } from '../spellcheck-pref'
 import {
+  hfRtlSeparators,
+  hfTextParts,
+  type HfTextPart,
   hfCellGeometry,
   hfAnchoredImgStyle,
   hfRowBoxLeftPx,
   hfCellParaBox,
   hfImageHangsOnPara,
   hfCellSegStyle,
+  hfCellTabLineBox,
   hfCellTabLines,
   hfPictureOnlyLine,
   hfVSpanBodyStyle,
@@ -35,7 +38,7 @@ import {
   hfRowStyle,
   hfRunFace,
   hfSegHasImage,
-  hfSegLeftCss,
+  hfSegPosStyle,
   hfTabLeadNeedsStrut,
   hfTabSegImageHeightPx,
   hfStripColumnPx,
@@ -60,12 +63,13 @@ import { fromHfParagraph, toStyleRecord } from '../editor/para-layout-spec'
 import { hfEditablePara, mountHfEditor, type HfEditorHandle } from '../editor/hf-editor'
 import { dkStyleProps } from '../editor/dark-page'
 import { INLINE_RULE_CLASS, inlineRuleStyle } from '../editor/inline-rule'
-import { runPictureCropStyle } from '../editor/image-rotation'
+import { runPicturePaintStyle } from '../editor/image-rotation'
 import { textColorValue } from '../editor/text-color'
 import { declStyle, textFillDecls } from '../editor/text-effects'
 import { textOutlineCssValue } from '../editor/text-outline'
 import { fontKerningCss, runLetterSpacingCss } from '../line-metrics'
 import { cssRunFontFamily } from '../text-layout/font-rules'
+import { RTL_SEPARATOR_CLASS } from '../text-layout/inline-segments'
 
 export interface HfValue {
   text: string
@@ -76,6 +80,25 @@ export interface HfValue {
 function runRevClass(run: Run): string | undefined {
   const cls = [run.ins && 'doc-ins', run.del && 'doc-del'].filter(Boolean).join(' ')
   return cls || undefined
+}
+
+function TextParts({ parts }: { parts: readonly HfTextPart[] }) {
+  return (
+    <>
+      {parts.map((part, i) => (
+        <React.Fragment key={i}>
+          {part.shy && <span className="doc-shy" />}
+          {part.sep ? (
+            <span className={RTL_SEPARATOR_CLASS} style={{ unicodeBidi: 'isolate' }}>
+              {part.text}
+            </span>
+          ) : (
+            part.text
+          )}
+        </React.Fragment>
+      ))}
+    </>
+  )
 }
 
 function runStyle(run: Run): React.CSSProperties {
@@ -265,16 +288,15 @@ export function HeaderFooterArea({
   const hasBoxes = boxGeom != null && paras.some((p) => p.box)
   const firstEditable = hfEditorSlot(paras)
   const rowGeom = hfRowGeomOf(kind, boxGeom)
-  const indOver = hfIndentOverhangPx(paras, rowGeom)
   const inkOver = hfInkOverhangPx(paras)
-  const tabOver = Math.max(
-    hfRowRightOverhangPx(paras, rowGeom),
-    ...paras.map((p) =>
-      p.cells
+  const tabOverOf = (bidi: boolean) =>
+    paras.map((p) =>
+      p.cells || !!p.bidi !== bidi
         ? 0
-        : hfTabOverflowPx(hfTabLines(p, display, hfStripColumnPx(boxGeom)) ?? [], boxGeom),
-    ),
-  )
+        : hfTabOverflowPx(hfTabLines(p, display, hfStripColumnPx(boxGeom)) ?? [], boxGeom, bidi),
+    )
+  const indOver = Math.max(hfIndentOverhangPx(paras, rowGeom), ...tabOverOf(true))
+  const tabOver = Math.max(hfRowRightOverhangPx(paras, rowGeom), ...tabOverOf(false))
   return (
     <div
       ref={rootRef}
@@ -320,7 +342,8 @@ export function HeaderFooterArea({
                 alt=""
                 draggable={false}
                 style={{
-                  ...(img.widthPx ? { width: img.widthPx } : {}),
+                  // the size the file gives is the size drawn, past the margin when wider (Word)
+                  ...(img.widthPx ? { width: img.widthPx, maxWidth: 'none', flexShrink: 0 } : {}),
                   ...(img.heightPx ? { height: img.heightPx } : {}),
                 }}
               />
@@ -389,6 +412,25 @@ export function HfContent({
   const runSpans = (runs: Run[], imgClass: string) => {
     const texts = runs.map((run) => display(run.text))
     const pieces = hyphenPieces(texts)
+    const seps = hfRtlSeparators(runs, texts)
+    const picture = (run: Run) => {
+      if (!run.image || run.image.rule) return null
+      const img = (
+        <img
+          className={imgClass}
+          src={run.image.vectorUrl ?? run.image.dataUrl}
+          alt=""
+          draggable={false}
+          style={{
+            ...(run.image.widthPx ? { width: run.image.widthPx } : {}),
+            ...(run.image.heightPx ? { height: run.image.heightPx } : {}),
+            ...runPicturePaintStyle(run.image),
+          }}
+        />
+      )
+      // a tracked picture takes the cue of the editable one
+      return run.ins || run.del ? <span className="doc-inline-pic">{img}</span> : img
+    }
     return runs.map((run, l) => (
       <span key={l} className={runRevClass(run)} style={runStyle(run)}>
         {run.image?.rule && (
@@ -400,20 +442,12 @@ export function HfContent({
             })}
           />
         )}
-        {run.image && !run.image.rule && (
-          <img
-            className={imgClass}
-            src={run.image.vectorUrl ?? run.image.dataUrl}
-            alt=""
-            draggable={false}
-            style={{
-              ...(run.image.widthPx ? { width: run.image.widthPx } : {}),
-              ...(run.image.heightPx ? { height: run.image.heightPx } : {}),
-              ...runPictureCropStyle(run.image),
-            }}
-          />
+        {picture(run)}
+        {(pieces && pieces[l].length > 1) || seps[l].length > 0 ? (
+          <TextParts parts={hfTextParts(texts[l], pieces?.[l], seps[l])} />
+        ) : (
+          texts[l]
         )}
-        {pieces && pieces[l].length > 1 ? <HyphenatedText pieces={pieces[l]} /> : texts[l]}
       </span>
     ))
   }
@@ -451,6 +485,7 @@ export function HfContent({
                   )
                 }
                 return tabLines.map((line, m) => {
+                  const lineBox = hfCellTabLineBox(props, m < tabLines.length - 1)
                   const box = hfCellParaBox(
                     props,
                     { first: m === 0, last: m === tabLines.length - 1 },
@@ -460,10 +495,10 @@ export function HfContent({
                   return (
                     <div
                       key={`${k}-${m}`}
-                      className={['page-hf-cell-para page-hf-tabbed', ...box.classes].join(' ')}
+                      className={[lineBox.className, ...box.classes].join(' ')}
                       style={{
                         ...box.style,
-                        textAlign: 'left',
+                        textAlign: lineBox.textAlign,
                         ...(line.minHeightPt ? { minHeight: `${line.minHeightPt}pt` } : {}),
                       }}
                     >
@@ -472,7 +507,7 @@ export function HfContent({
                         <span
                           key={`t${n}`}
                           className={`page-hf-tabseg page-hf-tabseg-${seg.anchor}`}
-                          style={hfCellSegStyle(seg)}
+                          style={hfCellSegStyle(seg, props?.bidi)}
                         >
                           {spans(seg.runs)}
                         </span>
@@ -536,12 +571,12 @@ export function HfContent({
           const leadIndent = hfLeadIndentCss(tabbed)
           return {
             ...(tabbed.minHeightPt ? { minHeight: `${tabbed.minHeightPt}pt` } : {}),
-            ...(tabbed.flow ? {} : { textAlign: 'left' }),
+            ...(tabbed.flow ? {} : { textAlign: para.bidi ? 'right' : 'left' }),
             ...(leadIndent ? { textIndent: leadIndent } : {}),
           }
         }
         const lineClass = (tabbed: HfTabLayout) =>
-          `page-hf-tabbed${tabbed.flow ? ' page-hf-tabbed-flow' : ''}`
+          `page-hf-tabbed${para.bidi ? ' page-hf-tabbed-rtl' : ''}${tabbed.flow ? ' page-hf-tabbed-flow' : ''}`
         const segImgH = (tabbed: HfTabLayout) => hfTabSegImageHeightPx(tabbed)
         const lineContent = (tabbed: HfTabLayout) => (
           <>
@@ -560,7 +595,7 @@ export function HfContent({
               <span
                 key={`t${k}`}
                 className={`page-hf-tabseg page-hf-tabseg-${seg.anchor}${hfSegHasImage(seg) ? ' page-hf-tabseg-img' : ''}`}
-                style={{ left: hfSegLeftCss(seg, tabbed) }}
+                style={hfSegPosStyle(seg, tabbed, para.bidi)}
               >
                 {runSpans(seg.runs, 'page-hf-run-img')}
               </span>

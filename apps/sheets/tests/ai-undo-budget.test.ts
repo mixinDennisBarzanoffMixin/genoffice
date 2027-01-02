@@ -36,7 +36,8 @@ describe('AI bulk-apply undo budget', () => {
     aiBulkUndoGate.dropped = false
     aiBulkUndoGate.cells = 0
     aiBulkUndoGate.pushed = 0
-    aiBulkUndoGate.unit = null
+    aiBulkUndoGate.unitId = 'wb'
+    aiBulkUndoGate.entry = null
   })
 
   it('counts payload cells with a bounded walk', () => {
@@ -55,10 +56,13 @@ describe('AI bulk-apply undo budget', () => {
         item,
       )
     aiBulkUndoGate.active = true
+    push({ unitID: 'cell-editor', undoMutations: [], redoMutations: [] })
     push(setRangeItem(500))
     push(setRangeItem(500))
-    expect(stack.length).toBe(2)
+    expect(stack.length).toBe(3)
     expect(aiBulkUndoGate.dropped).toBe(false)
+    // the reply's roll-back pins the entry the batch began with
+    expect(aiBulkUndoGate.entry).toBe(stack[1])
   })
 
   it('discards the whole batch once the cumulative payload crosses the budget', () => {
@@ -76,6 +80,7 @@ describe('AI bulk-apply undo budget', () => {
     push(setRangeItem(10))
     expect(stack.length).toBe(0)
     expect(aiBulkUndoGate.dropped).toBe(true)
+    expect(aiBulkUndoGate.entry).toBeNull()
     // Later chunks of the same batch stay dropped.
     push(setRangeItem(10))
     expect(stack.length).toBe(0)
@@ -108,13 +113,7 @@ describe('AI bulk-apply undo budget', () => {
     const service = {
       ...fakeService(stack),
       _batchingStatus: new Map([['wb', 0]]),
-      _tryBatchingElements(
-        item: { undoMutations: string[]; redoMutations: string[] },
-        next: { undoMutations: string[]; redoMutations: string[] },
-      ) {
-        item.redoMutations.push(...next.redoMutations)
-        item.undoMutations.push(...next.undoMutations)
-      },
+      _tryBatchingElements: Reflect.get(LocalUndoRedoService.prototype, '_tryBatchingElements'),
     }
     const push = (undoMutations: string[], redoMutations: string[]) =>
       (LocalUndoRedoService.prototype.pushUndoRedo as (i: unknown) => void).call(service, {
@@ -123,7 +122,7 @@ describe('AI bulk-apply undo budget', () => {
         redoMutations,
       })
     aiBulkUndoGate.active = true
-    aiBulkUndoGate.unit = 'wb'
+    aiBulkUndoGate.unitId = 'wb'
     push(['a1', 'a2'], ['ra1'])
     push(['b1', 'b2'], ['rb1'])
     push(['c1'], ['rc1'])

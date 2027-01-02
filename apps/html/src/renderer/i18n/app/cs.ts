@@ -59,6 +59,7 @@ export const cs = {
   aiNameFile: 'Pojmenovat pomocí AI…',
   ribbonCollapse: 'Sbalit pás karet',
   ribbonExpand: 'Rozbalit pás karet',
+  ribbonCompact: 'Kompaktní pás karet (pouze ikony)',
   ribbonGroupInsert: 'Vložit',
   editText: 'Upravit text',
   fontSize: 'Velikost písma',
@@ -176,4 +177,6 @@ export const cs = {
   replace: 'Nahradit',
   replaceAll: 'Nahradit vše',
   findTip: 'Najít a nahradit (⌘F)',
+  base64Badge: '[Base64 data · {size}]',
+  base64Tooltip: 'Data Base64 (cca {size})',
 } satisfies Record<keyof typeof zh, string>

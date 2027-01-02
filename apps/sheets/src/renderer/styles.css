@@ -2,12 +2,17 @@
  * Chrome tokens (surface/text/border/…, AI panel --color-*) come from
  * @genoffice/ui/tokens.css; nothing here may shadow those names. */
 :root {
-  --excel-green: #217346;
-  --excel-green-dark: #185c37;
+  /* the Sheets app icon's green (shell tab / file-xlsx badge), so the selected
+     tab and toggled controls wear the same green as the icon */
+  --excel-green: #4fa16b;
+  --excel-green-dark: #43895b;
   --excel-green-soft: #e9f3ed;
   --accent: var(--excel-green);
   --accent-dark: var(--excel-green-dark);
   --accent-soft: var(--excel-green-soft);
+  /* the flat Office band (Docs' #f5f5f5 / dark #1a1a1a): every Sheets rule that
+     paints the frame (tab row, ribbon, status bar) reads it */
+  --ribbon-frame-bg: var(--ribbon-band-bg);
 
   --surface-hover: #edf1ee;
   /* ribbon toggle states match the slides ribbon (--hover / --active-bg):
@@ -20,7 +25,8 @@
   --radius-small: var(--radius-4);
   --radius-medium: var(--radius-6);
   --shadow-panel: 0 8px 24px rgb(0 0 0 / 10%);
-  --shadow-modal: 0 3px 30px rgb(0 0 0 / 8%);
+  /* a dialog stands on the undimmed sheet: Docs' modal shadow and hairline */
+  --shadow-modal: 0 12px 40px rgb(0 0 0 / 22%), 0 0 0 1px rgb(0 0 0 / 8%);
 
   /* sheets-local chrome shades */
   --sheets-error: #b3261e;
@@ -29,9 +35,6 @@
   --sheets-ai-error-bg: rgb(198 40 40 / 8%);
   --sheets-notice-border: rgb(33 115 70 / 25%);
   --sheets-statusbar-bg: #f3f4f6;
-  /* Excel-style header: grey chrome around a raised white ribbon card */
-  --sheets-chrome-bg: #eeeff1;
-  --sheets-ribbon-card-shadow: 0 1px 3px rgb(0 0 0 / 10%), 0 0 0 1px rgb(0 0 0 / 5%);
   --sheets-statusbar-border: #e1e4e8;
   --sheets-statusbar-hover: rgb(0 0 0 / 8%);
   --sheets-zoom-slider: #8a8886;
@@ -80,8 +83,6 @@
   --sheets-toast-ink: #fff;
   --sheets-toast-ok: #34c759;
   --sheets-on-accent-hover: rgb(255 255 255 / 22%);
-  --sheets-mask-bg: rgb(0 0 0 / 50%);
-  --sheets-mask-bg-strong: rgb(0 0 0 / 50%);
   --sheets-shadow-drop: 0 6px 20px rgb(0 0 0 / 14%), 0 1px 3px rgb(0 0 0 / 8%);
   --sheets-shadow-menu: 0 6px 20px rgb(0 0 0 / 18%);
   --sheets-shadow-pane: 0 4px 18px rgb(0 0 0 / 12%);
@@ -91,7 +92,12 @@
   --sheets-shadow-badge: 0 2px 6px rgb(74 92 255 / 25%);
   --sheets-shadow-slicer: 0 6px 18px rgb(15 40 30 / 14%);
   --sheets-shadow-toast: 0 4px 16px rgb(0 0 0 / 18%);
-  --sheets-shadow-composer: 0 6px 30px rgb(0 0 0 / 8%);
+  /* View ▸ Page Layout: the desk the pages lie on, and their rulers */
+  --sheets-page-layout-bg: #e4e4e4;
+  --sheets-page-shadow: 0 1px 4px rgb(0 0 0 / 22%);
+  --sheets-ruler-bg: #ffffff;
+  --sheets-ruler-margin: #d6d6d6;
+  --sheets-ruler-ink: #6b6b6b;
 
   /* Same stack as docs/slides — an Inter fallback here made ribbon labels
      render in a different face than the other apps on machines with Inter */
@@ -115,14 +121,13 @@
   --ribbon-active: #454545;
   --focus: rgb(52 168 83 / 40%);
   --shadow-panel: 0 8px 24px rgb(0 0 0 / 45%);
+  --shadow-modal: 0 20px 50px rgb(0 0 0 / 65%), 0 0 0 1px rgb(255 255 255 / 10%);
   --sheets-error: #e57373;
   --sheets-ai-error: #f28b82;
   --sheets-ai-error-border: rgb(242 139 130 / 45%);
   --sheets-ai-error-bg: rgb(242 139 130 / 12%);
   --sheets-notice-border: rgb(52 168 83 / 35%);
   --sheets-statusbar-bg: #252525;
-  --sheets-chrome-bg: #1a1a1a;
-  --sheets-ribbon-card-shadow: 0 0 0 1px rgb(255 255 255 / 8%);
   --sheets-statusbar-border: #3a3a3a;
   --sheets-statusbar-hover: rgb(255 255 255 / 10%);
   --sheets-zoom-slider: #777;
@@ -137,6 +142,11 @@
   --sheets-validation-prompt-border: #8f8663;
   --sheets-validation-prompt-ink: #f2ecd0;
   --sheets-validation-prompt-shadow: rgb(0 0 0 / 45%);
+  --sheets-page-layout-bg: #1b1b1b;
+  --sheets-page-shadow: 0 1px 6px rgb(0 0 0 / 70%);
+  --sheets-ruler-bg: #2b2b2b;
+  --sheets-ruler-margin: #3c3c3c;
+  --sheets-ruler-ink: #a3a3a3;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -149,13 +159,12 @@
     --ribbon-active: #454545;
     --focus: rgb(52 168 83 / 40%);
     --shadow-panel: 0 8px 24px rgb(0 0 0 / 45%);
+    --shadow-modal: 0 20px 50px rgb(0 0 0 / 65%), 0 0 0 1px rgb(255 255 255 / 10%);
     --sheets-error: #e57373;
     --sheets-ai-error: #f28b82;
     --sheets-ai-error-border: rgb(242 139 130 / 45%);
     --sheets-ai-error-bg: rgb(242 139 130 / 12%);
     --sheets-notice-border: rgb(52 168 83 / 35%);
-    --sheets-chrome-bg: #1a1a1a;
-    --sheets-ribbon-card-shadow: 0 0 0 1px rgb(255 255 255 / 8%);
     --sheets-statusbar-bg: #252525;
     --sheets-statusbar-border: #3a3a3a;
     --sheets-statusbar-hover: rgb(255 255 255 / 10%);
@@ -171,6 +180,11 @@
     --sheets-validation-prompt-border: #8f8663;
     --sheets-validation-prompt-ink: #f2ecd0;
     --sheets-validation-prompt-shadow: rgb(0 0 0 / 45%);
+    --sheets-page-layout-bg: #1b1b1b;
+    --sheets-page-shadow: 0 1px 6px rgb(0 0 0 / 70%);
+    --sheets-ruler-bg: #2b2b2b;
+    --sheets-ruler-margin: #3c3c3c;
+    --sheets-ruler-ink: #a3a3a3;
   }
 }
 
@@ -413,19 +427,37 @@ textarea:disabled {
   color: var(--text-muted);
 }
 
+/* Queries & Connections: a row that can refresh here ends with a Refresh button. */
+.queries-list li {
+  display: flex;
+}
+
+.queries-list li > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.queries-list .query-refresh {
+  flex: none;
+  width: auto;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .excel-header {
   position: relative;
   z-index: 10;
   /* same divider weight as the docs/slides ribbons: their --border-strong, no drop shadow */
   border-bottom: 1px solid var(--border-strong);
   /* Excel's grey chrome; the ribbon band sits on it as a raised card */
-  background: var(--sheets-chrome-bg);
+  background: var(--ribbon-frame-bg);
 }
 
 .excel-header .ribbon {
   margin: 2px 8px 6px;
   border-radius: 8px;
-  box-shadow: var(--sheets-ribbon-card-shadow);
+  box-shadow: var(--ribbon-card-shadow);
 }
 
 /* The ribbon's dropdown popovers render inside this header, so their z-index
@@ -448,8 +480,12 @@ textarea:disabled {
  * Manager, Pivot, Consolidate, Subtotal, Advanced Filter and Insert Function,
  * all under .dialog-backdrop (z-index: 40) — and "dialogs always dismiss the
  * popover first" covers only dialogs opened FROM a popover, not popovers
- * opened INSIDE a dialog. */
-.excel-header:has(.menu-select-drop, .sheets-color-pop) {
+ * opened INSIDE a dialog. A folded group's popup is hosted here as well. */
+.excel-header:has(
+  .menu-select-drop,
+  .sheets-color-pop,
+  .ribbon-group.ribbon-collapsed[data-group-open]
+) {
   z-index: 1500;
 }
 
@@ -462,7 +498,7 @@ textarea:disabled {
   /* same tab-row metrics as PowerPoint's ribbon (slides app): 5px top inset, no
      bottom padding, no divider line — the row blends into the band below */
   padding: 5px 10px 0;
-  background: var(--sheets-chrome-bg);
+  background: var(--ribbon-frame-bg);
   /* the tab row doubles as the frameless-window drag region */
   -webkit-app-region: drag;
   user-select: none;
@@ -550,15 +586,15 @@ html.genoffice-popover-open .ribbon-tabs {
   cursor: default;
 }
 
-/* AutoSave toggle in the tab row — same knob as the docs/slides ribbons,
-   with the Excel-green accent. */
+/* AutoSave leads the tab row, as in Office: label, then knob */
 .autosave-toggle {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   cursor: pointer;
-  margin-left: 4px;
-  margin-right: 4px;
+  margin-left: 8px;
+  margin-right: 6px;
   -webkit-app-region: no-drag;
   user-select: none;
 }
@@ -603,13 +639,11 @@ html.genoffice-popover-open .ribbon-tabs {
   white-space: nowrap;
 }
 
-.workbook-status {
-  max-width: min(360px, 30vw);
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* a narrow window gives the tabs the room: the knob stays, its tip names it */
+@media (max-width: 960px) {
+  .autosave-text {
+    display: none;
+  }
 }
 
 /* Hovering a tab tints the label, it doesn't paint a box */
@@ -647,7 +681,8 @@ html.genoffice-popover-open .ribbon-tabs {
 .ribbon {
   display: flex;
   align-items: stretch;
-  gap: 2px;
+  /* no gap of its own: the room between groups is the .ribbon-sep cell */
+  gap: 0;
   /* ribbon text ink, a touch off the app's --text — same shade
      as the .inline-tools glyphs */
   color: var(--text-primary);
@@ -687,31 +722,30 @@ html.genoffice-popover-open .ribbon-tabs {
   display: flex;
   align-items: center;
   flex: 0 0 auto;
-  padding: 2px 8px;
-}
-
-/* group separator: a hairline inset from the band's top/bottom, like the slides
-   ribbon's .ribbon-sep (a plain border-right would span the full 80px band).
-   The 2px inset matches the groups' vertical padding, so the line spans exactly
-   the tallest group content (the two 30px rows) — same inset across all three
-   apps. */
-.ribbon-group::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  right: 0;
-  bottom: 2px;
-  width: 1px;
-  background: var(--border);
-}
-
-/* The AI group leads the band in every app: 4px side padding like the
-   docs/slides .ribbon-group, so the AI Copilot mark sits at the same x. */
-.ribbon-group:has(.ai-entry) {
+  /* the docs/slides group inset, so the Genspark mark that leads the band sits
+     at the same x in every app */
   padding: 2px 4px;
 }
 
-.ribbon-group:last-child::after {
+/* The cell between two groups, the Docs band's .ribbon-sep with its numbers:
+   16px wide with the rule in its middle, so one group's content stands 24px
+   from the next and the rule has the same room on both sides. It is the one
+   thing on the row that may shrink, and it gives room back (down to 13px)
+   before anything overflows, so ribbon-fit's ladder starts only once the cells
+   are at their smallest. RibbonGroup renders one after every group; a cell
+   with no group after it is not shown.
+   The 2px inset matches the groups' vertical padding, so the line spans exactly
+   the tallest group content (the two 30px rows) — same inset across all three
+   apps. */
+.ribbon-sep {
+  --ribbon-rule: var(--border);
+  flex: 0 1 16px;
+  min-width: 13px;
+  margin: 2px 0;
+  background: linear-gradient(var(--ribbon-rule), var(--ribbon-rule)) center / 1px 100% no-repeat;
+}
+
+.ribbon-sep:not(:has(~ .ribbon-group)) {
   display: none;
 }
 
@@ -868,6 +902,32 @@ html.genoffice-popover-open .ribbon-tabs {
   background: transparent;
 }
 
+/* AI Check / AI Analyze: two slim rows beside the tall Genspark entry. */
+.ai-stack {
+  display: grid;
+  gap: 2px;
+  align-content: center;
+}
+
+.ribbon-tool.as-button.ai-entry.ai-mini {
+  min-width: 0;
+  height: 28px;
+  gap: 6px;
+  padding: 2px 8px 2px 4px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.ribbon-tool.ai-mini .tool-icon-row {
+  display: contents;
+}
+
+.ribbon-tool.ai-entry.ai-mini .ai-feature-icon,
+.ribbon-tool.ai-entry.ai-mini .ai-feature-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
 /* ---- Compact ribbon (⌥⌘K / Ctrl+Alt+K), docs parity, see #362 ----
  * The middle density: the band stays and every command stays reachable, it
  * just drops the tall buttons to icon-only on a shorter band. The band keeps
@@ -876,14 +936,12 @@ html.genoffice-popover-open .ribbon-tabs {
  * Small icon-beside-label rows keep their labels, like the docs compact band.
  */
 .ribbon-compact .ribbon {
-  /* Two px taller than the docs/slides/pdf band. This header's rows sit on
-     * .5px offsets, and against the 5px classic scrollbar lane Chromium rounds
-     * the scrolled content up: a 45px band offered 40, a 46px band measured
-     * 41 on macOS but still read scrollHeight 43 on Linux, where the Review
-     * tab's letterform glyphs (🧮 U+6587 🗨) sit on font-metric fractions no other
-     * tab hits. 48px gives the rounded content room without moving anything
-     * inside the band. */
-  height: 48px;
+  /* The shared compact band (RIBBON_BAND_COMPACT, the Docs / Slides / PDF
+     45px). It used to be 48px because the Review tab's letterform glyphs
+     (🧮 U+6587 🗨) sat on font-metric fractions on Linux and read a pixel or
+     two of overflow; every glyph is a sized SVG now and the scrollbar lane is
+     gone, so the band takes the suite's height. */
+  height: 45px;
   padding-top: 5px;
   padding-bottom: 1px;
   /* Linux fallback fonts carry emoji and CJK glyphs on line boxes up to
@@ -924,9 +982,9 @@ html.genoffice-popover-open .ribbon-tabs {
   border: 0;
 }
 
-/* Groups centre on the shorter band. */
+/* Groups centre on the shorter band, with the Docs compact band's 3px inset. */
 .ribbon-compact .ribbon-group {
-  padding: 0 4px;
+  padding: 0 3px;
 }
 
 /* Stacked rows become single rows — the docs treatment of .rb-col: the font
@@ -947,11 +1005,29 @@ html.genoffice-popover-open .ribbon-tabs {
   grid-auto-flow: column;
 }
 
+/* Home's stacked rows (AutoSum / Fill / Clear, AI Check / AI Analyze) run
+ * side by side on the short band, and the split Paste drops its label like
+ * every other tall button. */
+.ribbon-compact .mini-stack,
+.ribbon-compact .ai-stack {
+  grid-auto-flow: column;
+}
+
+.ribbon-compact .split-large-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* The Insert tab's chart-type cluster is a 3×3 grid of 17px cells (53px
  * tall); transposed to two rows it fits with room to spare. */
 .ribbon-compact .chart-grid {
   grid-template-columns: none;
-  grid-template-rows: repeat(2, auto);
+  grid-template-rows: auto;
   grid-auto-flow: column;
 }
 
@@ -1045,15 +1121,9 @@ html.genoffice-popover-open .ribbon-tabs {
     display: none;
   }
 
-  .ribbon {
-    gap: 1px;
-    /* keep the 6px 12px band padding: docs/slides never compact it, and a
-       narrower inset shifts the shared AI Copilot entry 2px when switching apps */
-  }
-
-  .ribbon-group {
-    padding: 2px 6px;
-  }
+  /* the band padding and the room between groups stay as they are: docs/slides
+     never narrow them by window width (a narrower inset shifts the shared
+     Genspark entry when switching apps); ribbon-fit's tight band does that */
 
   .number-format {
     min-width: 60px;
@@ -1107,6 +1177,152 @@ html.genoffice-popover-open .ribbon-tabs {
 .tool-stack button.is-active,
 .tool-stack button.is-active:hover {
   background: var(--ribbon-active);
+}
+
+/* Home's Clipboard column carries Excel's labels beside the glyphs. */
+.tool-stack.labeled button {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px 0 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tool-stack.labeled .tool-symbol {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+
+/* Excel's split Paste: the glyph pastes, the caret opens Paste Special.
+   The pair shares the tall button's hover plate; the caret half darkens on
+   its own so the two targets read apart. */
+.ribbon-tool.large.split-large .tool-icon-row {
+  gap: 0;
+  padding: 0;
+}
+
+.split-large-main,
+.split-large-label {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.split-large-main {
+  display: grid;
+  align-self: stretch;
+  place-items: center;
+  padding: 3px 1px 3px 4px;
+}
+
+.split-large-caret {
+  position: relative;
+  display: grid;
+  align-self: stretch;
+  place-items: center;
+  width: 14px;
+  border-radius: 0 4px 4px 0;
+}
+
+.split-large-caret:hover {
+  background: var(--ribbon-active);
+}
+
+/* Tall buttons as Excel draws them: icon on top, a label allowed two lines
+   ("Conditional / Formatting", "Recently / Used"), so a band of them stays
+   narrow enough to keep the small buttons' labels. The label box always
+   reserves both lines so one- and two-line buttons keep their icons level;
+   a single long word widens the box rather than spilling. The Genspark
+   entries keep the one-line metrics they share with Docs and Slides, and
+   the compact band keeps its own. */
+.excel-header:not(.ribbon-compact) .ribbon-tool.large:not(.ai-entry) {
+  /* Docs' big button (.rb-big): 3px over the plate, 5px plate to caption; it
+     stands 3px down so plate and first caption line sit on Docs' lines
+     (glyph 47px, caption ink 86.5px in the window) */
+  top: 3px;
+  justify-content: flex-start;
+  gap: 5px;
+  /* Docs' 7px side padding, and no minimum width: the button hugs its plate
+     and caption, so neighbours stand 16px apart ink to ink (7 + the 2px gap
+     + 7) whatever their captions, as .rb-big does */
+  min-width: 0;
+  padding: 3px 7px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large:not(.ai-entry) .tool-icon-row {
+  flex: 0 0 auto;
+  padding-block: 1px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large:not(.ai-entry) strong {
+  display: block;
+  min-width: min-content;
+  max-width: 64px;
+  min-height: 2.2em;
+  font-size: 11px;
+  line-height: 1.1;
+  /* centred line by line ("Page / Layout"): button elements otherwise take
+     the .as-button left alignment */
+  text-align: center;
+  white-space: normal;
+  text-wrap: balance;
+  /* a caption breaks between words only. Chinese and Japanese names have no
+     spaces and were cut in two wherever they passed 64px: the two short lines
+     stood in the middle of a box that stayed 64px wide, so the button was up
+     to 39px wider than its ink and its neighbours looked spaced out. They stay
+     on one line, as Docs' captions do, and the button hugs them. */
+  word-break: keep-all;
+}
+
+/* A pressed tall button (the current view, Split while on, the current
+   chart type, Filter / Show Comments / Watch Window while on) presses its
+   glyph plate only — see the "pressed large button" rule further down. */
+
+/* AutoSum / Fill / Clear: three slim rows beside the tall Editing buttons. */
+.inline-tools.mini-stack {
+  display: grid;
+  gap: 1px;
+  align-content: center;
+  justify-items: start;
+}
+
+.inline-tools.mini-stack button,
+.inline-tools.mini-stack .color-tool-caret,
+.mini-stack .menu-select > .select-like {
+  height: 20px;
+}
+
+.mini-stack .menu-select > .select-like {
+  border: none;
+  background: transparent;
+  padding: 0 6px 0 4px;
+}
+
+.mini-stack .menu-select > .select-like:hover {
+  background: var(--ribbon-hover);
+}
+
+/* hairline between clusters of one control row (B I U | borders | fill) */
+.inline-tools .inline-sep {
+  display: block;
+  width: 1px;
+  min-width: 0;
+  height: 18px;
+  margin: 0 2px;
+  padding: 0;
+  border-radius: 0;
+  background: var(--border);
+  cursor: default;
+}
+
+.inline-tools .inline-sep:hover {
+  background: var(--border);
 }
 
 .inline-tools button.labeled {
@@ -1438,12 +1654,13 @@ html.genoffice-popover-open .ribbon-tabs {
  * compact density (⌥⌘K) keeps its own tuned metrics. Only horizontal values
  * change, so the 80px band height is untouched. */
 .excel-header:not(.ribbon-compact) .ribbon.ribbon-tight {
-  gap: 0;
   padding-inline: 6px;
 }
 
-.excel-header:not(.ribbon-compact) .ribbon-tight > .ribbon-group:not(:has(.ai-entry)) {
-  padding-inline: 5px;
+/* the cells may shrink to 8px: 16px from one group's content to the next, the
+   Docs tight band's minimum */
+.excel-header:not(.ribbon-compact) .ribbon-tight > .ribbon-sep {
+  min-width: 8px;
 }
 
 .excel-header:not(.ribbon-compact) .ribbon-tight .ribbon-tool.large,
@@ -1690,13 +1907,17 @@ html.genoffice-popover-open .ribbon-tabs {
   align-content: center;
 }
 
-/* The View tab's Show group holds five toggles. Stacked in one column they
-   need 83px and the ribbon band has 75px, so the last one — the
-   cross-highlight toggle — was sliced off by the band's overflow clip.
-   Two columns fit with room to spare. */
+/* The View tab's Show group: two columns, as on Excel's View tab, so the
+   toggles fit the ribbon band's height. */
 .check-column.check-column-view {
-  grid-template-columns: repeat(2, max-content);
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
   column-gap: 14px;
+}
+
+.check-item:disabled {
+  opacity: 0.45;
 }
 
 /* Page Layout's Gridlines/Headings column captions. */
@@ -2072,7 +2293,7 @@ button.check-item:hover {
   grid-template-columns: 34px minmax(0, 1fr);
 }
 
-/* sidebar setting off: the rail is not mounted, so the sheet takes the whole row */
+/* the panel is closed: no rail is mounted (as in Docs), so the sheet takes the whole row */
 .app-shell.copilot-off .sheet-body {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -2123,26 +2344,44 @@ button.check-item:hover {
 }
 
 /* Floating selection Ask AI entry and send-now popover (docs/slides parity). */
-.ai-ask-trigger {
+.ai-ask-entry {
   position: fixed;
   z-index: 59;
   display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-30);
   background: var(--surface);
-  color: var(--color-ai-action);
-  font-family: var(--gs-font-sans);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1;
   box-shadow: var(--sheets-shadow-menu);
+}
+
+.ai-ask-entry > button {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  font: 500 14px/1 var(--gs-font-sans);
   cursor: pointer;
 }
 
-.ai-ask-trigger:hover {
+.ai-ask-trigger {
+  gap: 5px;
+  padding-block: 5px;
+  padding-inline: 10px 8px;
+  border-start-start-radius: var(--radius-30);
+  border-end-start-radius: var(--radius-30);
+  color: var(--color-ai-action);
+}
+
+.ai-ask-entry > .ai-ask-dismiss {
+  justify-content: center;
+  min-width: 24px;
+  border-inline-start: 1px solid var(--border);
+  border-start-end-radius: var(--radius-30);
+  border-end-end-radius: var(--radius-30);
+  color: var(--text);
+}
+
+.ai-ask-entry > button:hover {
   background: var(--hover);
 }
 
@@ -2610,6 +2849,10 @@ textarea:focus {
   border-radius: var(--radius-small);
   padding: 0 6px;
   font-size: 11px;
+}
+
+.chart-editor input.chart-editor-range.picking {
+  border-color: var(--accent);
 }
 
 .chart-editor-error {
@@ -3634,8 +3877,10 @@ textarea:focus {
   z-index: 40;
   display: grid;
   place-items: center;
-  background: var(--sheets-mask-bg);
-  backdrop-filter: blur(4px);
+  /* Word for Mac, as in Docs: the sheet stays as it is behind a dialog, no
+     dimming and no blur; the backdrop only catches clicks, the dialog's shadow
+     and hairline lift it */
+  background: none;
 }
 
 .format-cells-dialog {
@@ -4609,8 +4854,8 @@ textarea:focus {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: var(--sheets-mask-bg-strong);
-  backdrop-filter: blur(4px);
+  /* no dimming and no blur behind a dialog (see .dialog-backdrop) */
+  background: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4744,35 +4989,6 @@ textarea:focus {
   font-family: var(--gs-font-sans);
 }
 
-/* Boundary between the restored transcript and the live turn */
-.ai-history-sep {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 30px;
-  font-size: 14px;
-  color: var(--color-text-tertiary);
-}
-
-.ai-chat-empty {
-  margin-top: 36px;
-  padding: 0 10px;
-  text-align: center;
-}
-
-.ai-chat-empty-title {
-  font-size: var(--text-body-lg);
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin-bottom: 8px;
-}
-
-.ai-chat-empty-body {
-  color: var(--color-text-secondary);
-  font-size: var(--text-small);
-  line-height: 1.5;
-}
-
 /* Chat messages (scaled to the 14px panel): user = gray pill, AI = plain text without a bubble, no accent colors */
 .ai-msg {
   position: relative;
@@ -4804,9 +5020,11 @@ textarea:focus {
   white-space: normal;
 }
 
+/* an error reply: the shared AI error red at the 13px the other editors use */
 .ai-msg-error {
   border-color: var(--sheets-ai-error-border);
-  color: var(--sheets-ai-error);
+  color: var(--ai-error);
+  font-size: 13px;
 }
 
 .ai-md p,
@@ -4837,11 +5055,11 @@ textarea:focus {
 .ai-md ul,
 .ai-md ol {
   margin-bottom: 20px;
-  padding-left: 20px;
+  padding-inline-start: 20px;
 }
 
 .ai-md li {
-  margin-left: 20px;
+  margin-inline-start: 20px;
   line-height: 28px;
 }
 
@@ -4863,295 +5081,11 @@ textarea:focus {
   cursor: pointer;
 }
 
-/* Collapsible tool-activity group.
-   Unlike docs/slides, this app renders the group BEFORE the reply text, so the
-   gap to the surrounding content comes from margin-bottom, not margin-top. */
-.ai-work-group {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  margin-bottom: 12px;
-}
-
-.ai-msg-assistant .ai-work-group:last-child,
-.ai-work-group:only-child {
-  margin-bottom: 0;
-}
-
-.ai-work-group-summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  margin: 0;
-  background: none;
-  border: none;
-  cursor: pointer;
-  user-select: none;
-  font-family: inherit;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--color-text-tertiary);
-  transition: color 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-work-group-summary:hover {
-  color: var(--color-text-secondary);
-}
-
-.ai-work-group-summary:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--sheets-focus-ring);
-  border-radius: 4px;
-}
-
-.ai-work-group-summary.running {
-  color: var(--color-text-secondary);
-}
-
-.ai-work-group-summary.running .ai-work-group-label {
-  animation: ai-summary-pulse 1500ms linear infinite;
-}
-
-@keyframes ai-summary-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
-}
-
-.ai-work-group-body {
-  align-self: stretch;
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-work-group-body.open {
-  grid-template-rows: 1fr;
-}
-
-.ai-work-group-body-inner {
-  overflow: hidden;
-  min-height: 0;
-  padding: 0 0 0 8px;
-  transition: padding 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-work-group-body.open .ai-work-group-body-inner {
-  padding: 4px 0 8px 8px;
-}
-
-/* Step rows inside the group: 20px icon slot + 1px connector */
-.ai-step-row {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 8px 0;
-  color: var(--color-text-tertiary);
-  animation: ai-row-ease-in 320ms ease-out;
-}
-
-.ai-step-row:not(:last-child) {
-  padding-bottom: 16px;
-}
-
-.ai-step-row:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: 9.5px;
-  top: 32px;
-  bottom: -4px;
-  width: 1px;
-  background: var(--color-border-default);
-}
-
-.ai-step-icon {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-tertiary);
-}
-
-.ai-step-icon.done {
-  color: var(--color-text-secondary);
-}
-
-.ai-step-icon.error {
-  color: var(--sheets-ai-error);
-}
-
-.ai-step-icon.running svg {
-  animation: ai-hourglass-flip 1.8s ease-in-out infinite;
-}
-
-@keyframes ai-hourglass-flip {
-  0%,
-  12% {
-    transform: rotate(0);
-  }
-  44%,
-  56% {
-    transform: rotate(180deg);
-  }
-  88%,
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-.ai-step-content {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 1px;
-}
-
-.ai-step-title {
-  font-size: 14px;
-  line-height: 1.3;
-  color: var(--color-text-secondary);
-  text-align: left;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  font-family: inherit;
-}
-
-.ai-step-title.clickable {
-  cursor: pointer;
-  transition: color 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-step-title.clickable:hover {
-  color: var(--color-text-primary);
-}
-
-.ai-step-title.clickable:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--sheets-focus-ring);
-  border-radius: 4px;
-}
-
-/* Step detail opens instantly, no animation */
-.ai-step-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ai-step-row,
-  .ai-step-icon.running svg,
-  .ai-work-group-summary.running .ai-work-group-label {
-    animation: none;
-  }
-}
-
-/* Running tool row: two grow/shrink brand dots */
-.ai-tool-chip-spinner {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 12px;
-}
-
-.ai-tool-chip-spinner::before,
-.ai-tool-chip-spinner::after {
-  content: '';
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--color-brand-secondary);
-}
-
-.ai-tool-chip-spinner::before {
-  animation: ai-tool-dot-grow 2s infinite;
-}
-
-.ai-tool-chip-spinner::after {
-  animation: ai-tool-dot-shrink 2s infinite;
-}
-
-@keyframes ai-tool-dot-grow {
-  0%,
-  100% {
-    transform: scale(0.333);
-    opacity: 0.45;
-  }
-  50% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-@keyframes ai-tool-dot-shrink {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(0.333);
-    opacity: 0.45;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ai-tool-chip-spinner::before,
-  .ai-tool-chip-spinner::after {
-    animation: none;
-    opacity: 0.65;
-  }
-}
-
 /* Elapsed run time next to the typing indicator */
 .ai-typing-row {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
-}
-
-.ai-elapsed {
-  font-size: 14px;
-  color: var(--color-text-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-
-/* caret: text glyph right after the label, always visible, rotates open */
-.ai-tool-chip-caret {
-  margin-left: 4px;
-  opacity: 0.7;
-  display: inline-block;
-  transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-tool-chip-caret.open {
-  transform: rotate(90deg);
-}
-
-/* stream rows ease in */
-@keyframes ai-row-ease-in {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 /* expanded step detail: subtle gray card, no border */
@@ -5174,42 +5108,6 @@ textarea:focus {
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.5;
-}
-
-/* Inline "Applied N edits [Undo]" banner shown after auto-apply */
-.ai-auto-applied {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.ai-auto-applied-text {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.ai-undo-btn {
-  padding: 2px 8px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--accent);
-  font-size: 11.5px;
-  cursor: pointer;
-  transition: background 0.1s;
-}
-
-.ai-undo-btn:hover {
-  background: var(--accent);
-  color: var(--sheets-on-accent);
-  border-color: var(--accent);
 }
 
 /* Thinking indicator (white background, no container):
@@ -5324,7 +5222,7 @@ textarea:focus {
   display: inline-block;
   width: 6px;
   height: 1em;
-  margin-left: 2px;
+  margin-inline-start: 2px;
   border-radius: 1px;
   background: var(--color-text-secondary);
   vertical-align: text-bottom;
@@ -5351,121 +5249,6 @@ textarea:focus {
 
 .ai-preview-card {
   align-self: stretch;
-}
-
-/* Composer floats over the chat scroll area — no top border (agent-shell §4.6) */
-.ai-composer {
-  border-top: none;
-  padding: 8px 12px 12px;
-  background: var(--color-bg-page);
-}
-
-/* composer card — 16px radius, default border, production float shadow */
-.ai-input-box {
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-16);
-  background: var(--color-bg-page);
-  box-shadow: var(--sheets-shadow-composer);
-  transition:
-    border-color var(--transition-fast),
-    box-shadow var(--transition-fast);
-}
-
-/* textarea: 16px / 24px fixed line-height (chat body size), auto-grow band
- * (resting height 25% taller than default, matching the AI Copilot for PowerPoint prompt box) */
-.ai-input-box textarea {
-  display: block;
-  width: 100%;
-  resize: none;
-  border: none;
-  background: none;
-  border-radius: var(--radius-16) var(--radius-16) 0 0;
-  /* vertical gaps live on margin, not padding: textarea padding scrolls away
-   * with the content, so clipped lines would sit flush against chips/footer */
-  padding: 0 14px;
-  margin: 12px 0 4px;
-  font-size: 14px;
-  line-height: 24px;
-  outline: none;
-  color: var(--color-text-primary);
-  min-height: 48px;
-  max-height: 168px;
-  overflow-y: auto;
-}
-
-.ai-input-box textarea:focus,
-.ai-input-box textarea:focus-visible {
-  border-color: transparent;
-  box-shadow: none;
-}
-
-.ai-input-box textarea::placeholder {
-  color: var(--color-text-tertiary);
-}
-
-.ai-input-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px 8px 10px;
-}
-
-.ai-input-hint {
-  font-size: var(--text-caption);
-  color: var(--color-text-tertiary);
-  user-select: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* icon-only enter key: transparent button chrome, visuals come from brand-supplied PNGs
- * (gray arrow = disabled, black arrow = enabled), size stays 36×36 */
-.ai-send-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  margin-left: auto;
-  flex-shrink: 0;
-  border: none;
-  border-radius: 35%;
-  background: transparent;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.ai-send-btn img {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.ai-send-btn:hover:not(:disabled) {
-  filter: brightness(0.92);
-}
-
-.ai-send-btn:active:not(:disabled) {
-  filter: brightness(0.88);
-  transform: scale(0.98);
-}
-
-.ai-send-btn:disabled {
-  cursor: default;
-  /* the send-enter-off art already encodes the disabled look;
-     without this the global button:disabled 0.48 opacity washes it out vs slides */
-  opacity: 1;
-}
-
-/* Stop button while generating: brand-supplied art (white square on black), transparent button chrome */
-.ai-send-btn.ai-stop-btn {
-  background: transparent;
-}
-
-.ai-send-btn.ai-stop-btn:hover {
-  filter: brightness(0.92);
 }
 
 /* ─── Chat attachments (📎 button + chips, same structure as docs/slides AI panels) ── */
@@ -5496,11 +5279,8 @@ textarea:focus {
 }
 
 /* Selection-scope chip above the composer: shown only for a deliberate
-   multi-cell selection, so the resting single-cell state adds no chrome. */
-.ai-scope-row {
-  padding: 13px 14px 0;
-}
-
+   multi-cell selection, so the resting single-cell state adds no chrome.
+   Its row is inset by the shared input-box sheet. */
 .ai-scope-hint {
   display: inline-flex;
   align-items: center;
@@ -5516,14 +5296,6 @@ textarea:focus {
 /* the run in flight owns this scope: no dismiss control, so no room for one */
 .ai-scope-hint.is-locked {
   padding-right: 10px;
-}
-
-.ai-scope-hint::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
 }
 
 .ai-scope-clear {
@@ -5990,6 +5762,29 @@ textarea:focus {
   max-height: calc(100vh - 16px) !important;
 }
 
+/* The right-click menu at the pitch of a macOS menu, as Excel shows it. Univer
+ * gives every item a 32px minimum and 4px between items, 36px a row, so the
+ * cell menu stands about 870px tall. Items take 24px with no gap between them;
+ * the 4px above and below each separator stays, so the groups still read
+ * apart. Submenus portal to body and get the same rows. */
+.univer-popup > section > .univer-overflow-y-auto,
+.univer-popup > section > .univer-overflow-y-auto .univer-grid,
+[data-u-context-menu-submenu] .univer-grid {
+  row-gap: 0;
+}
+
+.univer-popup > section > .univer-overflow-y-auto button.univer-min-h-8,
+[data-u-context-menu-submenu] button.univer-min-h-8 {
+  min-height: 24px;
+}
+
+/* A submenu Univer keeps for its 500 ms close delay once the pointer has
+ * moved to another item: hidden at once (context-submenu-switch.ts). */
+[data-u-context-menu-submenu][data-submenu-stale] {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 .ai-msg-undelivered {
   margin-top: 6px;
   display: flex;
@@ -6190,6 +5985,52 @@ textarea:focus {
   padding: 14px 12px;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+/* View ▸ Page Layout: the printed pages laid over the grid canvas, which
+   keeps the formula bar and the sheet tabs in reach. */
+.page-layout-view {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  background: var(--sheets-page-layout-bg);
+}
+
+.page-layout-frame {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--sheets-page-layout-bg);
+}
+
+.page-layout-message {
+  margin: auto;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* View ▸ Zoom: Excel's percent box over Zoom to 100%. */
+.zoom-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 4px;
+  font-size: 12px;
+}
+
+.zoom-box input {
+  width: 64px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.styles-row.as-button.active {
+  background: var(--accent-soft);
 }
 
 .watch-table {
@@ -7569,6 +7410,61 @@ body:has(.queries-pane) .slicer-stack {
   font-size: 11px;
 }
 
+/* Number-stored-as-text hover card: unlike the comment tooltip it carries
+   buttons, so it takes pointer events and survives the move into itself. */
+.num-text-card {
+  position: fixed;
+  z-index: 130;
+  width: 264px;
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-modal);
+  font-size: 12px;
+}
+
+.num-text-card-title {
+  font-weight: 600;
+}
+
+.num-text-card-body {
+  color: var(--text-secondary);
+}
+
+.num-text-card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.num-text-card-actions button {
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.num-text-card-actions button:hover {
+  background: var(--hover);
+}
+
+.num-text-card-actions .num-text-card-convert {
+  border-color: var(--color-btn-primary);
+  background: var(--color-btn-primary);
+  color: var(--color-btn-primary-text);
+}
+
+.num-text-card-actions .num-text-card-convert:hover {
+  border-color: var(--color-btn-primary-hover);
+  background: var(--color-btn-primary-hover);
+}
+
 /* Print with Preview */
 .format-cells-dialog.print-dialog {
   width: min(96vw, 1100px);
@@ -8252,6 +8148,219 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   border-color: transparent;
 }
 
+/* ---- Excel's shrinking ribbon (ribbon-fit.ts) ----
+ * Medium: a group's tall buttons become small labelled rows, three to a
+ * column (Excel's Cells: Insert / Delete / Format). */
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium > .ribbon-group-content {
+  flex-flow: column wrap;
+  align-content: flex-start;
+  align-items: flex-start;
+  justify-content: center;
+  /* three 20px rows with nothing between them, centred on the band: the lines
+     of every other three-row stack (Cut / Copy / Format Painter, AutoSum /
+     Fill / Clear, Docs' stacks). With 1px gaps in a 64px box that hung from
+     the group's top the rows stood 21px apart and up to 1.5px off the stack
+     beside them. */
+  gap: 0 4px;
+  align-self: center;
+  max-height: 60px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium .ribbon-tool.large:not(.ai-entry) {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-self: auto;
+  gap: 5px;
+  min-width: 0;
+  height: 20px;
+  padding: 0 6px 0 4px;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry):hover {
+  background: var(--ribbon-hover);
+}
+
+/* icon, then label, then the caret, as Excel's small rows read */
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  .tool-icon-row {
+  display: contents;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  .chev {
+  order: 2;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  .tool-symbol {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  font-size: 13px;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  .tool-symbol
+  svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.9; /* 16px → ~1.25px */
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  > span:not(.tool-icon-row) {
+  order: 1;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  strong {
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+  font-size: 12px;
+  line-height: normal;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* medium and icons only: the rows keep their glyphs; the names stay in the
+   accessibility tree and the tooltip */
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium.icons-only
+  .ribbon-tool.large:not(.ai-entry)
+  > span:not(.tool-icon-row) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Folded: the group shows one button named after it ("Editing", "Font"),
+ * which drops the whole group down at full size. */
+.ribbon-group {
+  anchor-scope: --ribbon-group;
+}
+
+.ribbon-group-fold {
+  display: none;
+  anchor-name: --ribbon-group;
+}
+
+/* The fold button is deliberately not a .ribbon-tool: it always exists (hidden
+ * until the group folds) and carries the group's name, so it must not answer
+ * for the group's own buttons. It wears the tall-button look on its own. */
+.ribbon .ribbon-group.ribbon-collapsed > .ribbon-group-fold {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ribbon-group-fold .tool-icon-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.ribbon-group-fold:hover .tool-icon-row {
+  background: var(--ribbon-hover);
+}
+
+.ribbon-group-fold .tool-symbol {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  font-size: 23px;
+  font-weight: 400;
+}
+
+.ribbon-group-fold .tool-symbol svg {
+  width: 28px;
+  height: 28px;
+  stroke-width: 1.3; /* 28px → ~1.5px */
+}
+
+.ribbon-group-fold strong {
+  display: block;
+  min-width: min-content;
+  max-width: 64px;
+  min-height: 2.2em;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.1;
+  text-align: center;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+/* the compact band shows the glyph only, like its other tall buttons */
+.ribbon-compact .ribbon-group-fold > span:not(.tool-icon-row) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ribbon-compact .ribbon-group-fold .tool-icon-row {
+  min-height: 22px;
+}
+
+.ribbon .ribbon-group.ribbon-collapsed > .ribbon-group-content {
+  display: none;
+}
+
+.ribbon .ribbon-group.ribbon-collapsed[data-group-open] > .ribbon-group-fold .tool-icon-row {
+  background: var(--ribbon-active);
+}
+
+.ribbon .ribbon-group.ribbon-collapsed[data-group-open] > .ribbon-group-content {
+  position: fixed;
+  position-anchor: --ribbon-group;
+  top: calc(anchor(bottom) + 4px);
+  left: anchor(left);
+  position-try-fallbacks: flip-inline;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  height: 74px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+}
+
 /* ---- Sheet tab bar in Excel's order: ‹ › | tabs | + ----
  * Univer's sheet bar renders [add + sheet list] [tabs] [scroll arrows, only
  * while the tabs overflow]. Reordered as Excel draws it: the scroll arrows
@@ -8281,10 +8390,1582 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   font-size: 15px;
   pointer-events: none;
 }
-/* Host viewers retain navigation without editing chrome or an AI dock. */
-.app-shell.readonly { grid-template-rows: auto minmax(0, 1fr); }
-.app-shell.readonly .sheet-body { grid-template-columns: minmax(0, 1fr); transition: none; }
-.readonly-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
-.readonly-toolbar button, .readonly-toolbar select { padding: 4px 8px; }
-.readonly-toolbar label { display: flex; align-items: center; gap: 6px; }
-body:has(.app-shell.readonly) [data-u-comp='find-replace-dialog'] a { display: none; }
+
+/* ================= Pages-flavoured chrome =================
+ * The same pass the Docs ribbon got: a flat band instead of the raised card,
+ * grey glyphs with small grey captions, one 1.15px line on every glyph, and
+ * quiet rules. Colours come from the shared --toolbar-* tokens; sizes are set
+ * INSIDE each glyph's old box, so ribbon-fit's width ladder only sees the
+ * smaller captions. stroke-width is in viewBox units: 1.15px x 24 / size. */
+
+.excel-header {
+  border-bottom-color: var(--toolbar-hairline);
+  /* every ribbon plate (hover, pressed) reads the shared translucent tints */
+  --ribbon-hover: var(--toolbar-hover);
+  --ribbon-active: var(--toolbar-pressed);
+}
+
+.excel-header .ribbon {
+  margin: 0 8px 2px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--toolbar-label);
+}
+
+/* ---- tab row ---- */
+.ribbon-tabs > button:not(.qa-btn) {
+  color: var(--toolbar-label);
+  font-weight: 500;
+}
+
+.ribbon-tabs > button:not(.qa-btn):hover {
+  color: var(--text-primary);
+}
+
+.ribbon-tabs > button:not(.qa-btn).active,
+.ribbon-tabs > button:not(.qa-btn).contextual {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ---- ink ---- */
+.excel-header .tool-symbol,
+.excel-header .inline-tools,
+.excel-header .tool-stack {
+  color: var(--toolbar-ink);
+}
+
+.excel-header .styles-stack,
+.excel-header .chev {
+  color: var(--toolbar-label);
+}
+
+/* The Genspark mark is a solid brand badge, not a line glyph: in the grey
+   glyph ink it read as a disabled control. It keeps full-strength text ink. */
+.excel-header .ribbon-tool.ai-entry .tool-icon-row > svg {
+  color: var(--text);
+}
+
+/* one corner for every plate on the tab row and the band: the quick-access
+   buttons, the check rows and the small command rows were 4px beside 5px */
+.ribbon-tabs .qa-btn,
+.excel-header button.check-item,
+.excel-header .ribbon .styles-row,
+.excel-header .ribbon .styles-row.as-button:hover {
+  border-radius: 5px;
+}
+
+/* The quick-access glyphs on the tab row (save, undo, redo) drew a 1px line
+   in full text ink beside the band's 1.15px grey glyphs: 16px on a 24 grid,
+   1.15 x 24 / 16. */
+.ribbon-tabs .qa-btn svg:is([viewBox='0 0 24 24'], [viewBox='0 0 24 24'] *) {
+  stroke-width: 1.725;
+}
+
+.ribbon-tabs .qa-btn:not(:disabled) {
+  color: var(--toolbar-ink);
+}
+
+/* ---- plates: 5px corners; the AI entries hover like every big button ---- */
+.excel-header .ribbon-tool,
+.excel-header .ribbon-tool.large .tool-icon-row,
+.excel-header .ribbon-tool.large.as-button.ai-entry,
+.excel-header .inline-tools :is(span, button):not(.menu-select-drop *),
+.excel-header .tool-stack button {
+  border-radius: 5px;
+}
+
+.excel-header .ribbon-tool.large.ai-entry:not(:disabled):hover,
+.excel-header .ribbon-tool.large.as-button.ai-entry.active {
+  background: transparent;
+}
+
+.excel-header .ribbon-tool.large.ai-entry:not(:disabled):hover .tool-icon-row {
+  background: var(--toolbar-hover);
+}
+
+.excel-header .ribbon-tool.large.as-button.ai-entry.active .tool-icon-row {
+  background: var(--toolbar-pressed);
+}
+
+/* a toggled-on control (Bold, an alignment, Wrap Text) is the grey pressed
+   plate and keeps its glyph's own colours, as Excel and the Docs ribbon mark
+   it; the app accent stays on the selected tab */
+.excel-header .inline-tools button.is-active:not(.color-tool-caret),
+.excel-header .inline-tools button.is-active:not(.color-tool-caret):hover {
+  background: var(--toolbar-pressed);
+}
+
+/* ---- group rules: quiet, spanning the content block ---- */
+.excel-header .ribbon-sep {
+  --ribbon-rule: var(--toolbar-divider);
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+
+/* ---- fields: one flat rounded field, hairline border only ---- */
+.excel-header .select-like.font-name,
+.excel-header .select-like.font-size,
+.excel-header .number-format,
+.excel-header .menu-select > .menu-select-edit {
+  height: 26px;
+  border-color: var(--toolbar-field-border);
+  border-radius: 5px;
+  box-shadow: none;
+}
+
+/* ---- glyph sizes and the one 1.15px line ---- */
+
+/* big buttons: 28px -> 22px, inside the same 28px box */
+.excel-header .ribbon-tool.large .tool-symbol svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.255;
+}
+
+.excel-header .ribbon-tool.large .tool-symbol {
+  font-size: 18px;
+}
+
+/* the AI feature glyphs fill their 24-unit grid edge to edge: 19px sits level
+   with the padded 22px glyphs beside them */
+.excel-header .ribbon-tool.ai-entry .ai-feature-icon svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.45;
+}
+
+/* inline rows: 20px -> 18px */
+.excel-header .inline-tools .tool-symbol svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.53;
+}
+
+/* stacked mini rows and icon-beside-label rows: 14px -> 16px */
+.excel-header .tool-symbol svg {
+  stroke-width: 1.725;
+}
+
+.excel-header .tool-stack .tool-symbol svg,
+.excel-header .styles-row .tool-symbol svg,
+.excel-header .ribbon-tool:not(.large) > .tool-symbol svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.725;
+}
+
+.excel-header .chart-grid .tool-symbol svg {
+  stroke-width: 2.12; /* 13px */
+}
+
+/* dropdown chevrons: 10px -> 8px on a 1px line */
+.excel-header .chev {
+  width: 8px;
+  height: 8px;
+}
+
+.excel-header .chev path {
+  stroke-width: 3;
+}
+
+/* a child that pins its own stroke escapes the size-based weight above */
+.excel-header .tool-symbol svg :is([stroke-width='1'], [stroke-width='1.5'], [stroke-width='2']) {
+  stroke-width: inherit;
+}
+
+/* letterform glyphs (B I U $ %) sit with the 18px line glyphs; a drop-down
+   opened from the row keeps its own menu metrics */
+.excel-header .inline-tools :is(span, button):not(.menu-select-drop *) {
+  height: 26px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+/* ---- one plate per control ----
+ * The rule above (and the base `.inline-tools span` it restyles) also matches
+ * the glyph and caption spans INSIDE a button. They are not controls: with the
+ * translucent toolbar tints a span that painted its own hover drew a second,
+ * darker plate inside the button's. Inner spans keep the type but take no
+ * 26px box and no plate. */
+.excel-header .inline-tools :is(button, label) span:not(.menu-select-drop *) {
+  height: auto;
+}
+
+.excel-header .inline-tools :is(button, label) span:hover {
+  background: transparent;
+}
+
+/* The Insert tab's chart types hovered in --surface-hover, a tint made for the
+   old white ribbon card: on the flat band it is the band's own grey, so the
+   nine buttons showed no hover at all. Same plate as every other control. */
+.excel-header .chart-grid button {
+  border-radius: 5px;
+}
+
+.excel-header .chart-grid button:hover {
+  background: var(--toolbar-hover);
+}
+
+/* The font name and size fields are spans inside .inline-tools, so the base
+   `.inline-tools span:hover` washed the white field grey; the number-format
+   and scale fields (outside .inline-tools) never did. A value field keeps its
+   surface on hover, as the Docs font fields do. */
+.excel-header .inline-tools .select-like.menu-select-edit:hover {
+  background: var(--surface);
+}
+
+/* ---- two-row groups end on one edge ----
+ * A row shorter than its neighbour left a blank patch at the end of the
+ * group. Rows now span the group: a row with a value field lets the field
+ * take the spare width (font name, number format, as in Excel), any other
+ * row shares what little is left between its buttons. The Cells rows stay
+ * packed, so each insert keeps its delete directly below. */
+.excel-header:not(.ribbon-compact) .ribbon-rows {
+  justify-items: stretch;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-rows > .inline-tools:not(.cell-tools) {
+  justify-content: space-between;
+}
+
+/* Alignment: the three vertical buttons stay in columns over the three
+   horizontal ones; whatever width is spare goes after them, so the rest of
+   the row ends on the group's edge. */
+.excel-header:not(.ribbon-compact) .ribbon-rows > .alignment-tools {
+  justify-content: flex-start;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-rows > .alignment-tools > button:nth-child(3) {
+  margin-right: auto;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-rows > .inline-tools > .menu-select:has(> .font-name) {
+  flex-grow: 1;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-rows > .inline-tools > .menu-select > .font-name {
+  flex-grow: 1;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-rows > .menu-select {
+  display: flex;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-rows > .menu-select > .select-like {
+  flex-grow: 1;
+  justify-content: space-between;
+}
+
+/* The Cells group is a 4 x 2 icon grid at every width. With captions on its
+   last column only ("Format Cells" over "Format") the two rows ended 90px
+   apart on a wide window; the names stay on hover. */
+.excel-header .cell-tools button.labeled:has(.tool-symbol),
+.excel-header .cell-tools .menu-select > .select-like.compact:has(.tool-symbol) .menu-select-value {
+  gap: 0;
+  font-size: 0;
+}
+
+.excel-header .cell-tools .tool-symbol {
+  font-size: 15px;
+}
+
+/* ---- toolbar text, as on the Docs ribbon ----
+ * Same font, size, weight and colour already; what differed was how it was
+ * drawn. The app-wide grayscale `antialiased` paints captions visibly thinner
+ * than macOS' native smoothing, which the Docs ribbon switched back to. */
+.excel-header {
+  -webkit-font-smoothing: auto;
+}
+
+/* the bold glyph: 600 beside the 1.15px line glyphs, 700 read as a blot */
+.excel-header .inline-tools b {
+  font-weight: 600;
+}
+
+/* a caption beside an inline glyph (Borders, Merge, Find…) is a caption: the
+   label grey of every other caption, not the glyph's darker ink */
+.excel-header .inline-tools button.labeled:not(.is-active),
+.excel-header .select-like:has(.tool-symbol) .menu-select-value {
+  color: var(--toolbar-label);
+}
+
+/* text boxes took the browser's Arial instead of the interface font */
+.excel-header input {
+  font-family: inherit;
+}
+
+/* ---- colour bars: one line, inside the plate ----
+ * The bar hangs off its glyph span. While that span was stretched to 26px the
+ * font-colour bar fell below the plate and 4px under the fill-colour bar. Off
+ * the real glyph boxes (14px letter, 18px svg) both land 20.5px down the 26px
+ * plate, the line the Docs colour bars sit on. */
+.excel-header .inline-tools .swatch-letter i {
+  top: calc(100% + 0.5px);
+}
+
+.excel-header .inline-tools .swatch-letter .tool-symbol ~ i {
+  top: calc(100% - 1.5px);
+}
+
+/* ---- colour bars: the glyph and its bar are centred as one ----
+ * A glyph that carries a colour bar is one glyph. The glyph used to stand on
+ * the row's line like its neighbours with the bar hung under it, 3px clear,
+ * so the pair ran 3.5px below the row's middle and the bar stood under every
+ * neighbour's ink (and, on a 22px row, half a pixel out of the plate). Word
+ * centres the pair on the row instead: the glyph a little higher, the bar
+ * close under it. Here the glyph box stands 2.5px higher and the bar 1px
+ * closer to it, a pixel clear of the glyph's ink: the pair runs 8px either
+ * side of the row's middle, inside the 22px plate. Compact density is left
+ * alone. */
+.excel-header:not(.ribbon-compact) .inline-tools .swatch-letter {
+  top: -2.5px;
+}
+
+/* a 15px letter's feet stand lower in its box than a line glyph's ink */
+.excel-header:not(.ribbon-compact) .inline-tools .swatch-letter i {
+  top: 100%;
+}
+
+/* the fill and border glyphs fill more of their box than a letter does */
+.excel-header:not(.ribbon-compact) .inline-tools .swatch-letter .tool-symbol ~ i {
+  top: calc(100% - 2px);
+}
+
+/* ---- split buttons (font colour, fill colour): the Docs pill ----
+ * Only the outer corners round, so the two halves read as one control;
+ * hovering either half washes both, and the half under the pointer (or whose
+ * palette is open) takes the pressed tint. */
+.excel-header .inline-tools .color-split .color-tool {
+  border-radius: 5px 0 0 5px;
+}
+
+.excel-header .inline-tools .color-split .color-tool-caret {
+  border-radius: 0 5px 5px 0;
+}
+
+.excel-header .inline-tools .color-split .color-tool:hover:not(:disabled),
+.excel-header .inline-tools .color-split .color-tool-caret:hover:not(:disabled),
+.excel-header .inline-tools .color-split .color-tool-caret.is-active {
+  background: var(--toolbar-pressed);
+}
+
+/* ---- captions: 11px ---- */
+.excel-header .ribbon-tool.as-button.large,
+.excel-header .ribbon-tool.large strong,
+.excel-header .ribbon-tool strong,
+.excel-header .styles-row,
+.excel-header .ribbon .styles-row.as-button,
+.excel-header .inline-tools button.labeled {
+  font-size: 11px;
+}
+
+/* ---- big buttons sit on the Docs ribbon's two lines ----
+ * 3px pad, a 28px glyph plate, 5px, then a two-line caption block of 13px
+ * lines: 65px in all, centred on the band. The plate used to grow with the
+ * button (34px) and the caption rode on a default line box. */
+.excel-header:not(.ribbon-compact) .ribbon-group {
+  padding-top: 1.5px;
+  padding-bottom: 1.5px;
+}
+
+/* Centred on the band, a big button's glyph and the first line of its caption
+   stood above the band's middle, and above the rules between groups. The
+   button stands 3px lower, by the two lines every two-row stack keeps to (the
+   glyph line 27.5px and the caption line 53px under the band's top). */
+.excel-header:not(.ribbon-compact) .ribbon-tool.large {
+  position: relative;
+  top: 3px;
+  gap: 5px;
+  padding: 3px 7px;
+}
+
+/* a folded group's button wears the big-button look, and stands with them */
+.excel-header:not(.ribbon-compact) .ribbon .ribbon-group.ribbon-collapsed > .ribbon-group-fold {
+  position: relative;
+  top: 3px;
+}
+
+/* a group shrunk to small rows is a three-row stack: centred on the band */
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium .ribbon-tool.large {
+  top: 0;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large .tool-icon-row {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 4px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large > span:not(.tool-icon-row) {
+  min-height: 26px;
+  line-height: 13px;
+}
+
+/* a group shrunk to small rows (ribbon-fit's medium step) sets its caption
+   on the row's one line: the large caption's 26px two-line block would push
+   the name 6px above its glyph and ⌄ */
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  > span:not(.tool-icon-row) {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  min-height: 0;
+  line-height: normal;
+}
+
+/* the Genspark mark is a solid square: at the line glyphs' size it outweighs
+   their ~14px of ink, so it is drawn a size down */
+.excel-header .ribbon-tool.ai-entry .tool-icon-row > svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* field text keeps full-strength ink at the Docs fields' 12px */
+.excel-header .select-like.font-name,
+.excel-header .select-like.font-size,
+.excel-header .number-format,
+.excel-header .menu-select-edit input {
+  color: var(--text);
+  font-size: 12px;
+}
+
+/* ---- fields, check rows ---- */
+.excel-header .select-like {
+  height: 26px;
+  border-color: var(--toolbar-field-border);
+  border-radius: 5px;
+}
+
+/* a trigger that shows a value (font, number format, scale) is a field; one
+   that shows a glyph and a command name (Borders) is a button with a caption */
+.excel-header .menu-select > .select-like:not(:has(.tool-symbol)),
+.excel-header .select-like:not(:has(.tool-symbol)) .menu-select-value {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.excel-header .select-like:has(.tool-symbol) .menu-select-value {
+  font-size: 11px;
+}
+
+.excel-header .zoom-box input {
+  border-color: var(--toolbar-field-border);
+  border-radius: 5px;
+}
+
+.excel-header .check-item,
+.excel-header .check-head,
+.excel-header .zoom-box {
+  color: var(--toolbar-label);
+}
+
+.excel-header .check-head {
+  font-weight: 500;
+}
+
+.excel-header button.check-item:hover {
+  background: var(--toolbar-hover);
+}
+
+/* an AI feature glyph that sits in a plain glyph slot (Review ▸ Translate):
+   brand ink, and the edge-to-edge 24-unit grid's 19px like the AI entries */
+.excel-header .ribbon-tool.large .tool-symbol svg.ai-glyph {
+  width: 19px;
+  height: 19px;
+  color: var(--color-brand-secondary);
+  stroke-width: 1.45;
+}
+
+/* ---- AI pane and status bar, as on the Docs chrome ----
+ * The pane is a white reading surface ruled off with the chrome's hairlines;
+ * the status bar is a quiet 11px line on the frame grey. */
+.copilot {
+  border-left-color: var(--toolbar-hairline);
+  border-right-color: var(--toolbar-hairline);
+}
+
+.copilot .ai-panel-header {
+  border-bottom-color: var(--toolbar-hairline);
+  font-size: 13px;
+}
+
+.status-bar {
+  font-size: 11px;
+  color: var(--toolbar-label);
+  background: var(--ribbon-frame-bg);
+  border-top-color: var(--toolbar-hairline);
+}
+
+/* ---- every stack sits on the ribbon's shared row grid ----
+ * The Docs band has two sets of lines and nothing else: a big button's glyph
+ * line and caption line (centres 27.5px and 53px below the band top), which
+ * every two-row stack shares, rows of icon buttons included, and three 20px
+ * rows centred on the band (20 / 40 / 60).
+ * Sheets' stacks each kept their own pitch (17, 18 or 19px rows, 1-2px gaps),
+ * so side by side their rows landed 1-10px off those lines and off each
+ * other. Compact density lays stacks out as single rows and is left alone. */
+
+/* three rows: 20px each, no gap */
+.excel-header:not(.ribbon-compact) :is(.row-stack, .styles-stack, .check-column) {
+  gap: 0;
+  align-content: center;
+}
+
+.excel-header:not(.ribbon-compact) :is(.row-stack, .styles-stack, .check-column) > * {
+  box-sizing: border-box;
+  height: 20px;
+  min-height: 20px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* ---- check-box columns end on their tab's bottom line ----
+ * Page Layout > Sheet Options and View > Show keep Excel's arrangement (a
+ * name over View over Print; the Show boxes in two columns), on three 17px
+ * rows that run from the top of the glyph row to the bottom of the caption
+ * row (52 -> 103), where the big buttons and the two-row stacks beside them
+ * end. On the 20px pitch of the icon stacks their last row hung 6px below
+ * every neighbour. Only check boxes take the tighter pitch: a 13px box has
+ * the room, a 16px glyph does not, so three-row stacks of buttons stay on
+ * 20px rows. On a band whose captions are gone the column is centred with
+ * the bare glyphs. */
+.excel-header:not(.ribbon-compact) .check-column > * {
+  height: 17px;
+  min-height: 17px;
+}
+
+.excel-header:not(.ribbon-compact) .check-column.check-column-view {
+  grid-template-rows: repeat(3, 17px);
+}
+
+.excel-header:not(.ribbon-compact) .ribbon:not(.ribbon-captionless) .check-column {
+  margin-bottom: 3px;
+}
+
+/* A field on a 22px caption row is as tall as its row. At the band's 26px it
+   overran the row and overlapped the field below it (Scale to Fit's Width
+   over Height). */
+.excel-header:not(.ribbon-compact) .styles-row .select-like {
+  height: 22px;
+}
+
+/* the Insert tab's chart types: three 20px rows as well */
+.excel-header:not(.ribbon-compact) .chart-grid {
+  gap: 0 1px;
+}
+
+.excel-header:not(.ribbon-compact) .chart-grid > * {
+  height: 20px;
+}
+
+/* two rows: on the big buttons' glyph line and caption line. The 47.5px stack
+   is centred on the band; half a pixel over it sets the rows on whole device
+   pixels (55.5 -> 77.5 and 81 -> 103). */
+.excel-header:not(.ribbon-compact)
+  :is(.row-stack, .styles-stack):has(> * + *):not(:has(> * + * + *)) {
+  row-gap: 3.5px;
+  margin-top: 0.5px;
+}
+
+.excel-header:not(.ribbon-compact)
+  :is(.row-stack, .styles-stack):has(> * + *):not(:has(> * + * + *))
+  > * {
+  height: 22px;
+  min-height: 22px;
+}
+
+/* four rows overflowed the band's content block top and bottom: the same four
+   commands in the same order, as two columns on the two-row lines */
+.excel-header:not(.ribbon-compact) .row-stack:has(> * + * + * + *) {
+  grid-template-rows: repeat(2, 22px);
+  grid-auto-flow: column;
+  gap: 3.5px 6px;
+  margin-top: 0.5px;
+}
+
+.excel-header:not(.ribbon-compact) .row-stack:has(> * + * + * + *) > * {
+  height: 22px;
+  min-height: 22px;
+}
+
+/* ---- rows of icon buttons are two-row stacks too ----
+ * Home's Font, Alignment, Number, Cells and Editing groups stood on their own
+ * lines (26px rows 4px apart, centred on the band), so the second row of
+ * glyphs hung 5px under the big buttons' captions. They take the two-row
+ * lines like every other stack: 22px rows 25.5px apart around the same 18px
+ * glyphs. The glyph and caption spans inside a button keep their own box. */
+.excel-header:not(.ribbon-compact) .ribbon-rows {
+  gap: 3.5px;
+  margin-top: 0.5px;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-rows
+  :is(.inline-tools, .menu-select)
+  :is(span, button):not(.menu-select-drop *) {
+  height: 22px;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-rows
+  :is(.inline-tools, .menu-select)
+  :is(button, label)
+  span:not(.menu-select-drop *) {
+  height: auto;
+}
+
+/* ---- Editing's three slim rows are a three-row stack ----
+ * AutoSum / Fill / Clear took the band's 26px control height: three rows and
+ * their gaps came to 80px, overran the band's content block top and bottom and
+ * stood 27px apart (28px on the tight band, whose 2px tool gap they also took).
+ * They keep to the three-row lines of Cut / Copy / Format Painter and of the
+ * Docs band: 20px rows with nothing between them, centred on the band. The
+ * glyph and caption spans inside a button keep their own box. */
+.excel-header:not(.ribbon-compact) .inline-tools.mini-stack {
+  gap: 0;
+}
+
+.excel-header:not(.ribbon-compact) .mini-stack :is(span, button):not(.menu-select-drop *),
+.excel-header:not(.ribbon-compact) .mini-stack .menu-select > .select-like {
+  height: 20px;
+}
+
+.excel-header:not(.ribbon-compact) .mini-stack :is(button, label) span:not(.menu-select-drop *) {
+  height: auto;
+}
+
+/* ---- no scrollbar under the band ----
+ * An overflowing band is reached through the edge arrows
+ * (@genoffice/ui ribbon-edge-scroll), the trackpad or the wheel. The 5px lane
+ * the scrollbar kept reserved goes back into the bottom padding, so the
+ * content box, and with it every row line, stays where it was. */
+.excel-header .ribbon::-webkit-scrollbar {
+  display: none;
+}
+
+.excel-header .ribbon {
+  padding-bottom: 6px;
+}
+
+/* ---- large buttons without captions (ribbon-fit's last step) ----
+ * Set on the band once tightening and icon-only groups were not enough. Every
+ * large button drops its caption together, as on the Docs band, and stands as
+ * its glyph plate alone, centred on the band. The caption stays in the DOM and
+ * the accessibility tree; data-tip still names the button on hover. */
+.excel-header:not(.ribbon-compact) .ribbon-captionless .ribbon-tool.large {
+  top: 0;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-captionless
+  .ribbon-tool.large
+  > span:not(.tool-icon-row) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- the last room spacing gives (ribbon-fit's ribbon-snug) ----
+ * Before the first big caption goes, the cells between groups squeeze to 10px
+ * ink to ink, so the captions stay for as long as spacing has room to give. */
+.excel-header:not(.ribbon-compact) .ribbon-snug > .ribbon-group:not(:first-child)::before {
+  min-width: 10px;
+}
+
+/* ---- bare large buttons stand closer together ----
+ * As on the Docs band: once the large captions are gone the room they freed
+ * no longer flows into the cells between groups, which left wide gaps around
+ * buttons with nothing under them. The cell is fixed at 8px ink to ink and
+ * whatever room is left stays at the end of the band. */
+.excel-header:not(.ribbon-compact) .ribbon-captionless > .ribbon-group:not(:first-child)::before {
+  flex: 0 0 8px;
+  min-width: 8px;
+}
+
+/* ================= the suite's Office ribbon (RIBBON-SPEC.md) =================
+ * The Docs ribbon's look on Excel's controls: one flat band from the tab row
+ * to the status bar, glyphs at the shared sizes (32px on large buttons, the
+ * Fluent 20px artboard / a 16-unit glyph drawn at 18px on Home's two-row
+ * blocks, 16px in stacks and menus), Word's ⌄, split buttons as one pill, the
+ * grey pressed plate, 14px check boxes and the 28px status bar. Numbers
+ * mirror @genoffice/ui/ribbon-metrics.ts; colours are the shared band tokens
+ * (--ribbon-band-*, --status-*, --zoom-*), --toolbar-* and --wd-ico-* tokens. Sizes set on a glyph's own element
+ * (FluentIcon / WordGlyph write width and height inline) are overridden with
+ * !important, as Docs does. */
+
+/* ---- one band: tab row, ribbon and status bar on the Office band grey ---- */
+.excel-header,
+.ribbon-tabs {
+  background: var(--ribbon-band-bg);
+}
+
+.excel-header {
+  border-bottom-color: var(--ribbon-band-rule);
+}
+
+/* ---- glyph ink: near-black text ink, as the Docs glyphs ---- */
+.excel-header :is(.fl-icon, .wd-icon),
+.status-bar :is(.fl-icon, .wd-icon),
+.menu-select-drop :is(.fl-icon, .wd-icon) {
+  display: block;
+  flex: none;
+  color: var(--text);
+}
+
+/* the drawn glyphs of Home's two-row blocks (Font, Alignment, Number) take
+   the toolbar ink, as Docs' Font / Paragraph rows draw them; the Fluent ones
+   there and every large glyph keep the near-black text ink */
+.excel-header .tool-symbol[data-slot='row'] > .wd-icon {
+  color: var(--toolbar-ink);
+}
+
+/* the status bar's glyphs (views, zoom out / in) are secondary text; the
+   current view goes back to text ink on its plate */
+.status-bar :is(.fl-icon, .wd-icon) {
+  color: var(--text-secondary);
+}
+
+.excel-header .fl-icon,
+.status-bar .fl-icon,
+.menu-select-drop .fl-icon {
+  fill: currentColor;
+  stroke: none;
+}
+
+.excel-header .wd-icon,
+.menu-select-drop .wd-icon {
+  overflow: visible;
+}
+
+/* ---- large buttons: a 32px glyph on a 32px plate ---- */
+.excel-header .ribbon-tool.large .tool-symbol[data-slot='big'],
+.excel-header .ribbon-group-fold .tool-symbol {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large .tool-icon-row,
+.excel-header:not(.ribbon-compact) .ribbon-group-fold .tool-icon-row {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 4px;
+}
+
+/* the 3px drop that set the old 28px plate on the shared glyph line is taken
+   by the 4px taller plate */
+.excel-header:not(.ribbon-compact) .ribbon-tool.large,
+.excel-header:not(.ribbon-compact) .ribbon .ribbon-group.ribbon-collapsed > .ribbon-group-fold {
+  top: 1px;
+  /* Docs' 5px plate-to-caption gap and 3px top pad (.rb-big) */
+  gap: 5px;
+  padding: 3px 7px 0;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium .ribbon-tool.large {
+  top: 0;
+}
+
+/* a 16-unit glyph standing in for a group on its folded button: 24px, so the
+   1px line stays 1px */
+.excel-header .tool-symbol[data-slot='big'] > .wd-icon[data-fl-size='16'],
+.excel-header .ribbon-group-fold .tool-symbol > .wd-icon[data-fl-size='16'] {
+  width: 24px !important;
+  height: 24px !important;
+  stroke-width: 0.667 !important;
+}
+
+/* GenOffice's AI glyphs on a large button: the 24-unit AI line glyphs at
+   Docs' 28px (.ai-feature-icon), the line kept at ~1.25px */
+.excel-header .ribbon-tool.large .tool-symbol svg.ai-glyph {
+  width: 28px;
+  height: 28px;
+  color: var(--color-brand-secondary);
+  stroke-width: 1.07;
+}
+
+/* ---- Home's two-row blocks: Fluent's 20px artboard, drawn glyphs at 18px ---- */
+.excel-header .tool-symbol[data-slot='row'] > .wd-icon[data-fl-size='16']:not([data-small]) {
+  width: 18px !important;
+  height: 18px !important;
+  stroke-width: 0.89 !important;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-rows .inline-tools > button:not(.labeled),
+.excel-header:not(.ribbon-compact) .ribbon-rows .inline-tools .color-split .color-tool {
+  min-width: 24px;
+  padding: 0 3px;
+}
+
+/* ---- stacks and menus: 16px ---- */
+.excel-header .tool-symbol[data-slot='stack'] {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.excel-header .tool-symbol[data-slot='stack'] > .wd-icon[data-fl-size='32'],
+.menu-select-drop .menu-option-icon > .wd-icon[data-fl-size='32'] {
+  width: 16px !important;
+  height: 16px !important;
+  stroke-width: 2 !important;
+}
+
+.menu-select-drop .menu-option-icon > svg.ai-glyph {
+  width: 16px;
+  height: 16px;
+  color: var(--color-brand-secondary);
+}
+
+/* a group shrunk to small rows (ribbon-fit's medium step) draws its large
+   glyphs at the stack size */
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium .ribbon-tool.large .tool-symbol {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large
+  .tool-symbol
+  > :is(.fl-icon, .wd-icon) {
+  width: 16px !important;
+  height: 16px !important;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large
+  .tool-symbol
+  > .wd-icon[data-fl-size='32'] {
+  stroke-width: 2 !important;
+}
+
+/* the compact band: large glyphs at 22px, as Docs' compact band */
+.ribbon-compact .ribbon-tool.large .tool-symbol[data-slot='big'],
+.ribbon-compact .ribbon-group-fold .tool-symbol {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+}
+
+.ribbon-compact .ribbon-tool.large .tool-symbol > :is(.fl-icon, .wd-icon),
+.ribbon-compact .ribbon-group-fold .tool-symbol > :is(.fl-icon, .wd-icon) {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+.ribbon-compact .ribbon-tool.large .tool-symbol > .wd-icon[data-fl-size='32'],
+.ribbon-compact .ribbon-group-fold .tool-symbol > .wd-icon[data-fl-size='32'] {
+  stroke-width: 1.45 !important;
+}
+
+.ribbon-compact .ribbon-tool.large .tool-symbol > .wd-icon[data-fl-size='16'],
+.ribbon-compact .ribbon-group-fold .tool-symbol > .wd-icon[data-fl-size='16'] {
+  stroke-width: 0.73 !important;
+}
+
+.ribbon-compact .ribbon-tool.large .tool-symbol svg.ai-glyph {
+  width: 20px;
+  height: 20px;
+}
+
+/* ---- Word's ⌄: 6 x 4px of ink on a ~1.5px line, a step darker than the glyphs ---- */
+.excel-header .chev {
+  width: 11px;
+  height: 11px;
+  margin-left: 0;
+  color: var(--ribbon-caret-ink);
+}
+
+.excel-header .chev path {
+  d: path('M6.94 8.98 12 15.02 17.06 8.98');
+  stroke-width: 3.2;
+}
+
+/* ---- large split buttons (Paste, Insert, Delete, AutoSum, Genspark AI):
+   glyph and ⌄ one pill, both halves the plate's height; hovering lights the
+   pill and presses the half under the pointer; an open menu keeps the pill
+   lit and the ⌄ pressed ---- */
+.excel-header .ribbon-tool.large.split-large {
+  position: relative;
+}
+
+.excel-header .ribbon-tool.large.split-large .tool-icon-row {
+  gap: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.excel-header .split-large-main {
+  display: grid;
+  align-self: stretch;
+  place-items: center;
+  padding: 0 1px 0 4px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 5px 0 0 5px;
+}
+
+.excel-header .split-large-caret {
+  display: grid;
+  align-self: stretch;
+  place-items: center;
+  width: 14px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 0 5px 5px 0;
+}
+
+.excel-header
+  .ribbon-tool.large.split-large:not(:has(.split-large-caret:disabled)):hover
+  .tool-icon-row,
+.excel-header .ribbon-tool.large.split-large.is-open .tool-icon-row {
+  background: var(--toolbar-hover);
+}
+
+.excel-header .split-large-main:hover:not(:disabled),
+.excel-header .split-large-caret:hover:not(:disabled),
+.excel-header .split-large-caret.is-active {
+  background: var(--toolbar-pressed);
+}
+
+.excel-header .split-large-label {
+  display: block;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.split-large > .split-large-label {
+  min-height: 26px;
+  line-height: 13px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.split-large > .split-large-label strong {
+  display: block;
+  max-width: 64px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 13px;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+/* the Genspark AI entry: the brand badge at 24px on the 32px plate; the
+   panel shows for itself whether it is open, so no pressed plate */
+.excel-header .ribbon-tool.large.ai-split .split-large-main > svg {
+  width: 24px;
+  height: 24px;
+  color: var(--text);
+}
+
+.excel-header .ribbon-tool.large.ai-split.active:not(:hover):not(.is-open) .tool-icon-row {
+  background: transparent;
+}
+
+.excel-header .ribbon-tool.large.ai-split > .split-large-label strong {
+  white-space: nowrap;
+}
+
+.ribbon-compact .ribbon-tool.large.ai-split .split-large-main > svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* a split button shrunk to a small row (Cells' medium step): glyph, caption, ⌄ */
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium .split-large > .split-large-label {
+  order: 1;
+  min-height: 0;
+  text-align: left;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium .split-large .split-large-caret {
+  order: 2;
+  height: 20px;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium.icons-only
+  .split-large
+  > .split-large-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- inline split buttons (Underline, Strikethrough, Borders, Merge,
+   AutoSum, fill and font colour): an open menu keeps the whole pill lit ---- */
+.excel-header
+  .inline-tools
+  .color-split:is(.is-open, :has(.color-tool-caret.is-active))
+  .color-tool {
+  background: var(--toolbar-hover);
+}
+
+.excel-header .inline-tools .color-split .color-tool-caret {
+  width: 14px;
+}
+
+/* a toggled split face (Underline on) keeps the pressed plate */
+.excel-header .inline-tools .color-split .color-tool.is-active {
+  background: var(--toolbar-pressed);
+}
+
+/* ---- an icon with its ⌄ and no frame (Orientation): the same form as the
+   split buttons beside it ---- */
+.excel-header .inline-tools .menu-select > .icon-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 0 1px 0 3px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.excel-header .inline-tools .menu-select > .icon-menu .menu-select-value {
+  display: inline-flex;
+}
+
+/* ---- Insert ▸ Charts: Excel's small category buttons, glyph + ⌄, three to a
+   row on the two-row block's lines ---- */
+.excel-header .chart-grid {
+  grid-template-columns: repeat(3, auto);
+  grid-auto-rows: 22px;
+  gap: 9px 2px;
+}
+
+.excel-header:not(.ribbon-compact) .chart-grid > * {
+  height: 22px;
+}
+
+.excel-header .chart-grid .menu-select > .chart-cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  height: 22px;
+  padding: 0 1px 0 3px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.excel-header .chart-grid .menu-select > .chart-cat:hover,
+.excel-header .chart-grid .menu-select > .chart-cat[aria-expanded='true'] {
+  background: var(--toolbar-hover);
+}
+
+.excel-header .chart-grid .chart-cat .menu-select-value {
+  display: inline-flex;
+}
+
+.excel-header .chart-grid .tool-symbol {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+
+/* ---- check boxes: Docs' 14px rounded box, the tick drawn; rows have no
+   pressed state ---- */
+.check-box {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--toolbar-field-border);
+  border-radius: 3px;
+  background: var(--surface);
+}
+
+.check-box.on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.check-box svg {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.excel-header .check-item {
+  gap: 7px;
+}
+
+/* ---- menus: a check column for toggled entries, 16px glyphs ---- */
+.menu-select-drop button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* the row's gap stands between glyph and name now; the glyph's own 8px margin
+   on top of it left them 16px apart, twice the tick-to-name distance */
+.menu-select-drop button > .menu-option-icon {
+  margin-right: 0;
+}
+
+.menu-select-drop button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.menu-select-drop button:disabled:hover {
+  background: none;
+}
+
+.menu-select-drop .menu-option-check {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+}
+
+.menu-select-drop .menu-option-check svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- the 1px hidden caption must not take its longest word's width ----
+ * The caption floor (min-content, so no word runs out of its button) holds
+ * only for captions on show: a caption folded to a 1px box on the compact
+ * band or a folded group's button stays 1px. */
+.ribbon-compact .ribbon-group-fold strong,
+.ribbon-compact .ribbon-tool.large strong {
+  min-width: 0;
+}
+
+/* ---- status bar: Docs' 28px bar (27 + a 1px rule), 12px text ---- */
+.status-bar {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 23px 0 25px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--ribbon-band-bg);
+  border-top: 1px solid var(--status-band-rule);
+}
+
+.status-bar .status-right {
+  gap: 0;
+}
+
+.status-bar .view-switch {
+  gap: 5px;
+  margin-right: 4px;
+}
+
+/* the three views as 16px glyphs on 31 x 22 plates; the current one wears
+   the darker plate */
+.status-bar .view-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 31px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--text-secondary);
+}
+
+.status-bar .view-btn:hover {
+  background: var(--toolbar-hover);
+}
+
+.status-bar .view-btn[aria-checked='true'],
+.status-bar .view-btn[aria-checked='true']:hover {
+  background: var(--status-view-on);
+  color: var(--text);
+}
+
+.status-bar .zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--text-secondary);
+}
+
+.status-bar .zoom-btn:hover,
+.status-bar .zoom-value:hover {
+  background: var(--toolbar-hover);
+}
+
+/* a 100px even track, 4px thick, under an 18 x 14 pill thumb */
+.status-bar .zoom-slider {
+  appearance: none;
+  width: 100px;
+  height: 22px;
+  margin: 0 2px;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.status-bar .zoom-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--zoom-track);
+}
+
+.status-bar .zoom-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 7px;
+  background: var(--zoom-knob);
+  box-shadow: var(--zoom-knob-shadow);
+}
+
+/* the line glyphs that replaced the typed ✕ / × and emoji in the panels and
+   dialogs the ribbon opens (panel-glyphs.tsx): centred in their button, in
+   the button's own ink */
+.panel-glyph {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+
+/* Docs' 2px side padding: the older 4px pushed the right-aligned zoom group
+   2px left of Docs' */
+.status-bar .zoom-value {
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 2px;
+  border-radius: 4px;
+}
+
+/* ---- large captions: Docs' two 13px lines, first lines on one baseline ----
+ * The plain large buttons set their caption on 1.1em lines (12.1px), the split
+ * buttons on 13px: their first lines sat a pixel apart. Every large caption,
+ * Genspark AI's included, now takes the 13px line in a 26px block. */
+.excel-header:not(.ribbon-compact) .ribbon-tool.large > span:not(.tool-icon-row) strong,
+.excel-header:not(.ribbon-compact) .ribbon-tool.large > .split-large-label strong {
+  min-height: 26px;
+  line-height: 13px;
+}
+
+/* the Genspark entry stands on the exact pixel it has in the other editors, so
+   it holds still when switching tabs: 6px either side of the mark, half a
+   pixel lower than the other large buttons, and the inset kept on a tight band */
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.ai-split {
+  top: 1.5px;
+  gap: 5px;
+  min-width: 0;
+  padding: 3px 7px 0;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.ai-split .split-large-main {
+  padding: 0 6px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon.ribbon-tight {
+  padding-inline-start: 12px;
+}
+
+/* a pressed large button (the current view, Split or spelling while on, the
+   current chart type) presses its glyph plate only, as Docs does; the caption
+   stays outside the plate */
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.is-current:not(.ai-entry),
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.active:not(.ai-entry) {
+  background: transparent;
+}
+
+.excel-header .ribbon-tool.large.is-current:not(.ai-entry) .tool-icon-row,
+.excel-header .ribbon-tool.large.active:not(.ai-entry) .tool-icon-row {
+  border-radius: 4px;
+  background: var(--toolbar-pressed);
+}
+
+/* a folded group's button wears a copy of the group's first glyph: a row
+   glyph (Fluent 20 artboard, a 16-unit drawing) is drawn at 24px there, a
+   large one keeps its 32px */
+.excel-header .ribbon-group-fold .tool-symbol > .fl-icon:not([data-fl-size='32']) {
+  width: 24px !important;
+  height: 24px !important;
+}
+
+/* the large split button's halves fill the 32px plate exactly: the glyph
+   half's own box is the plate's height, so the 32px glyph sits in it edge to
+   edge, as on every other large button */
+.excel-header .ribbon-tool.large.split-large .tool-icon-row > .split-large-main,
+.excel-header .ribbon-tool.large.split-large .tool-icon-row > .split-large-caret {
+  box-sizing: border-box;
+  /* auto, so they stretch: 100% of the compact band's unsized plate left the ⌄ 11px tall */
+  height: auto;
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* the pill hugs its two halves: a caption wider than they are (Genspark AI)
+   stretched it, and the ⌄'s hover plate floated inside instead of closing it */
+.excel-header .ribbon-tool.large.split-large .tool-icon-row {
+  align-items: stretch;
+  align-self: center;
+  width: max-content;
+  min-width: 0;
+}
+
+.excel-header .split-large-main > .tool-symbol {
+  align-self: center;
+}
+
+/* (outranks the older `.ribbon-tool.large:not(.ai-entry) .tool-icon-row`
+   1px block padding, which left the split halves 30px tall in a 32px plate
+   and the glyph a pixel past its half's plate) */
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.split-large:not(.ai-entry) .tool-icon-row {
+  padding: 0;
+}
+
+/* ---- two-row blocks: 22px rows 9px apart (SMALL_ROW_GAP), as Docs' Font and
+   Paragraph rows; the pair centres on the band, its rows ~31px centre to
+   centre ---- */
+.excel-header:not(.ribbon-compact) .ribbon-rows {
+  gap: 9px;
+  margin-top: 0;
+}
+
+.excel-header:not(.ribbon-compact)
+  :is(.row-stack, .styles-stack):has(> * + *):not(:has(> * + * + *)) {
+  row-gap: 9px;
+  margin-top: 0;
+}
+
+.excel-header:not(.ribbon-compact) .row-stack:has(> * + * + * + *) {
+  gap: 9px 6px;
+  margin-top: 0;
+}
+
+/* ---- the second pass against Excel for Mac ---- */
+
+/* Data ▸ Sort A to Z / Z to A: two small icon buttons, one over the other,
+   left of the large Sort (Excel), on the two-row block's lines */
+.excel-header .row-stack.sort-pair > .styles-row.icon-only {
+  justify-content: center;
+  width: 24px;
+  min-width: 24px;
+  padding: 0;
+  gap: 0;
+}
+
+/* View ▸ Focus Cell: a toggle with its glyph and name, pressed while on */
+.excel-header .check-item.focus-cell-toggle {
+  gap: 5px;
+  padding-left: 4px;
+}
+
+.excel-header .check-item.focus-cell-toggle.is-current,
+.excel-header .check-item.focus-cell-toggle.is-current:hover {
+  background: var(--toolbar-pressed);
+}
+
+/* Insert ▸ Charts: Excel's category buttons fill three rows a column at a
+   time (Column, Line, Pie | X Y, Radar, Combo) */
+.excel-header:not(.ribbon-compact) .chart-grid {
+  grid-template-columns: none;
+  grid-template-rows: repeat(3, 20px);
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  gap: 1px 2px;
+}
+
+.excel-header:not(.ribbon-compact) .chart-grid > *,
+.excel-header:not(.ribbon-compact) .chart-grid .menu-select > .chart-cat {
+  height: 20px;
+}
+
+/* menus: the tick column as Docs' menus draw it, 16px wide in the accent */
+.menu-select-drop .menu-option-check {
+  width: 16px;
+  color: var(--accent);
+}
+
+/* Border Color now shows the ⌄ that opens its palette */
+.excel-header .inline-tools .color-tool:has(> .chev) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 0 1px 0 3px;
+}
+
+/* the status bar's three views wear the View tab's glyphs, drawn at the
+   status bar's 16px (the 32-unit drawings keep a 1px line) */
+.status-bar .view-btn .wd-icon[data-fl-size='32'] {
+  width: 16px !important;
+  height: 16px !important;
+  stroke-width: 2 !important;
+}
+
+.status-bar .view-btn .wd-icon {
+  display: block;
+  color: var(--text-secondary);
+}
+
+.status-bar .view-btn[aria-checked='true'] :is(.fl-icon, .wd-icon) {
+  color: var(--text);
+}
+
+/* ---- the rows of a stack share their vertical lines ----
+ * In a stack of small rows the glyphs stand on one line and the captions start
+ * on one line: every row is as wide as the widest in its column, its glyph box
+ * 4px in, its caption after the glyph's own gap. The ⌄ follows its caption, as
+ * in Excel, and is not pushed out to a line of its own. Rows built from a split
+ * button (Cells' Insert and Delete, AutoSum, Group and Ungroup) kept their
+ * halves' own padding and stood 2 to 4px right of the rows around them. Compact
+ * density lays stacks out as single rows and is left alone. */
+
+/* a group shrunk to small rows (ribbon-fit's medium step) */
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium > .ribbon-group-content {
+  align-items: stretch;
+}
+
+/* a split button as a small row: the glyph half is the glyph's own 16px box,
+   and the ⌄ half keeps a 14px target around a ⌄ standing where a plain row's
+   does */
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium .split-large .split-large-main {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium .split-large .split-large-caret {
+  margin-right: -1.5px;
+  margin-left: -1.5px;
+}
+
+/* Editing's AutoSum / Fill / Clear: a split button over two menu buttons */
+.excel-header:not(.ribbon-compact) .inline-tools.mini-stack {
+  justify-items: stretch;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon .mini-stack > .menu-select {
+  display: flex;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon .mini-stack > .menu-select > .select-like.compact {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 0 6px 0 4px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon .mini-stack > .color-split > .color-tool.labeled {
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 0 4px 0 4px;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon
+  .ribbon-group.icons-only
+  .mini-stack
+  > .color-split
+  > .color-tool.labeled {
+  gap: 0;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon .mini-stack > .color-split > .color-tool-caret {
+  box-sizing: content-box;
+  width: 11px;
+  padding: 0 6px 0 0;
+}
+
+/* stacks of caption rows (Formulas' Defined Names, Page Layout's Themes) */
+.excel-header:not(.ribbon-compact) .row-stack {
+  justify-items: stretch;
+}
+
+/* View ▸ Focus Cell stands under check boxes: its 16px glyph is centred on
+   their 12px boxes and its name starts where theirs do */
+.excel-header:not(.ribbon-compact) .check-item.focus-cell-toggle {
+  gap: 6px;
+  padding-left: 5px;
+}
+
+/* ---- the Genspark entry holds still across editors ----
+ * It leads the band in every editor, so switching tabs must not move it: a
+ * tight band keeps the entry's own inset, and compact density draws the mark
+ * at 20px on the same spot everywhere. Change these numbers in all six. */
+.ribbon-compact .ribbon .ribbon-tool.large.ai-split {
+  min-width: 0;
+  padding: 2px 5px;
+}
+
+.excel-header.ribbon-compact .ribbon-tool.large.ai-split .tool-icon-row {
+  align-self: flex-start;
+  min-height: 24px;
+}
+
+.excel-header.ribbon-compact .ribbon-tool.large.ai-split .split-large-main {
+  padding: 0 5px;
+}
+
+/* the 28px mark centred on its caption (packages/ui ribbon-cards.css): glyph
+   and ⌄ are one row here, so the row gives up the ⌄'s 14px at its end */
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.split-large.ai-split .tool-icon-row {
+  margin-inline-end: -14px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.ai-split .split-large-main {
+  padding: 0 4px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.ai-split .split-large-main > svg {
+  width: 28px;
+  height: 28px;
+}
+
+/* Two or four small rows stand two to a column, spaced apart, as on the other
+   ribbons: at three to a column the fourth hung alone beside a full stack
+   (Insert > Illustrations). */
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  > .ribbon-group-content:has(> :is(:nth-child(2), :nth-child(4)):last-child) {
+  row-gap: 8px;
+  max-height: 52px;
+}

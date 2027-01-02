@@ -69,6 +69,7 @@ export const he = {
   aiNameFile: 'מתן שם באמצעות AI…',
   ribbonCollapse: 'כווץ את רצועת הכלים',
   ribbonExpand: 'הרחב את רצועת הכלים',
+  ribbonCompact: 'רצועת כלים מצומצמת (סמלים בלבד)',
   ribbonGroupInsert: 'הוספה',
   editText: 'עריכת טקסט',
   fontSize: 'גודל גופן',
@@ -175,4 +176,6 @@ export const he = {
   presentInTab: 'בכרטיסייה זו',
   presentFullscreen: 'מסך מלא',
   presentNewTab: 'כרטיסייה חדשה',
+  base64Badge: '[נתוני Base64 · {size}]',
+  base64Tooltip: 'נתוני Base64 (כ-{size})',
 } satisfies Record<keyof typeof zh, string>

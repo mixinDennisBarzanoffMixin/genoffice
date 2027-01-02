@@ -1,5 +1,6 @@
+import type { ChartModel } from '@genoffice/pptx-engine/chart-part'
 import type { BlockLinkField, LinkFieldEdits } from './link-fields'
-import type { RevisionResolution, TrackedChangeRecord } from './revision-xml'
+import type { RevisionResolution, RevisionXmlMode, TrackedChangeRecord } from './revision-xml'
 import type { DocumentProperties } from './doc-properties'
 import type { EffectivePPr, EffectiveRPr } from './resolve-props'
 import type { MathPr } from './math-pr'
@@ -156,7 +157,8 @@ export const TEXTBOX_VERTS: readonly TextboxVert[] = [
 export type EncloseStyle = 'none' | 'shrink' | 'enlarge'
 
 export interface EqLayout {
-  kind: 'enclose' | 'combine'
+  /** single: one item overlaid with nothing, shown as plain text (`b`) */
+  kind: 'enclose' | 'combine' | 'single'
   a: string
   b: string
   /** enclose only; a field read from the file keeps whatever sizes it has */
@@ -216,6 +218,9 @@ export interface Run {
   /** Latin-slot font (w:rFonts ascii/hAnsi) when the run declares one; may equal `font`.
    * Kept separate so editing one script's font never flattens the other slot. */
   fontAscii?: string
+  /** Display only, never saved: the face whose metrics lay out text decoded from the
+   *  Symbol font, which declares no face of its own once decoded. */
+  metricFace?: string
   /** Explicit East Asian slot; unlike `font`, never derived from a Latin fallback. */
   eastAsiaFont?: string
   /** w:lang w:eastAsia of the run or its character style (display-only: Word applies
@@ -301,6 +306,9 @@ export interface Run {
   /** rtl run (explicit w:rtl, or inherited from its style chain): bold/italic/size
    * were read from the Cs twins (w:bCs/w:iCs/w:szCs) */
   cs?: boolean
+  /** right-to-left run: w:rtl of its own or from its style chain (`cs` is also set
+   *  by w:cs alone). Display only, never written */
+  effRtl?: boolean
   /** the run resolved through its whole chain (docDefaults, table style, paragraph
    *  style, character style, direct; Cs twins by the rtl chain, toggles XOR'd).
    *  Display only: the direct fields above are what saves */
@@ -441,6 +449,8 @@ export interface Run {
       positionHalfPoints?: number
       shading?: string
       rtl?: boolean
+      /** w:rtl of the earlier formatting, own or through its style chain */
+      effRtl?: boolean
       themeColor?: string
     }
   }
@@ -528,6 +538,12 @@ export interface Run {
     rotDeg?: number
     flipH?: boolean
     flipV?: boolean
+    /** picture recolor (a:lum / a:grayscl / a:biLevel), display-only */
+    effects?: ImageEffects
+    /** fill placement (a:stretch/a:fillRect) as fractions of the box; negative = bleed (display-only) */
+    fillRect?: { l: number; t: number; r: number; b: number }
+    /** the embedded part is an EMF / WMF: dataUrl is its raster */
+    metafile?: boolean
     /** stacking rank of a floating picture (wp:anchor relativeHeight above Word's base); absent is the base */
     zOrder?: number
     /** the rank was compressed from a wild relativeHeight the xml still carries */
@@ -756,6 +772,8 @@ export interface ImageEffects {
   grayscale?: boolean
   /** a:biLevel thresh: luminance at or above it paints white, below it black */
   biLevelThresh?: number
+  /** a:duotone: the '#RRGGBB' colours black and white are drawn in, the tones between spread over them */
+  duotone?: [string, string]
 }
 
 /**
@@ -918,7 +936,8 @@ export interface ParaFormat {
   /**
    * RTL paragraph (w:bidi). align stores the visual value: per Word's quirk,
    * w:jc left/right swap meaning in bidi paragraphs; parsing converts to the
-   * visual direction and writing back converts again.
+   * visual direction and writing back converts again. false is written as an
+   * explicit off: the paragraph is left-to-right under a right-to-left style.
    */
   bidi?: boolean
   /** w:bidi inherited from the style chain / pPrDefault: align is mirrored like
@@ -997,8 +1016,10 @@ export interface SectionSettings {
   marginTopFixed?: boolean
   /** negative w:pgMar w:bottom: same fixed semantics for the footer side */
   marginBottomFixed?: boolean
-  /** w:pgMar w:gutter (twips): already folded into marginLeft (marginTop when gutterAtTop), kept to restore the raw value on save */
+  /** w:pgMar w:gutter (twips): already folded into the margin on its side (gutterSide), kept to restore the raw value on save */
   gutter?: number
+  /** sectPr w:rtlGutter: the binding-side gutter sits at the right of the page */
+  rtlGutter?: boolean
   /** settings.xml w:gutterAtTop: the gutter sits above the page instead of at the binding side */
   gutterAtTop?: boolean
   /** simple single-line box page border (w:pgBorders) */
@@ -1213,8 +1234,13 @@ export interface HfTableFloat {
 export type HfCellParaProps = Pick<
   ParaFormat,
   | 'align'
+  | 'bidi'
   | 'indentLeft'
+  | 'indentRight'
   | 'indentFirstLine'
+  | 'borders'
+  | 'borderLines'
+  | 'borderPad'
   | 'tabStops'
   | 'spaceBefore'
   | 'spaceAfter'
@@ -1542,6 +1568,10 @@ export interface NoteRun {
   ins?: RevisionInfo
   /** run is inside a w:del (tracked deletion; text came from w:delText) */
   del?: RevisionInfo
+  /** w:vertAlign through the run's whole chain (a "(1)" mark's brackets wear the reference style) */
+  vertAlign?: 'superscript' | 'subscript'
+  /** stands for the note's own number where the file puts it after other text (text is '') */
+  refMark?: true
 }
 
 /** One footnote or endnote (display/edit model; separators are preserved separately). */
@@ -1554,6 +1584,8 @@ export interface NoteInfo {
   richParas?: NoteRun[][]
   /** no w:footnoteRef/w:endnoteRef run in the note body: Word renders the entry without a number mark */
   noRefMark?: true
+  /** the first note paragraph is right-to-left (w:bidi, own or through its style chain) */
+  bidi?: true
   /** the bookmarks that open inside the note, as the file has them (a note edited since is rewritten without them) */
   bookmarks?: string[]
   /** the INCLUDETEXT / LINK fields of the note as the file has them, for Edit > Links */
@@ -1601,6 +1633,7 @@ export type FieldRun = Pick<
   | 'font'
   | 'fontAscii'
   | 'csFont'
+  | 'effRtl'
   | 'link'
   | 'styleId'
   | 'math'
@@ -1826,6 +1859,10 @@ export interface ChartDisplay {
   /** display size (from wp:extent), editable via the corner resize handle */
   widthPx?: number
   heightPx?: number
+  /** a 3-D chart (c:bar3DChart, c:line3DChart, c:area3DChart, c:pie3DChart) as the stage it is drawn on */
+  stage?: ChartModel
+  /** the categories as read with the stage: one that differs later was edited in the document */
+  stageCategories?: string[]
 }
 
 /** One SmartArt shape from the precomputed diagram drawing part (dsp:sp), in px */
@@ -1852,6 +1889,30 @@ export interface DiagramShape {
   textColorHex?: string
   /** rotation in degrees (a:xfrm rot / 60000) */
   rotDeg?: number
+  flipH?: boolean
+  flipV?: boolean
+  /** dsp:txXfrm: the text's own frame in diagram px; rotDeg is its net turn
+   *  (shape rot + txXfrm rot), so text on a turned shape stays upright */
+  textBox?: { xPx: number; yPx: number; wPx: number; hPx: number; rotDeg?: number }
+  /** paragraphs of the txBody, set together with textBox */
+  paras?: DiagramPara[]
+  textBold?: boolean
+  /** a:bodyPr anchor */
+  textAnchor?: 't' | 'ctr' | 'b'
+  /** a:bodyPr lIns/tIns/rIns/bIns in px */
+  textInsetsPx?: { l: number; t: number; r: number; b: number }
+}
+
+/** One paragraph of a diagram shape's text */
+export interface DiagramPara {
+  text: string
+  align?: 'left' | 'center' | 'right' | 'justify'
+  rtl?: boolean
+  /** a:buChar */
+  bullet?: string
+  /** a:pPr marL / indent in px (a bullet hangs in a negative indent) */
+  marginPx?: number
+  indentPx?: number
 }
 
 /** SmartArt display-only degrade from diagrams/drawingN.xml (Word's resolved layout) */
@@ -1889,6 +1950,7 @@ export interface TableParagraph extends ParaFormat {
   runs: Run[]
   /** the paragraph's tracked property change (w:pPrChange) as the editor holds it: JSON of Block.pPrChangeInfo; absent = none */
   pPrChange?: string
+  pPrResolution?: { source: string; mode: RevisionXmlMode }
   /** w:pStyle of the cell paragraph (style CSS: fonts/spacing reach cell content) */
   styleId?: string
   /** bookmark names whose w:bookmarkStart/End sit in the cell paragraph (REF/TOC anchors) */
@@ -1972,6 +2034,11 @@ export interface TableCell {
   /** text colour every run shares, else the table style's; hex without '#' */
   color?: string
   bold?: boolean
+  /** the table style's shading and conditional lines for this cell under the table's
+   *  w:tblLook (table-style-cells.ts): drawn under the cell's own fill / borders and
+   *  never saved, since Word keeps them in the style */
+  styleFill?: string
+  styleBorders?: CellBorders
   /** what the table style's conditional formatting hands to runs without their own rPr;
    *  the cell paints only these (the aggregates above are already carried by the runs) */
   styleColor?: string
@@ -2045,6 +2112,10 @@ export interface TableModel {
   /** literal w:tblLayout type="fixed": Word keeps the declared column widths even when the
    * table runs past the paper edge (content clips there), so display must never narrow them */
   fixedLayout?: boolean
+  /** display only, never saved: an autofit table drawn at the grid Word saved (a pct
+   *  table whose grid is Word's own layout), so the page breaks a too-long word inside
+   *  its column like Word instead of widening the column */
+  drawFixed?: boolean
   /** sum of the column widths w:noWrap cells pin at their w:tcW (twips): over the text column,
    *  Word shrinks every pinned column proportionally and the noWrap cells wrap after all */
   noWrapPinnedTwips?: number
@@ -2056,6 +2127,10 @@ export interface TableModel {
   fill?: string
   /** table-level borders (w:tblBorders); undefined = not declared (default gridlines apply) */
   borders?: TableBorders
+  /** the borders are the table style's (no w:tblBorders of its own): drawn, never saved */
+  bordersFromStyle?: true
+  /** the table's own w:tblStyleRowBandSize: rows per band, over the style's */
+  rowBandSize?: number
   /** table horizontal alignment (tblPr w:jc); default left */
   align?: 'left' | 'center' | 'right'
   /** table left indent (w:tblInd, twips; effective only with left alignment) */
@@ -2154,7 +2229,8 @@ export interface InkInfo {
  * Wrap modes. tight/through still render approximated as square, but the model keeps
  * them distinct for fidelity: the wrap element is not rebuilt unless the wrap is
  * explicitly changed, and repositioning reuses the original wrapTight/wrapThrough
- * bytes (including wp:wrapPolygon) as a whole.
+ * bytes (including wp:wrapPolygon) as a whole. A picture switched to tight/through
+ * is written with the outline of its rectangle.
  */
 export type ImageWrap =
   | 'square-left'
@@ -2166,6 +2242,14 @@ export type ImageWrap =
   | 'topBottom'
   | 'behind'
   | 'front'
+
+/** wp:anchor distT / distB / distL / distR, in EMU */
+export interface AnchorWrapDistances {
+  topEmu?: number | null
+  bottomEmu?: number | null
+  leftEmu?: number | null
+  rightEmu?: number | null
+}
 
 /** A new image to embed at save time (becomes word/media/... + relationship). */
 export interface NewImage {
@@ -2197,6 +2281,8 @@ export interface NewImage {
    * axes to the page box instead (full-page backgrounds).
    */
   posOffsetEmu?: { x: number; y: number; relativeTo?: 'page' | 'margin' }
+  /** distance from text of a floating picture (only with `wrap`); a side left out keeps the default */
+  wrapDistEmu?: AnchorWrapDistances
   /**
    * margin-relative align pair (Word position-gallery presets; only with
    * `wrap`): written as <wp:align> relative to the margin box — the same
@@ -2560,6 +2646,12 @@ export interface TextboxParaDisplay extends ParaFormat {
   pPrResolved?: 'accept' | 'reject'
 }
 
+/** a:headEnd / a:tailEnd w and len; absent = med */
+export interface LineEndSize {
+  w?: 'sm' | 'lg'
+  len?: 'sm' | 'lg'
+}
+
 /**
  * Display model of an anchored textbox. Text edits are patched back into the
  * original XML via patchTextboxParas; everything else saves byte-identical.
@@ -2590,6 +2682,12 @@ export interface TextboxDisplay {
    * Absent for plain rectangular textboxes (rect = default).
    */
   prst?: string
+  /** a:prstGeom a:avLst guide values (`val` formulas only), by guide name */
+  prstAdjust?: Record<string, number>
+  /** arrow ends of an open preset outline (a:headEnd / a:tailEnd of a shape that is not a line) */
+  lineEnds?: 'head' | 'tail' | 'both'
+  /** a:headEnd / a:tailEnd w and len of the arrowed ends, where either is not `med` */
+  lineEndSizes?: { head?: LineEndSize; tail?: LineEndSize }
   /**
    * a:custGeom outline as normalized SVG path channels (coords 0..1, scaled to
    * the box by the renderer), display-only. Wins over prst when present.
@@ -2696,6 +2794,9 @@ export interface TextboxDisplay {
   /** wp:inline group child: the drawing's extent height (px). Grouped shapes
    *  place absolutely, so the anchor line reserves this height in flow (Word) */
   inlineExtentPx?: number
+  /** the extent width (px) of a wp:inline group that is its paragraph's only drawing:
+   *  the one object the paragraph's justification places */
+  inlineExtentWidthPx?: number
   /** wrapTopAndBottom box at a page position its anchor paragraph cannot
    *  reserve (the anchor's own place on the page is unknown at parse time):
    *  the obstacle pass keeps the lines of its page out of its rows */
@@ -2726,9 +2827,13 @@ export interface TextboxDisplay {
   borderWidthPx?: number
   /** dashed/dotted border (a:prstDash) */
   borderDash?: 'dashed' | 'dotted'
+  /** pattern-filled line (a:ln a:pattFill): preset name and background hex; borderColor is the foreground */
+  borderPattern?: { prst: string; bg?: string }
   /** picture fill (a:blipFill in the shape properties, or a pic:pic photo
    *  sharing a multi-drawing paragraph), as a data URL */
   fillImageDataUrl?: string
+  /** a:duotone of a picture box's blip: see ImageEffects.duotone */
+  fillImageDuotone?: [string, string]
   /** tile the picture fill (a:tile) instead of stretching it */
   fillTile?: boolean
   /** straight connector with a real vertical extent: drawn corner-to-corner
@@ -2737,6 +2842,9 @@ export interface TextboxDisplay {
   /** straight connector with a zero-width extent: a vertical stroke down the
    *  middle of a grab band, which is centred on the authored x */
   lineVert?: boolean
+  /** straight connector with a zero-height extent (Word's level line): a level
+   *  stroke across the middle of a grab band, which is centred on the authored y */
+  lineFlat?: boolean
   /** a:xfrm flipH/flipV (connector direction) */
   flipH?: boolean
   flipV?: boolean
@@ -2795,6 +2903,8 @@ export interface StyleDisplay {
   sizeHalfPoints?: number
   /** w:kern threshold in half-points (0 = explicitly off) */
   kernHalfPoints?: number
+  /** w14 OpenType typography (ligatures, number forms, stylistic sets, contextual alternates) */
+  otf?: RunOpenType
   /** hex without '#', or 'auto' (explicit w:color auto resetting a basedOn colour) */
   color?: string
   bold?: boolean
@@ -2833,6 +2943,8 @@ export interface StyleDisplay {
   textOutline?: TextOutline
   /** style rPr w14:textFill where it says more than the style's colour does */
   textFill?: TextFill
+  /** style rPr w14:reflection; null where the style switches an inherited one off */
+  textReflection?: TextReflection | null
   /** multiple of single line spacing (w:spacing w:line, lineRule auto) */
   lineSpacing?: number
   /** F1: lineRule for accurate height calculation */
@@ -3014,6 +3126,8 @@ export interface DocDefaults {
   indentChars?: CharIndents
   /** rPrDefault w:kern threshold in half-points (0 = explicitly off) */
   kernHalfPoints?: number
+  /** rPrDefault w14 OpenType typography */
+  otf?: RunOpenType
   /** default Latin font (rPrDefault w:rFonts w:ascii) */
   asciiFont?: string
   /** default Chinese font (rPrDefault w:rFonts w:eastAsia) — determines the CJK line-height factor */
@@ -3276,6 +3390,8 @@ export interface ParsedDoc {
   writeProtection: WriteProtection | null
   /** settings.xml w:removePersonalInformation — remove author/organization metadata on save */
   removePersonalInfo: boolean
+  /** settings.xml w:removeDateAndTime: comments and tracked changes are saved without dates */
+  removeDateAndTime?: boolean
   /** plain text of the default page header, null when the document has none */
   headerText?: string | null
   /** rich paragraphs of the default header (PAGE fields appear as PAGE_MARK runs) */
@@ -3347,6 +3463,11 @@ export interface ParsedDoc {
   /** settings.xml compatSetting overrideTableStyleFontSizeAndJustification (Word 2013+ documents):
    *  the default paragraph style's own font size and justification outrank the table style's */
   overrideTableStyleFontSizeAndJustification?: boolean
+  /** the last line of a page or column never ends in an automatic hyphen (the line moves to
+   *  the next page): compatSetting useWord2013TrackBottomHyphenation true or absent, and
+   *  allowHyphenationAtTrackBottom not on ([MS-DOCX] 2.3.7, 2.3.8). Its false value moves only
+   *  the hyphenated word, which the renderer does not reproduce (the line stays) */
+  trackBottomHyphenation?: boolean
   /** settings.xml w:defaultTabStop in twips (absent = Word's 720); 0 = zero-width default tabs */
   defaultTabStopTwips?: number
   /** settings.xml m:mathPr (absent = Word's defaults, DEFAULT_MATH_PR) */

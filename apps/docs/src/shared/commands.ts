@@ -170,6 +170,7 @@ export const COMMANDS = {
   'tools-combine-documents': { menuKey: 'menuCombineDocuments' },
   'tools-envelopes': { menuKey: 'menuEnvelopes' },
   'tools-labels': { menuKey: 'menuLabels' },
+  'tools-style-organizer': { menuKey: 'menuOrganizer' },
   'tools-customize-keyboard': { menuKey: 'menuCustomizeKeyboard' },
   'font-dialog': { menuKey: 'menuFont', accelerator: 'CmdOrCtrl+D' },
   'format-text-effects': { menuKey: 'menuTextEffects' },
@@ -420,7 +421,8 @@ export const COMMANDS = {
   'table-text-direction': {},
   'table-style': {},
   'table-look': {},
-  'table-preset': {},
+  'table-border-painter': {},
+  'table-pen': {},
   'ai-proofread': { menuKey: 'menuAiProofread' },
   shortcuts: { menuKey: 'menuShortcuts', accelerator: 'CmdOrCtrl+/' },
 } as const satisfies Record<string, CommandDef>

@@ -407,6 +407,7 @@ export type McpEditorCommand =
   | 'replace_blocks'
   | 'apply_ops'
   | 'insert_picture'
+  | 'insert_picture_at_selection'
   | 'read_document'
   | 'read_blocks'
   | 'save_document'
@@ -590,8 +591,12 @@ export interface DesktopApi {
   spellReplace(word: string): Promise<void>
   /** the built-in checker's verdict on one word, in the languages being checked */
   spellIsMisspelled(word: string): boolean
+  /** only where a lookup leaves the page (Windows): the verdicts on many words in one go */
+  spellAreMisspelled?(words: string[]): boolean[]
   spellSuggestions(word: string): string[]
   spellLanguages(): Promise<SpellLanguages>
+  /** a dictionary finished loading: words looked up before it are to be looked up again */
+  onSpellDictionaryReady?(handler: () => void): () => void
   spellSetLanguages(langs: string[]): Promise<SpellLanguages>
   /** writes template bytes to a .dotx the user picks; the open document is not affected */
   saveTemplate(
@@ -738,6 +743,10 @@ export interface DesktopApi {
     pageHeightTwips: number,
     scale?: number,
   ): Promise<{ ok: boolean; base64?: string; error?: string }>
+  /** Collect the style and layout garbage print jobs leave in this renderer */
+  collectPrintGarbage(): Promise<void>
+  /** What the window shows now, as a JPEG data URL; null when it cannot be taken. */
+  captureWindow(): Promise<string | null>
   /** Merge grouped PDF fragments in order and write to disk (missing outPath opens
    *  the save dialog; a given outPath must come from a previous export dialog) */
   saveMergedPdf(
@@ -848,7 +857,7 @@ export interface DesktopApi {
   /** View → New Tab: open another docs tab, optionally loading the same document */
   openNewTab(openPath?: string | null): Promise<void>
   /** open any shell-routed document path (an AI answer's filenav citation) */
-  openSourcePath(path: string): Promise<void>
+  openSourcePath(path: string, opts?: { page?: number }): Promise<void>
   /** all open docs tabs, for View → Switch Tab */
   listDocsTabs(): Promise<DocsTabInfo[]>
   arrangeAllWindows(): Promise<void>
@@ -917,4 +926,7 @@ export interface UserCliRun {
 }
 
 /** mirrors VIEW_IMAGE_CHANNEL in @genoffice/electron-utils (kept literal so the preload stays free of main-only deps) */
+/** the longest display payload a copied picture hands the clipboard bridge (a drawing's XML rides in it) */
+export const MAX_COPY_IMAGE_META_CHARS = 256 * 1024
+
 export const VIEW_IMAGE_CHANNEL = 'genoffice:view-image'

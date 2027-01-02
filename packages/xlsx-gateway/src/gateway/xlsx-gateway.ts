@@ -37,7 +37,7 @@ import {
 } from './xlsx-external-links'
 import { applyChartEdit } from './xlsx-chart'
 import { applyVisualEdits } from './xlsx-drawing-edit'
-import { applyCellImageAdditions } from './xlsx-cell-image-add'
+import { applyCellImageAdditions, applyCellImageRemovals } from './xlsx-cell-image-add'
 import {
   applyVisualAdditions,
   type ChartAdd,
@@ -931,6 +931,14 @@ export interface SheetCellImageAddition {
   readonly base64: string
 }
 
+/// A cell whose picture was cleared this session, in post-operation
+/// coordinates.
+export interface SheetCellImageRemoval {
+  readonly sheetName: string
+  readonly row: number
+  readonly column: number
+}
+
 export interface SheetTableAddition {
   readonly sheetName: string
   readonly area: TableArea
@@ -1150,6 +1158,7 @@ export async function planCellEditsToXlsx(
   // Truly last (same positional hazard): a nullable object after two array
   // defaults would silently swallow an older caller's array.
   slicerState: SheetSlicerState | null = null,
+  cellImageRemovals: readonly SheetCellImageRemoval[] = [],
   removedConnections: readonly string[] = [],
   projectQueries: readonly ProjectQueryChange[] = [],
 ): Promise<MutationPlan> {
@@ -1240,6 +1249,7 @@ export async function planCellEditsToXlsx(
       tabColorStates,
       tableEdits,
       cellImageAdditions,
+      cellImageRemovals,
     ]
     assertAddedSheetsKeepRenamedNames(
       sheetPlan,
@@ -1354,7 +1364,9 @@ export async function planCellEditsToXlsx(
   let stylesheet: StylesheetEditor | null = null
   const stylesPath = 'xl/styles.xml'
   if (
-    edits.some((edit) => edit.style !== undefined) ||
+    // A style that changes nothing only holds a cell in the save: it needs no editor, which
+    // refuses some workbooks' stylesheets.
+    edits.some((edit) => restyles(edit)) ||
     cfStates.length > 0 ||
     structuralOps.some(({ ops }) => ops.some((op) => op.kind === 'set-col-style'))
   ) {
@@ -1735,6 +1747,21 @@ export async function planCellEditsToXlsx(
       })
     }
     await applyVisualAdditions(pkg, resolved, touchedEntries)
+  }
+
+  // Before the additions: a new picture on a cleared cell keeps its own link.
+  if (cellImageRemovals.length > 0) {
+    const resolved: { worksheetPath: string; row: number; column: number }[] = []
+    for (const removal of cellImageRemovals) {
+      resolved.push({
+        worksheetPath:
+          additionPaths.get(removal.sheetName) ??
+          (await resolveWorksheetPath(pkg, removal.sheetName)),
+        row: removal.row,
+        column: removal.column,
+      })
+    }
+    await applyCellImageRemovals(pkg, resolved, touchedEntries)
   }
 
   // Pictures placed in cells write Excel's rich-value parts and a vm-marked
@@ -2882,8 +2909,10 @@ function patchFormulaCachedValue(
   if (!/<f[\s/>]/.test(body)) return worksheetXml
   const attrs = `${existing[1] ?? ''}${existing[2] ?? ''}`
   // Formula results carry t="str" for text, t="e" for an engine-typed error,
-  // no t (numeric default) otherwise; booleans use t="b" with 1/0. A null
-  // result drops the cached value entirely.
+  // no t (numeric default) otherwise; booleans use t="b" with 1/0. The empty
+  // string is text too, cached as Excel writes it (t="str" with an empty <v>),
+  // so a reader tells it from a formula never computed. A null result drops the
+  // cached value entirely.
   if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('Non-finite formula cache')
   const numeric = typeof value === 'number'
   // Collapse the leftover whitespace too: group1's space before r= survives
@@ -2930,6 +2959,10 @@ function readSingleCellStyleAttr(cellXml: string): string | undefined {
   return CELL_STYLE_ATTR_PATTERN.exec(cellXml.slice(0, openEnd))?.[1]
 }
 
+function restyles(edit: CellEdit): boolean {
+  return edit.style !== undefined && Object.values(edit.style).some((value) => value !== undefined)
+}
+
 /// One journaled edit applied to a single cell's XML — preserves the cell's
 /// style index (or applies styleOverride) without per-cell RegExp compilation.
 function applyEditToCellXml(
@@ -2941,8 +2974,9 @@ function applyEditToCellXml(
 ): string {
   let styleOverride: number | undefined
   if (edit.styleReset) {
-    styleOverride = edit.style && stylesheet ? stylesheet.resolveStyle(0, edit.style) : 0
-  } else if (edit.style && stylesheet) {
+    styleOverride =
+      edit.style && restyles(edit) && stylesheet ? stylesheet.resolveStyle(0, edit.style) : 0
+  } else if (edit.style && restyles(edit) && stylesheet) {
     const existingStyle = cellXml === '' ? undefined : readSingleCellStyleAttr(cellXml)
     const baseIndex = (existingStyle === undefined ? inherited : Number(existingStyle)) ?? 0
     styleOverride = stylesheet.resolveStyle(baseIndex, edit.style)

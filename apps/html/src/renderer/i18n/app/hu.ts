@@ -71,6 +71,7 @@ export const hu = {
   aiNameFile: 'Névadás AI-val…',
   ribbonCollapse: 'Menüszalag összecsukása',
   ribbonExpand: 'Menüszalag kibontása',
+  ribbonCompact: 'Kompakt menüszalag (csak ikonok)',
   ribbonGroupInsert: 'Beszúrás',
   editText: 'Szöveg szerkesztése',
   fontSize: 'Betűméret',
@@ -140,7 +141,7 @@ export const hu = {
   insertParagraph: 'Bekezdés',
   insertList: 'Lista',
   insertButton: 'Gomb',
-  insertImage: 'Kép',
+  insertImage: 'Képek',
   insertSection: 'Szakasz',
   insertDivider: 'Elválasztó',
   insertPlaceholderHeading: 'Új címsor',
@@ -177,4 +178,6 @@ export const hu = {
   presentInTab: 'Ebben a lapon',
   presentFullscreen: 'Teljes képernyő',
   presentNewTab: 'Új lap',
+  base64Badge: '[Base64 adat · {size}]',
+  base64Tooltip: 'Base64 adat (kb. {size})',
 } satisfies Record<keyof typeof zh, string>

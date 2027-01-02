@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -127,10 +127,9 @@ async function cellPoint(page: Page, row: number, col: number): Promise<[number,
 async function tableControl(page: Page, group: string, groupLabel: string, control: string) {
   const target = page.locator(`.ribbon-body ${control}`).first()
   const folded = page
-    .locator(`.ribbon-body [data-rbgroup="${group}"] button.rb-big`)
+    .locator(`.ribbon-body [data-ribbon-group="${group}"] button.rb-group-fold`)
     .filter({ hasText: new RegExp(`^${groupLabel}$`) })
-  await expect(target.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await target.isVisible())) await folded.click({ timeout: 15_000 })
+  await revealInGroup(target.first(), folded.first())
   return target
 }
 
@@ -170,7 +169,9 @@ test('cells picked in a table are merged, sized and distributed from Table Layou
     await height.fill('1 in')
     await height.press('Enter')
 
-    await page.locator('.ribbon-body button.rb-big', { hasText: /^Select$/ }).click(pick)
+    await page
+      .locator('.ribbon-body button.rb-big:not(.rb-group-fold)', { hasText: /^Select$/ })
+      .click(pick)
     await page.locator('.rb-menu button', { hasText: 'Select Table' }).click(pick)
     const distribute = await tableControl(
       page,
@@ -326,6 +327,37 @@ test('a picked cell takes typing, Bold and Insert as PowerPoint gives them', asy
   }
 })
 
+test('a show started while a cell is being typed in plays the typed text and ends back in that cell, the caret where it was', async () => {
+  test.setTimeout(180_000)
+  const { app, page, dir } = await openDeck()
+  const editor = page.locator('.slide-text-editor')
+  const show = page.locator('.slideshow')
+  const wait = { timeout: 15_000 }
+  try {
+    await page.mouse.click(...(await cellPoint(page, 1, 1)))
+    await page.keyboard.type('abcd', { delay: 40 })
+    await expect(editor).toHaveText('abcd')
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('F5')
+    await expect(show).toBeVisible(wait)
+    await expect(editor).toHaveCount(0)
+    await expect.poll(async () => (await cellTexts(page))['1,1'], wait).toBe('abcd')
+    await page.keyboard.press('Escape')
+    await expect(show).toHaveCount(0)
+    await expect(editor).toBeFocused(wait)
+    await expect(editor).toHaveText('abcd')
+    // the caret is back before the last letter (it is put there a moment after the editor opens)
+    await page.waitForTimeout(800)
+    await page.keyboard.type('X')
+    await expect(editor).toHaveText('abcXd')
+    await page.mouse.click(...(await emptySpot(page)))
+    await expect.poll(async () => (await cellTexts(page))['1,1'], wait).toBe('abcXd')
+  } finally {
+    app.process().kill('SIGKILL')
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+})
+
 test('Split Cells divides a plain cell; Text Direction, Align Text and View Gridlines act on the pick', async () => {
   test.setTimeout(180_000)
   const { app, page, dir, pptx } = await openDeck()
@@ -380,7 +412,6 @@ test('Split Cells divides a plain cell; Text Direction, Align Text and View Grid
       .toBe('vert270')
 
     await page.locator('.ribbon-tab', { hasText: /^Home$/ }).click(pick)
-    await page.locator('.ribbon-body button.rb-big', { hasText: /^Paragraph$/ }).click(pick)
     await page.locator('.ribbon-body button[aria-label="Align Text"]').click(pick)
     await page.locator('.rb-menu button', { hasText: /^Middle$/ }).click(pick)
 

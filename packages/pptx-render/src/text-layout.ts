@@ -82,7 +82,7 @@ interface Token {
   /** Text outline (<a:rPr><a:ln>, commonly used by WordArt) */
   outline?: { color: string; widthPx: number }
   /** Run outer shadow (px, offset resolved from dist/dir) */
-  shadow?: { color: string; blurPx: number; offsetX: number; offsetY: number }
+  shadow?: NonNullable<GlyphRun['shadow']>
   /** WordArt gradient text fill (resolved stops + screen angle) */
   gradient?: { stops: Array<{ pos: number; color: string }>; angleDeg: number; scaled?: boolean }
   /** Run glow (px radius) */
@@ -390,7 +390,7 @@ const HALFWIDTH_KANA_RE = /[\uff61-\uff9f]/
 function paraFormatOf(p: Paragraph): ParaFormat {
   const runs = p.runs.filter((r) => r.text && r.text !== '\n')
   const caps = new Set(runs.map((r) => (r.cap === 'small' || r.cap === 'all' ? r.cap : 'none')))
-  const spacings = new Set(runs.map((r) => r.letterSpacing ?? 0))
+  const spacings = new Set(runs.map((r) => r.letterSpacing ?? r.letterSpacingInherited ?? 0))
   const kerns = new Set(runs.map((r) => r.kern))
   return {
     marLEmu: p.marL ?? 0,
@@ -431,12 +431,14 @@ function attachRunSource(p: Paragraph, lines: TextLine[]): void {
         g.underlineStyle = run.underlineStyle
       if (run.underline && run.underlineColor) g.underlineColor = run.underlineColor
       if (run.strike && run.strikeStyle === 'dblStrike') g.strikeDouble = true
-      if (run.letterSpacing) g.letterSpacingPt = run.letterSpacing
+      const spc = run.letterSpacing ?? run.letterSpacingInherited
+      if (spc) g.letterSpacingPt = spc
       if (run.kern != null) g.kernPt = run.kern
       if (run.eaFont && !run.eaFont.startsWith('+')) g.eaFont = run.eaFont
       if (run.lang) g.lang = run.lang
       if (run.noProof) g.noProof = true
       if (run.field) g.field = run.field
+      if (run.field && run.fieldId) g.fieldId = run.fieldId
       if (run.cap !== 'small' && run.cap !== 'all') continue
       let src = sources.get(g.srcRunIdx)
       if (!src) sources.set(g.srcRunIdx, (src = [...run.text]))
@@ -518,7 +520,8 @@ function tokenizeParagraph(
     }
     const color = run.color ?? '#000000'
     const underline = !!run.underline
-    const ls = run.letterSpacing ? ptToPx(run.letterSpacing, scale) * fontScale : 0
+    const spcPt = run.letterSpacing ?? run.letterSpacingInherited
+    const ls = spcPt ? ptToPx(spcPt, scale) * fontScale : 0
     // Super/subscript: baseline% of the run's full size (30 = raised 30%, negative = subscript
     // lowered); the glyphs themselves draw at 2/3 (runStyle), so scale the shift back up
     const blShift = run.baseline ? style.fontSizePx * 1.5 * (run.baseline / 100) : 0
@@ -562,7 +565,8 @@ function tokenizeParagraph(
           }
         : {}),
       ...(run.reflection ? { reflection: true } : {}),
-      ...(run.shadow
+      // an inner shadow lies inside the glyphs: none is closer to it than an outer one
+      ...(run.shadow && !run.shadow.inner
         ? {
             shadow: {
               // A translucent fill dims its own shadow (PowerPoint-observed): scale the
@@ -577,6 +581,11 @@ function tokenizeParagraph(
                 emuToPx(run.shadow.dist, scale) *
                 fontScale *
                 Math.sin((run.shadow.dirDeg * Math.PI) / 180),
+              ...(run.shadow.sx != null ? { scaleX: run.shadow.sx } : {}),
+              ...(run.shadow.sy != null ? { scaleY: run.shadow.sy } : {}),
+              ...(run.shadow.kxDeg ? { skewXDeg: run.shadow.kxDeg } : {}),
+              ...(run.shadow.kyDeg ? { skewYDeg: run.shadow.kyDeg } : {}),
+              ...(run.shadow.algn ? { algn: run.shadow.algn } : {}),
             },
           }
         : {}),
@@ -655,8 +664,13 @@ function tokenizeParagraph(
         tokens.push({ ...base, text: '\n', breakable: true, isSpace: false, isBreak: true })
       } else if (ch === ' ' || ch === '　') {
         // U+3000 ideographic space wraps like whitespace (PowerPoint swallows it at line ends)
+        // U+0020 sets in the a:latin face even between CJK glyphs, unless both slots name one
+        // face: a missing shared face keeps the space with the CJK substitute (PowerPoint)
         flushWord()
-        tokens.push({ ...base, text: ch, breakable: true, isSpace: true })
+        const spaceStyle =
+          ch === ' ' && latinStyle?.fontFamily !== style.fontFamily ? latinStyle : undefined
+        const spaceBase = spaceStyle ? { ...base, style: spaceStyle } : base
+        tokens.push({ ...spaceBase, text: ch, breakable: true, isSpace: true })
       } else if (ch === '\t') {
         flushWord()
         tokens.push({ ...base, text: ch, breakable: true, isSpace: true, isTab: true })
@@ -1525,7 +1539,8 @@ export function layoutText(input: TextLayoutInput): RenderTextLayout {
     layoutAll(
       body,
       colWidth,
-      wrap,
+      // warped text breaks at paragraph ends only: PowerPoint never wraps it to the box
+      wrap && !body.txWarp,
       metrics,
       vp.scale,
       fontScale,

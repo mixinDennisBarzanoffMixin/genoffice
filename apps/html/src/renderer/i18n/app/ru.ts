@@ -71,6 +71,7 @@ export const ru = {
   aiNameFile: 'Назвать с помощью ИИ…',
   ribbonCollapse: 'Свернуть ленту',
   ribbonExpand: 'Развернуть ленту',
+  ribbonCompact: 'Компактная лента (только значки)',
   ribbonGroupInsert: 'Вставка',
   editText: 'Изменить текст',
   fontSize: 'Размер шрифта',
@@ -140,7 +141,7 @@ export const ru = {
   insertParagraph: 'Абзац',
   insertList: 'Список',
   insertButton: 'Кнопка',
-  insertImage: 'Изображение',
+  insertImage: 'Рисунок',
   insertSection: 'Раздел',
   insertDivider: 'Разделитель',
   insertPlaceholderHeading: 'Новый заголовок',
@@ -177,4 +178,6 @@ export const ru = {
   presentInTab: 'В этой вкладке',
   presentFullscreen: 'Во весь экран',
   presentNewTab: 'Новая вкладка',
+  base64Badge: '[данные Base64 · {size}]',
+  base64Tooltip: 'Данные Base64 (около {size})',
 } satisfies Record<keyof typeof zh, string>

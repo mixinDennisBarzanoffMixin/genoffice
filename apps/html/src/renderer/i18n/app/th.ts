@@ -69,6 +69,7 @@ export const th = {
   aiNameFile: 'ตั้งชื่อด้วย AI…',
   ribbonCollapse: 'ยุบ Ribbon',
   ribbonExpand: 'ขยาย Ribbon',
+  ribbonCompact: 'Ribbon แบบกระชับ (ไอคอนเท่านั้น)',
   ribbonGroupInsert: 'แทรก',
   editText: 'แก้ไขข้อความ',
   fontSize: 'ขนาดตัวอักษร',
@@ -175,4 +176,6 @@ export const th = {
   presentInTab: 'ในแท็บนี้',
   presentFullscreen: 'เต็มจอ',
   presentNewTab: 'แท็บใหม่',
+  base64Badge: '[ข้อมูล Base64 · {size}]',
+  base64Tooltip: 'ข้อมูล Base64 (ประมาณ {size})',
 } satisfies Record<keyof typeof zh, string>

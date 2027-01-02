@@ -3,8 +3,12 @@ import { describe, expect, it } from 'vitest'
 import { ICommandService, IUndoRedoService } from '@univerjs/core'
 
 import type { WorkbookVisualObject } from '../src/shared/desktop-api'
-import { createEditJournal, journalSize, recordVisualAdd } from '../src/renderer/edit-journal'
-import { mergeCellImages } from '../src/renderer/univer-sync'
+import {
+  createEditJournal,
+  journalSize,
+  recordVisualAdd,
+  shownCellImages,
+} from '../src/renderer/edit-journal'
 import {
   handleVisualCommand,
   type VisualArrangeContext,
@@ -126,25 +130,12 @@ describe('embed picture in cell', () => {
       { id: 'file-a', row: 4, column: 2 },
       { id: 'file-b', row: 7, column: 7 },
     ]
-    const adds = [
-      {
-        id: 'a',
-        sheetId: 'sheet-1',
-        row: 4,
-        column: 2,
-        mediaType: 'image/png' as const,
-        dataUrl: PNG,
-      },
-      {
-        id: 'b',
-        sheetId: 'sheet-2',
-        row: 7,
-        column: 7,
-        mediaType: 'image/png' as const,
-        dataUrl: PNG,
-      },
-    ]
-    expect(mergeCellImages(fileImages, adds, 'sheet-1')).toEqual([
+    const journal = createEditJournal()
+    journal.cellImageAdds.push(
+      { id: 'a', sheetId: 'sheet-1', row: 4, column: 2, mediaType: 'image/png', dataUrl: PNG },
+      { id: 'b', sheetId: 'sheet-2', row: 7, column: 7, mediaType: 'image/png', dataUrl: PNG },
+    )
+    expect(shownCellImages(journal, 'sheet-1', fileImages)).toEqual([
       { id: 'file-b', row: 7, column: 7 },
       { id: 'session-4-2', row: 4, column: 2, dataUrl: PNG },
     ])

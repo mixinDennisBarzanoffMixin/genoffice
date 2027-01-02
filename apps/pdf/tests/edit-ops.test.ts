@@ -196,15 +196,17 @@ describe('text', () => {
 
   it('putTextEdit appends new records and replaces by id', () => {
     const a = run(empty(), [
-      { op: 'putTextEdit', input: input(), moveBy: [1, 1], paper: '#0b1220' },
+      { op: 'putTextEdit', input: input(), moveBy: [1, 1], boxWidth: 80, paper: '#0b1220' },
     ])
     const id = a.state.textEdits[0]!.id
     expect(a.state.textEdits[0]!.moveBy).toEqual([1, 1])
+    expect(a.state.textEdits[0]!.boxWidth).toBe(80)
     expect(a.state.textEdits[0]!.paper).toBe('#0b1220')
     const b = run(a.state, [{ op: 'putTextEdit', id, input: input(1) }])
     expect(b.state.textEdits).toHaveLength(1)
     expect(b.state.textEdits[0]!.input.pageIndex).toBe(1)
     expect(b.state.textEdits[0]!.moveBy).toBeUndefined()
+    expect(b.state.textEdits[0]!.boxWidth).toBeUndefined()
     expect(b.state.textEdits[0]!.paper).toBeUndefined()
   })
 
@@ -321,6 +323,25 @@ describe('page', () => {
     expect(c.state.rotations.get(0)).toBe(270)
     expect(c.state.drawings[0]).toBe(a.state.drawings[0])
     expect(run(empty(), [{ op: 'rotatePages', pages: [0], dir: 45 }]).plan.failures).toHaveLength(1)
+  })
+
+  it('rotatePages leaves the rect of a moved stamp of the file as it is', () => {
+    const rect: [number, number, number, number] = [0, 0, 40, 20]
+    const lifted = {
+      kind: 'image' as const,
+      pageIndex: 0,
+      image: 'AAA',
+      rect,
+      saved: { objNum: 9, rect, pictureRot: 0 },
+    }
+    const a = run(empty(), [
+      { op: 'addDrawing', drawing: lifted },
+      { op: 'rotatePages', pages: [0], dir: 90 },
+    ])
+    expect(a.state.rotations.get(0)).toBe(90)
+    expect(a.state.drawings[0]!.input.kind === 'image' && a.state.drawings[0]!.input.rect).toEqual(
+      rect,
+    )
   })
 
   it('a batch plans against what its earlier ops deleted or claimed', () => {
@@ -819,5 +840,41 @@ describe('link drawings', () => {
     )
     expect(plan(link({ destPage: 0 })).failures[0]?.error).toMatch(/1-based/)
     expect(plan(link({ destPage: 1.5 })).failures[0]?.error).toMatch(/1-based/)
+  })
+})
+
+describe('a stamp of the file that was moved', () => {
+  const saved = { objNum: 12, rect: [100, 500, 300, 700] as [number, number, number, number] }
+  const lifted = {
+    kind: 'image' as const,
+    pageIndex: 1,
+    image: 'A',
+    rect: [50, 400, 350, 700] as [number, number, number, number],
+    saved,
+  }
+
+  it('keeps pointing at the stamp in the file while it is moved and resized', () => {
+    const added = run(empty(), [{ op: 'addDrawing', id: 'st', drawing: lifted }]).state
+    const moved = run(added, [
+      { op: 'moveDrawing', id: 'st', dx: 10, dy: -5 },
+      { op: 'setDrawingRect', id: 'st', rect: [0, 0, 60, 60] },
+    ]).state
+    expect(moved.drawings[0]!.input).toEqual({ ...lifted, rect: [0, 0, 60, 60] })
+    expect(moved.annotDeletes).toEqual([])
+  })
+
+  it('removes the stamp in the file when it is removed', () => {
+    const added = run(empty(), [{ op: 'addDrawing', id: 'st', drawing: lifted }]).state
+    const removed = run(added, [{ op: 'removeDrawing', id: 'st' }]).state
+    expect(removed.drawings).toEqual([])
+    expect(removed.annotDeletes.map((d) => d.annot)).toMatchObject([
+      { pageIndex: 1, objNum: 12, type: 'stamp', rect: saved.rect },
+    ])
+  })
+
+  it('removes nothing from the file with a stamp that was never saved', () => {
+    const { saved: _saved, ...fresh } = lifted
+    const added = run(empty(), [{ op: 'addDrawing', id: 'st', drawing: fresh }]).state
+    expect(run(added, [{ op: 'removeDrawing', id: 'st' }]).state.annotDeletes).toEqual([])
   })
 })
