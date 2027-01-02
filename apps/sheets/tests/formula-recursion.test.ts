@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { installDefinedNameOperandFix } from '../src/renderer/defined-name-operand'
 import { installExcel365Functions } from '../src/renderer/excel-365-functions'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 import { workbook } from './formula-workbook'
@@ -30,6 +31,11 @@ const names = {
   FEE: '=Sheet1!$B$1',
   WITHFEE: '=LAMBDA(a,a*FEE)',
   PLAIN: '=LAMBDA(a,a+1)',
+  TESTS: '=LAMBDA(n,IFS(n=0,1,TESTS(n-1)=1,2,TESTS(n+1)=1,3))',
+  BADTEST: '=LAMBDA(n,IFS(n=0,1,1/0,2,BADTEST(n+1),3))',
+  ROWTESTS: '=LAMBDA(n,SUM(IFS(SEQUENCE(3)>n,1,SEQUENCE(3)>n-1,ROWTESTS(n-1)*10,TRUE,100)))',
+  CASES: '=LAMBDA(n,SWITCH(n,0,1,CASES(n-1)+n-1,2,CASES(n+1),3))',
+  OTHER: '=LAMBDA(n,SWITCH(n,0,1,OTHER(n-1),5,"other"))',
   LOOPA: '=LOOPB+1',
   LOOPB: '=LOOPA+1',
 }
@@ -78,13 +84,21 @@ const formulas: [formula: string, expected: unknown][] = [
   ['=PLAIN(1)', 2],
   ['=-PLAIN(1)*2', -4],
   ['=3-PLAIN(1)', 1],
+  // a condition is asked only when those before it were false, or these would never end
+  ['=TESTS(1)', 2],
+  ['=CASES(1)', 2],
+  ['=OTHER(2)', 'other'],
+  ['=BADTEST(1)', '#DIV/0!'],
+  ['=ROWTESTS(1)', 32],
+  ['=IFS(TRUE,1,ENDLESS(1)>0,2)', 1],
+  ['=SWITCH(2,1,5,ENDLESS(1),2)', '#NUM!'],
   ['=LOOPA', '#NAME?'],
   ['=SUM(B1:B2)', 15],
 ]
 
 describe('a named LAMBDA that calls itself', () => {
   let book: ReturnType<typeof workbook>
-  let installed: { dispose(): void }
+  let installed: { dispose(): void }[]
   const value = (row: number) =>
     book.api.getActiveWorkbook()!.getActiveSheet().getRange(row, 4).getCellData()?.v
 
@@ -102,7 +116,8 @@ describe('a named LAMBDA that calls itself', () => {
         },
       },
     })
-    installed = installExcel365Functions({ univer: book.univer } as unknown as UniverRuntime)
+    const runtime = { univer: book.univer } as unknown as UniverRuntime
+    installed = [installExcel365Functions(runtime), installDefinedNameOperandFix(runtime)]
     await new Promise((resolve) => setTimeout(resolve, 0))
     const active = book.api.getActiveWorkbook()!
     for (const [name, text] of Object.entries(names)) active.insertDefinedName(name, text)
@@ -112,7 +127,7 @@ describe('a named LAMBDA that calls itself', () => {
   }, 30_000)
 
   afterAll(() => {
-    installed.dispose()
+    for (const fix of installed) fix.dispose()
     book.dispose()
   })
 

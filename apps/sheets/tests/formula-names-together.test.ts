@@ -28,6 +28,7 @@ const formulas: [formula: string, expected: unknown][] = [
   ['=2*ADDS(3)', 36],
   ['=LET(f,LAMBDA(a,a+Total),f(2)*2)', 34],
   ['=-ADDS(1)', -16],
+  ['=5*-Sheet1!FACTORIAL(3)', -30],
   // these throw inside Univer
   ['=BASE(5,2,1E+15)', '#VALUE!'],
   ['=BREAKS(3)', '#VALUE!'],
