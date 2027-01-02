@@ -96,12 +96,17 @@ import { isNumericIdentifierText } from './cell-warning'
 import {
   consumePendingUndoCarry,
   hasPendingUndoCarry,
-  topRedo,
   topUndo,
   undoRedoStacks,
 } from './undo-carry'
-import { installUndoParts } from './undo-parts'
-import { rememberChange, rememberUnloaded, restoreUnloaded, wroteUnloaded } from './undo-unloaded'
+import { installUndoParts, isUndoMutation } from './undo-parts'
+import {
+  rememberChange,
+  rememberUnloaded,
+  restoredPreloadGaps,
+  restoreUnloaded,
+  wroteUnloaded,
+} from './undo-unloaded'
 import { dropLostPoints, dropStackPoints, rollbackStanding, undoItemsFrom } from './ai-rollback'
 import { createSaveGate, shouldRunSaveTick } from './save-scheduler'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -709,7 +714,7 @@ import { WatchWindowPanel, watchKey, type WatchCell, type WatchRowValue } from '
 import { ExternalLinksPanel } from './ExternalLinksPanel'
 import { breakExternalLinkFlow, updateExternalLinksFlow } from './external-links-flow'
 import { externalFileTarget } from './external-link-target'
-import { applyExternalLinkValues, journalExternalLinkLiterals } from './univer-sync'
+import { applyExternalLinkValues, journalExternalLinkLiterals, reloadRestoredGap } from './univer-sync'
 import { TimelineFieldPicker, TimelinePanels, type TimelineUiState } from './TimelinePanel'
 import type { DefinedNameAction, DefinedNameRow } from './NameManagerDialog'
 import { workbookMediaDataUrl } from './workbook-media'
@@ -2973,6 +2978,29 @@ export function App({
     const undoPartsDisposable = installUndoParts(
       runtime,
       () => lazyWorkbookRef.current?.flags.preloadComplete === true,
+      (item, undo) => {
+        if (!undo) return
+        const state = lazyWorkbookRef.current
+        if (!state) return
+        if (state.flags.preloadComplete) {
+          for (const gap of restoredPreloadGaps(item)) {
+            void reloadRestoredGap(runtime, lazyWorkbookRef, gap.sheet, gap.op).catch(
+              (error: unknown) => setMessage(error instanceof Error ? error.message : String(error)),
+            )
+          }
+        }
+        const sheets = restoreUnloaded(state, item)
+        if (sheets.size === 0) return
+        setPendingEdits(journalSize(state.editJournal))
+        // The undo left the cells blank in the grid.
+        for (const id of sheets) {
+          state.loadedRanges.delete(id)
+          state.frozenStripKeys.delete(id)
+          state.frozenRowStripKeys.delete(id)
+        }
+        const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
+        if (sheet) void loadVisibleRange(runtime, lazyWorkbookRef, sheet, setMessage)
+      },
     )
     // CJK text sorts by pinyin instead of code point in the built-in sort comparator.
     const pinyinSortCompareDisposable = installPinyinSortCompare(runtime)
@@ -4007,6 +4035,7 @@ export function App({
             structuralSheetId,
             structuralOp,
             structuralSheetName,
+            isUndoMutation(params) ? 'undo' : undefined,
           )
           if (structuralOp.kind === 'move-rows') {
             const outline = sheetOutline(state, structuralSheetId)
@@ -4179,18 +4208,19 @@ export function App({
         }
       },
     )
-    let undoing: ReturnType<typeof topUndo> = null
     const undoDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.BeforeUndo,
       (event) => {
         const state = lazyWorkbookRef.current
         if (!state) return
-        undoing = topUndo(runtime)
+        const undoing = topUndo(runtime)
         // The file being written no longer holds a deleted sheet's cells. Rows a full load
         // has read are not read again, so an undo would leave them blank.
         const message = state.editJournal.deleting.size
           ? 'appUndoSheetBeingDeleted'
-          : state.flags.preloadRunning && undoing && wroteUnloaded(undoing)
+          : state.flags.preloadRunning &&
+              undoing &&
+              (wroteUnloaded(undoing) || restoredPreloadGaps(undoing).length > 0)
             ? 'appUndoCellsUnloaded'
             : null
         if (!message) return
@@ -4198,21 +4228,6 @@ export function App({
         showToast(t(message), 'info')
       },
     )
-    const undoneDisposable = runtime.univerAPI.addEvent(runtime.univerAPI.Event.Undo, () => {
-      const state = lazyWorkbookRef.current
-      if (!state || !undoing || undoing !== topRedo(runtime)) return
-      const sheets = restoreUnloaded(state, undoing)
-      if (sheets.size === 0) return
-      setPendingEdits(journalSize(state.editJournal))
-      // The undo left the cells blank in the grid.
-      for (const id of sheets) {
-        state.loadedRanges.delete(id)
-        state.frozenStripKeys.delete(id)
-        state.frozenRowStripKeys.delete(id)
-      }
-      const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
-      if (sheet) void loadVisibleRange(runtime, lazyWorkbookRef, sheet, setMessage)
-    })
     const structuralDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.BeforeCommandExecute,
       (event) => {
@@ -4938,7 +4953,6 @@ export function App({
       journalDisposable.dispose()
       structuralDisposable.dispose()
       undoDisposable.dispose()
-      undoneDisposable.dispose()
       selectionDisposable.dispose()
       formatEchoDisposable.dispose()
       filterEchoDisposable.dispose()

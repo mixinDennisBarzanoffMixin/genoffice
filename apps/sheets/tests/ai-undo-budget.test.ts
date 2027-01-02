@@ -107,4 +107,27 @@ describe('AI bulk-apply undo budget', () => {
     )
     expect(stack.length).toBe(1)
   })
+
+  it('orders batched undo mutations LIFO by command while keeping each command order', () => {
+    const stack: { undoMutations: string[]; redoMutations: string[] }[] = []
+    const service = {
+      ...fakeService(stack),
+      _batchingStatus: new Map([['wb', 0]]),
+      _tryBatchingElements: Reflect.get(LocalUndoRedoService.prototype, '_tryBatchingElements'),
+    }
+    const push = (undoMutations: string[], redoMutations: string[]) =>
+      (LocalUndoRedoService.prototype.pushUndoRedo as (i: unknown) => void).call(service, {
+        unitID: 'wb',
+        undoMutations,
+        redoMutations,
+      })
+    aiBulkUndoGate.active = true
+    aiBulkUndoGate.unitId = 'wb'
+    push(['a1', 'a2'], ['ra1'])
+    push(['b1', 'b2'], ['rb1'])
+    push(['c1'], ['rc1'])
+    expect(stack).toHaveLength(1)
+    expect(stack[0]!.redoMutations).toEqual(['ra1', 'rb1', 'rc1'])
+    expect(stack[0]!.undoMutations).toEqual(['c1', 'b1', 'b2', 'a1', 'a2'])
+  })
 })

@@ -251,7 +251,8 @@ export function NavPageThumbs({
   cuts?: () => readonly PageCut[] | undefined
   /** the current pass's printed number of each page */
   pageNumbers: () => readonly number[] | undefined
-  /** printed number of the page under the viewport middle (status bar page) */
+  /** index among the canvas pages of the one under the viewport middle (status bar page):
+   *  a printed number can stand on two of them */
   currentPage: number
   /** search hit positions: when non-null the tab lists only pages with a hit */
   hitPositions: number[] | null
@@ -343,7 +344,7 @@ export function NavPageThumbs({
             index={i}
             number={number}
             scale={scale}
-            active={currentPage === number}
+            active={currentPage === i}
             hit={!!hitPages?.has(i)}
             onPick={pick}
           />

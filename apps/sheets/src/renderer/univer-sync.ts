@@ -1458,6 +1458,67 @@ function isFullyResident(state: LazyWorkbookState, sheetId: string): boolean {
   )
 }
 
+/// Refills rows or columns that were deleted before a full load and restored by
+/// Undo afterwards, without evicting the rest of the resident sheet.
+export async function reloadRestoredGap(
+  runtime: UniverRuntime,
+  ref: { current: LazyWorkbookState | null },
+  id: string,
+  op: { readonly kind: 'remove-rows' | 'remove-cols'; readonly index: number; readonly count: number },
+): Promise<void> {
+  const state = ref.current
+  if (!state || !state.flags.preloadComplete) return
+  const sheet = lazySheetMeta(state, id)
+  const worksheet = runtime.univerAPI.getActiveWorkbook()?.getSheetBySheetId(id)
+  const extent = lazySheetScreenExtent(state, id)
+  if (!sheet || !worksheet || !extent || extent.rows <= 0 || extent.columns <= 0) return
+  const rows = op.kind === 'remove-rows'
+  const area: IRange = {
+    startRow: rows ? op.index : 0,
+    endRow: rows ? Math.min(op.index + op.count - 1, extent.rows - 1) : extent.rows - 1,
+    startColumn: rows ? 0 : op.index,
+    endColumn: rows ? extent.columns - 1 : Math.min(op.index + op.count - 1, extent.columns - 1),
+  }
+  if (area.endRow < area.startRow || area.endColumn < area.startColumn) return
+  const step = Math.max(1, Math.floor(SIDECAR_RANGE_CELL_LIMIT / Math.max(1, area.endColumn - area.startColumn + 1)))
+  for (let row = area.startRow; row <= area.endRow; row += step) {
+    if (ref.current !== state) return
+    const chunk: IRange = { ...area, startRow: row, endRow: Math.min(area.endRow, row + step - 1) }
+    const mapped = await readSheetRangeMapped(state, id, chunk, sheet)
+    if (ref.current !== state || !mapped) continue
+    await untilCellDone(runtime, () => ref.current === state)
+    if (ref.current !== state) return
+    const cells = state.formulaMode
+      ? degradeCostlyFormulas(state, sheet.name, mapped.screen.cells)
+      : mapped.screen.cells
+    keepActiveSheet(worksheet, () => applyMerges(worksheet, state, id, mapped.screen.merges))
+    patchWorksheetRange(
+      worksheet,
+      undefined,
+      chunk,
+      cells,
+      state.file.styles,
+      mapped.screen.hyperlinks,
+      sheet.tables,
+      sheet.pivotTables,
+      sheet.freeze,
+      state.formulaMode,
+      state.editJournal,
+      state.formulaMode ? undefined : state.closure.pinned.get(id),
+      state.formulaMode ? undefined : state.recalc.overlay.get(id),
+      undefined,
+      sheetRowColStyleKeys(state, id),
+      inheritedWrapLookup(state.file.styles, mapped.screen.rows, sheet.columnWidths),
+      hiddenRowsInfo(state, id),
+    )
+    storeFormulaText(state, id, mapped.raw.cells)
+    recordHyperlinks(state, id, mapped.screen.hyperlinks)
+  }
+  if (ref.current !== state) return
+  state.loadedRanges.set(id, { startRow: 0, endRow: extent.rows - 1, startColumn: 0, endColumn: extent.columns - 1 })
+  if (state.formulaMode && !isManualCalculation(runtime)) requestFullRecalcAfterStream()
+}
+
 export async function loadVisibleRange(
   runtime: UniverRuntime,
   lazyWorkbookRef: { current: LazyWorkbookState | null },

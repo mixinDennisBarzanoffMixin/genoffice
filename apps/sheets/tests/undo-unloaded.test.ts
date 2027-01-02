@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   createEditJournal,
+  recordHyperlinkEdit,
   recordRemoveNumfmt,
   recordSetNumfmt,
   recordSetRangeValues,
@@ -11,6 +12,7 @@ import { carriableSuffix } from '../src/renderer/undo-carry'
 import {
   rememberChange,
   rememberUnloaded,
+  restoredPreloadGaps,
   restoreUnloaded,
   wroteUnloaded,
 } from '../src/renderer/undo-unloaded'
@@ -159,5 +161,46 @@ describe('the undo of a write to rows that are not loaded', () => {
     const state = workbook()
     const steps = [[2], [500], [3]].map((rows) => write(state, rows, 'typed').step)
     expect(carriableSuffix(steps)).toEqual([steps[2]])
+  })
+
+  it('tracks rows or columns deleted before a full load and ignores post-load deletes', () => {
+    const partial = workbook()
+    const full = workbook({ preloadComplete: true })
+    const preDelete = { subUnitId: SHEET }
+    const preInsert = { subUnitId: SHEET }
+    const postDelete = { subUnitId: SHEET }
+    rememberChange(partial, preDelete, SHEET, { kind: 'remove-rows', index: 1, count: 20 })
+    rememberChange(partial, preInsert, SHEET, { kind: 'insert-rows', index: 1, count: 2 })
+    rememberChange(full, postDelete, SHEET, { kind: 'remove-rows', index: 1, count: 5 })
+    // Redo after full load replays the same params object and must keep partial=true.
+    rememberChange(full, preDelete, SHEET, { kind: 'remove-rows', index: 1, count: 20 })
+    expect(
+      restoredPreloadGaps({
+        redoMutations: [preDelete, preInsert, postDelete].map((params) => ({ id: SET, params })),
+      }),
+    ).toEqual([{ sheet: SHEET, op: { kind: 'remove-rows', index: 1, count: 20 } }])
+  })
+
+  it('restores cleared cells, edits and hyperlinks dropped by remove-rows on Undo, but not on manual insert', () => {
+    const journal = createEditJournal()
+    recordSetRangeValues(journal, SHEET, { 4: { 0: { v: 'EditedA5' }, 1: null } })
+    recordHyperlinkEdit(journal, SHEET, 4, 3, 'https://veritly.ai/row5')
+
+    recordStructuralOp(journal, SHEET, { kind: 'remove-rows', index: 4, count: 1 })
+    expect(journal.cells.get(SHEET)?.has('4:1')).toBe(false)
+    expect(journal.hyperlinks.get(SHEET)?.has('4:3')).toBe(false)
+
+    // Undo cancels remove + insert and restores the dropped cell clear, edit and hyperlink.
+    recordStructuralOp(journal, SHEET, { kind: 'insert-rows', index: 4, count: 1 }, undefined, 'undo')
+    expect(journal.structuralOps.get(SHEET)).toBeUndefined()
+    expect(journal.cells.get(SHEET)?.get('4:0')?.value).toBe('EditedA5')
+    expect(journal.cells.get(SHEET)?.get('4:1')).toMatchObject({ hasValue: true, value: null })
+    expect(journal.hyperlinks.get(SHEET)?.get('4:3')).toBe('https://veritly.ai/row5')
+
+    // Manual delete + manual insert (no 'undo' source) must NOT cancel or restore dropped entries.
+    recordStructuralOp(journal, SHEET, { kind: 'remove-rows', index: 4, count: 1 })
+    recordStructuralOp(journal, SHEET, { kind: 'insert-rows', index: 4, count: 1 })
+    expect(journal.structuralOps.get(SHEET)).toHaveLength(2)
+    expect(journal.cells.get(SHEET)?.has('4:1')).toBe(false)
   })
 })

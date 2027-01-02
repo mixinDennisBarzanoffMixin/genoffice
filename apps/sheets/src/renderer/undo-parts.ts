@@ -91,13 +91,24 @@ function even(tasks: readonly IMutationInfo[]): IMutationInfo[] {
   return result
 }
 
+const undoParams = new WeakSet<object>()
+
+/** Whether a mutation's params object belongs to an Undo step being replayed. */
+export function isUndoMutation(params: unknown): boolean {
+  return typeof params === 'object' && params !== null && undoParams.has(params)
+}
+
 /** `loaded` is false while the grid still lacks rows of the file. */
-export function installUndoParts(runtime: UniverRuntime, loaded: () => boolean): IDisposable {
+export function installUndoParts(
+  runtime: UniverRuntime,
+  loaded: () => boolean,
+  onDone?: (item: IUndoRedoItem, undo: boolean) => void,
+): IDisposable {
   const injector = runtime.univer.__getInjector()
   const commands = injector.get(ICommandService)
   const history = injector.get(IUndoRedoService)
   const books = injector.get(IUniverInstanceService)
-  let step: { item: IUndoRedoItem; undo: boolean } | null = null
+  let step: { item: IUndoRedoItem; undo: boolean; done: boolean } | null = null
   let tasks: IMutationInfo[] = []
   /** Sheets where the person selected something after pressing undo: that stays selected. */
   let picked = new Set<string>()
@@ -194,6 +205,13 @@ export function installUndoParts(runtime: UniverRuntime, loaded: () => boolean):
     } finally {
       working = false
     }
+    if (step && !step.done && tasks.length === 0) {
+      const finished = step
+      finished.done = true
+      if (presses.length === 0) end()
+      onDone?.(finished.item, finished.undo)
+      return
+    }
     if (tasks.length === 0 && presses.length === 0) end()
   }
 
@@ -220,16 +238,22 @@ export function installUndoParts(runtime: UniverRuntime, loaded: () => boolean):
     const item = top(undo)
     if (!item) return false
     const list = undo ? item.undoMutations : item.redoMutations
+    if (undo) {
+      for (const task of list) {
+        if (task.params && typeof task.params === 'object') undoParams.add(task.params)
+      }
+    }
     const apart = step || (undoPayloadCells(item, CELLS) > CELLS && queriesStore.idle)
     if (!apart || !loaded() || carriableSuffix([item]).length === 0) {
       if (!sequenceExecute(list, commands).result) return false
       pop(undo)
+      onDone?.(item, undo)
       return true
     }
     pop(undo)
     tasks = even(list)
     const first = !step
-    step = { item, undo }
+    step = { item, undo, done: false }
     if (!first) return true
     advance(performance.now() + PART_MS)
     if (!step) return true

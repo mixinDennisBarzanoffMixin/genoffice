@@ -6,7 +6,7 @@
  *
  * For its lexer, -A1 is a minus and a reference, but -Total was one word, and so was Total with
  * the space after it. There is no name for these words, so they were #NAME?, and they stayed as
- * they were when the name was changed.
+ * they were when the name was changed. In -Sheet1!F(1) the minus was lost.
  */
 import { LexerTreeBuilder, sequenceNodeType } from '@univerjs/engine-formula'
 
@@ -68,8 +68,8 @@ export function withoutSpaceAfterSign(formula: string): string {
 function splitWords(nodes: SequenceEntry[]): SequenceEntry[] {
   // The lexer has the type FUNCTION for all words.
   const { FUNCTION, NORMAL } = sequenceNodeType
-  return nodes.flatMap((node, i) => {
-    if (typeof node === 'string' || node.nodeType !== FUNCTION || nodes[i + 1] === '(') return node
+  return nodes.flatMap((node) => {
+    if (typeof node === 'string' || node.nodeType !== FUNCTION) return node
     const [, sign = '', word = '', space = ''] = SIGN_WORD_SPACE.exec(node.token) ?? []
     let { startIndex } = node
     return [

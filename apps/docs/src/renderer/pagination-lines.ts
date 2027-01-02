@@ -1,5 +1,6 @@
 // DOM line-box sampling for page-crossing blocks (cached per element), the
 // line-split re-slice, table row cut positions and line anchors.
+import type { EditorView } from '@tiptap/pm/view'
 import { rangeSlot } from './dom-range'
 import { docHyphenation } from './editor/hyphenation'
 import { unobserved } from './editor/unobserved'
@@ -1680,6 +1681,35 @@ export function nextLineAnchor(
     if (ln.offset >= offsetInBlock - 1.5) return toAnchor(ln, zoomFactor)
   }
   return null
+}
+
+/**
+ * Document position of a measured line-start DOM anchor. posAtDOM works from the DOM
+ * tree, unlike posAtCoords whose viewport hit-testing returns degenerate positions for
+ * lines scrolled off-screen (which misplaced page-break markers into table bodies,
+ * inflating the canvas table by a phantom anonymous row and skewing pagination).
+ */
+export function posFromAnchor(
+  view: Pick<EditorView, 'posAtDOM'>,
+  anchor: LineAnchor,
+): number | undefined {
+  try {
+    // element anchors (picture-only lines): address the position before the
+    // element via its parent + child index (offset semantics inside an atom
+    // leaf's own DOM are undefined)
+    const pos =
+      anchor.node instanceof Element
+        ? anchor.node.parentNode
+          ? view.posAtDOM(
+              anchor.node.parentNode,
+              Array.prototype.indexOf.call(anchor.node.parentNode.childNodes, anchor.node),
+            )
+          : -1
+        : view.posAtDOM(anchor.node, anchor.charOffset)
+    return pos >= 0 ? pos : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** Screen top of a cut anchor's line (the char rect at the anchor, else its parent box) */

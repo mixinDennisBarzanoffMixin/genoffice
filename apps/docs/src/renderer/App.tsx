@@ -334,6 +334,7 @@ import {
   docGridPitchPt,
   type LineAnchor,
   hfPartWidthPx,
+  blockOfElement,
   headingPagesOf,
   pageCutSignature,
   pageLeadsOf,
@@ -344,6 +345,7 @@ import {
   type FlowCarry,
   LEAD_ROW_TOL_PX,
   outerTableRows,
+  posFromAnchor,
   type PageCut,
   pageNumbers,
   type SliceOutputs,
@@ -1204,32 +1206,6 @@ const wordCountOfDoc = (() => {
 const revisionsOfDoc = cachedByDoc((d) => collectRevisions(d))
 
 /**
- * Document position of a measured line-start DOM anchor. posAtDOM works from the DOM
- * tree, unlike posAtCoords whose viewport hit-testing returns degenerate positions for
- * lines scrolled off-screen (which misplaced page-break markers into table bodies,
- * inflating the canvas table by a phantom anonymous row and skewing pagination).
- */
-function posFromAnchor(view: Editor['view'], anchor: LineAnchor): number | undefined {
-  try {
-    // element anchors (picture-only lines): address the position before the
-    // element via its parent + child index (offset semantics inside an atom
-    // leaf's own DOM are undefined)
-    const pos =
-      anchor.node instanceof Element
-        ? anchor.node.parentNode
-          ? view.posAtDOM(
-              anchor.node.parentNode,
-              Array.prototype.indexOf.call(anchor.node.parentNode.childNodes, anchor.node),
-            )
-          : -1
-        : view.posAtDOM(anchor.node, anchor.charOffset)
-    return pos >= 0 ? pos : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/**
  * w:tblHeader repetition: clones of the table's leading rows that fill the
  * height the page plan reserved at the top of the page a table gap opens.
  */
@@ -1681,7 +1657,7 @@ export function App({
       ),
     [],
   )
-  const [pageInfo, setPageInfo] = useState({ current: 1, total: 1, canvas: 1 })
+  const [pageInfo, setPageInfo] = useState({ index: 0, current: 1, total: 1, canvas: 1 })
   // last page's number for the document-end footer: text for the page marker, num for
   // even/odd parity (section restarts / pageNumberFmt make both differ from the physical count)
   const [lastPageNo, setLastPageNo] = useState<{ text: string; num: number } | null>(null)
@@ -6075,7 +6051,7 @@ export function App({
   // status-bar page number: real page slicing (same algorithm as the pagination preview). Edits remeasure with debounce; scrolling only relocates
   useEffect(() => {
     if (!doc || !section) {
-      setPageInfo({ current: 1, total: 1, canvas: 1 })
+      setPageInfo({ index: 0, current: 1, total: 1, canvas: 1 })
       setLastPageNo(null)
       setFirstPageNo(null)
       setEdgeSectionPages(null)
@@ -6130,6 +6106,8 @@ export function App({
     // group layout) re-run it from their block; the preview never prints a pass
     // whose floats were measured before the boxes existed
     let passGen = 0
+    /** the pass whose page numbers the contents table took last */
+    let tocGen = 0
     let layoutDoc: PmNode | null = null
     const floatWatch = new FloatWatch((changed) => {
       const pm = pmEl()
@@ -6209,13 +6187,17 @@ export function App({
       if (shadowPage !== null && shadowPage !== page)
         pageReaderShadow.report('locate', shadowPage, page)
       // visible-page numbering so the status bar and F9 NUMPAGES agree with the gap widgets
-      const current = numbering.numbers[visiblePageCount(slices, page) - 1]
+      const index = visiblePageCount(slices, page) - 1
+      const current = numbering.numbers[index]
       const total = numbering.total
       const canvas = numbering.numbers.length
       setPageInfo((prev) =>
-        prev.current === current && prev.total === total && prev.canvas === canvas
+        prev.index === index &&
+        prev.current === current &&
+        prev.total === total &&
+        prev.canvas === canvas
           ? prev
-          : { current, total, canvas },
+          : { index, current, total, canvas },
       )
     }
     let lastPassAt = 0
@@ -6375,6 +6357,35 @@ export function App({
       }
       return blocksKeepSlicing(items, slices, factor) || reject('geometry')
     }
+    // Auto-refresh TOC page numbers from the last slicing, like Word's field
+    // update. Gated on dirtyRef — our pagination approximates Word's, so a
+    // pristine open keeps the file's numbers; the edit that ends that may move no
+    // line, so a fast pass asks too, once per slicing. History-exempt: a field
+    // result change is not an edit to undo.
+    const refreshTocPages = () => {
+      if (!editor || !dirtyRef.current || slices.length === 0 || tocGen === passGen) return
+      tocGen = passGen
+      const blockOf = blockOfElement(lastBlocks)
+      const headings = collectHeadings(editor.state.doc, editor.storage.listNumbering?.styles)
+      // as the header/footer numbers show it: the section's format, and its chapter number
+      const displays = headings.map((h) => {
+        const block = blockOf(editor.view.nodeDOM(h.pos) as HTMLElement | null)
+        if (!block) return undefined
+        const idx = Math.min(Math.max(pageOfY(slices, block.top) + 1, 1), slices.length)
+        return pageCuts[idx - 1]?.display
+      })
+      const tr = editor.state.tr
+      const lockedLines = lockedTableLines(
+        editor.state.doc,
+        fileCtxRef.current.doc?.parsed.blocks ?? EMPTY_BLOCKS,
+      )
+      if (!applyTocPageDisplays(editor.state.doc, tr, headings, displays, lockedLines)) return
+      tr.setMeta('addToHistory', false)
+      const before = editor.state.doc
+      editor.view.dispatch(tr)
+      // a field refresh is not a user edit: keep the AI freshness baseline
+      carryDocSeen(editor, before)
+    }
     const remeasure = () => {
       if (disposed) return
       // a pass during a PDF export re-slices under the print media and rebuilds
@@ -6426,6 +6437,7 @@ export function App({
           }
         }
         if (fast) {
+          refreshTocPages()
           fastPasses++
           const dbg = (window as unknown as Record<string, Record<string, unknown>>).__pageDebug
           if (dbg) dbg.fastPasses = fastPasses
@@ -6689,34 +6701,7 @@ export function App({
           prev?.first === first && prev.last === last ? prev : { first, last },
         )
       }
-      // Auto-refresh TOC page numbers from the fresh slicing, like Word's field
-      // update. Gated on dirtyRef — our pagination approximates Word's, so a
-      // pristine open keeps the file's numbers. History-exempt: a field result
-      // change is not an edit to undo.
-      if (editor && dirtyRef.current && slices.length > 0) {
-        const byEl = new Map(blocks.filter((b) => b.el).map((b) => [b.el as HTMLElement, b.top]))
-        const headings = collectHeadings(editor.state.doc, editor.storage.listNumbering?.styles)
-        // as the header/footer numbers show it: the section's format, and its chapter number
-        const displays = headings.map((h) => {
-          const dom = editor.view.nodeDOM(h.pos) as HTMLElement | null
-          const top = dom ? byEl.get(dom) : undefined
-          if (top === undefined) return undefined
-          const idx = Math.min(Math.max(pageOfY(slices, top) + 1, 1), slices.length)
-          return cuts[idx - 1]?.display
-        })
-        const tr = editor.state.tr
-        const lockedLines = lockedTableLines(
-          editor.state.doc,
-          fileCtxRef.current.doc?.parsed.blocks ?? EMPTY_BLOCKS,
-        )
-        if (applyTocPageDisplays(editor.state.doc, tr, headings, displays, lockedLines)) {
-          tr.setMeta('addToHistory', false)
-          const before = editor.state.doc
-          editor.view.dispatch(tr)
-          // a field refresh is not a user edit: keep the AI freshness baseline
-          carryDocSeen(editor, before)
-        }
-      }
+      refreshTocPages()
       if (editor && footnotePerPageRef.current) settleFootnotePages(blocks, slices, pageNotes)
       // M4 always-on pagination in the canvas: render page gaps before page-leading blocks
       // (print view only; gaps don't count as content — measureBlocks subtracts them, so
@@ -12606,7 +12591,9 @@ export function App({
         zoteroNoteFields={zoteroNoteFields}
         zoteroLibraryOpen={showZoteroLibrary}
         zoteroAutoRefresh={zoteroAutoRefresh}
-        showZotero={!browserHost && (zoteroInstalled || zoteroDocumentData !== '' || zoteroNoteFields)}
+        showZotero={
+          !browserHost && (zoteroInstalled || zoteroDocumentData !== '' || zoteroNoteFields)
+        }
         zoom={Math.round(zoom)}
         darkPage={darkPage}
         tabRequest={ribbonTabRequest}

@@ -45,7 +45,7 @@ import { SET_ROW_IS_AUTO_HEIGHT_COMMAND } from './autofit-multi-row'
 import { CELL_HIDDEN_KEY, CELL_LOCKED_KEY, effectiveSheetProtection } from './sheet-protection'
 import { fullColumnSpans, fullRowSpans } from './autofit-selection'
 import { applyFormatPainterClick } from './format-painter'
-import { nextSheetName } from './op-executor'
+import { beginUndoBatch, nextSheetName } from './op-executor'
 import { handleInsertNotePicture } from './note-picture-actions'
 import {
   comboSeriesSetDefaults,
@@ -1302,29 +1302,54 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
         ctx.setMessage(t('appSelectCellFirst'))
         return
       }
+      const list = worksheet.getSelection()?.getActiveRangeList()
+      const ranges =
+        list && list.length > 0 ? list.map((item) => item.getRange()) : [active.getRange()]
+      const rows = command === 'insert-row-here' || command === 'delete-row-here'
+      const spans = ranges
+        .map((range) => ({
+          start: rows ? range.startRow : range.startColumn,
+          end: rows ? range.endRow : range.endColumn,
+        }))
+        .sort((a, b) => a.start - b.start || a.end - b.end)
+        .reduce<{ start: number; end: number }[]>((acc, item) => {
+          const prev = acc[acc.length - 1]
+          if (prev && item.start <= prev.end + 1) {
+            prev.end = Math.max(prev.end, item.end)
+            return acc
+          }
+          acc.push({ ...item })
+          return acc
+        }, [])
+        .reverse()
+        .map(({ start, end }) => ({ start, count: end - start + 1 }))
       if (ctx.lazyWorkbookRef.current) {
         const sheetId = worksheet.getSheetId()
-        const row = active.getRow() + 1
-        const column = columnLabel(active.getColumn())
-        const op: WorkbookOperation =
+        const ops: WorkbookOperation[] = spans.map(({ start, count }) =>
           command === 'insert-row-here'
-            ? { op: 'insert_rows', sheetId, row, count: 1 }
+            ? { op: 'insert_rows', sheetId, row: start + 1, count }
             : command === 'delete-row-here'
-              ? { op: 'delete_rows', sheetId, row, count: 1 }
+              ? { op: 'delete_rows', sheetId, row: start + 1, count }
               : command === 'insert-col-here'
-                ? { op: 'insert_cols', sheetId, column, count: 1 }
-                : { op: 'delete_cols', sheetId, column, count: 1 }
-        void ctx.runOps([op], null)
+                ? { op: 'insert_cols', sheetId, column: columnLabel(start), count }
+                : { op: 'delete_cols', sheetId, column: columnLabel(start), count },
+        )
+        void ctx.runOps(ops, null)
         return
       }
+      const batch = spans.length > 1 ? beginUndoBatch(runtime) : null
       try {
         // BeforeCommandExecute gating decides whether the workbook allows it.
-        if (command === 'insert-row-here') worksheet.insertRowsBefore(active.getRow(), 1)
-        else if (command === 'delete-row-here') worksheet.deleteRows(active.getRow(), 1)
-        else if (command === 'insert-col-here') worksheet.insertColumnsBefore(active.getColumn(), 1)
-        else worksheet.deleteColumns(active.getColumn(), 1)
+        for (const { start, count } of spans) {
+          if (command === 'insert-row-here') worksheet.insertRowsBefore(start, count)
+          else if (command === 'delete-row-here') worksheet.deleteRows(start, count)
+          else if (command === 'insert-col-here') worksheet.insertColumnsBefore(start, count)
+          else worksheet.deleteColumns(start, count)
+        }
       } catch {
         // A canceled structural command already surfaced its own message.
+      } finally {
+        batch?.settle()
       }
       return
     }
