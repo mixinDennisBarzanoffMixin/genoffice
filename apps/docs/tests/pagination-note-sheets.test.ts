@@ -86,6 +86,13 @@ describe('editorPages', () => {
     expect([cuts[1].pageNo, cuts[1].display, cuts[1].hf.variant]).toEqual([4, '2-4', 'even'])
   })
 
+  it('gives a blank the sheets dropped the number of the page before it', () => {
+    const blank = { ...slice(4), end: 400 }
+    const cuts = [slice(1), slice(2), slice(3), blank, { ...slice(5, 1), start: 400 }]
+    const pages = editorPages(cuts, opts([{}, { startType: 'oddPage' }], 1))
+    expect([pages.total, pages.numbers]).toEqual([5, [1, 3, 4, 4, 5]])
+  })
+
   it('leaves a document without a long footnote as it is', () => {
     const cuts = [slice(1), slice(2)]
     const pages = editorPages(cuts, { ...opts([{}]), notes: [] })

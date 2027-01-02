@@ -147,7 +147,7 @@ export function NavPane({
   doc: PmNode
   /** canvas zoom factor (1 = 100%) */
   zoom: number
-  pageInfo: { current: number; total: number }
+  pageInfo: { index: number; total: number }
   /** the current pass's page cuts for the thumbnails (page edges) */
   cuts?: () => readonly PageCut[] | undefined
   /** printed number of each page the canvas draws */
@@ -628,7 +628,7 @@ export function NavPane({
             zoom={zoom}
             width={width}
             layoutVersion={layoutVersion}
-            currentPage={pageInfo.current}
+            currentPage={pageInfo.index}
             cuts={cuts}
             pageNumbers={pageNumbers}
             hitPositions={hitPositions}
