@@ -16,7 +16,6 @@ import {
 import {
   lineAtOffset,
   lineIndexAtPos,
-  goToPages,
   goToPosition,
   listGoToItems,
   resolveGoToIndex,
@@ -372,10 +371,6 @@ describe('go to', () => {
     }
     return { editor, layout, goes }
   }
-
-  it('leaves parity blanks out of the pages, and keeps the page a closing break leaves', () => {
-    expect(goToPages(paged().layout).map((p) => p.number)).toEqual([1, 3, 4, 5, 6])
-  })
 
   it('lands on the page that prints the typed number, past a parity blank', () => {
     const { editor, layout, goes } = paged()

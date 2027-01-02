@@ -181,7 +181,7 @@ export function listGoToItems(doc: PmNode, target: GoToTarget): GoToItem[] {
 
 /** the pages Go To can land on, with the number each prints: a blank page holds no
  *  text, but the one a closing page break leaves holds the end of the document */
-export function goToPages(layout: PageLayout): Array<{ lead: PageLead; number: number }> {
+function goToPages(layout: PageLayout): Array<{ lead: PageLead; number: number }> {
   const drawn = layout.cuts.filter((_, i) => drawsPage(layout.cuts, i))
   return drawn.flatMap((cut, i) =>
     cut.blank && cut.lead.kind !== 'tail' ? [] : [{ lead: cut.lead, number: layout.numbers[i] }],
