@@ -39,7 +39,7 @@ describe('styles.css break indicator while measuring', () => {
 
   it('drops it on the preview sheets too, which are cut from the measured flow', () => {
     expect(sheet?.body).toMatch(/margin-top:\s*0\b/)
-    expect(sheet?.selector).toMatch(/\.doc-page\s*>\s*:where\(\*\)\s*~/)
+    expect(sheet?.selector).toMatch(/\.doc-page\s*>\s*:where\(:not\(\.ProseMirror-widget\)\)\s*~/)
     expect(specificity(sheet!.selector)).toBe(specificity(indicator!.selector))
     expect(sheet!.index).toBeGreaterThan(indicator!.index)
   })

@@ -1364,7 +1364,9 @@ export async function planCellEditsToXlsx(
   let stylesheet: StylesheetEditor | null = null
   const stylesPath = 'xl/styles.xml'
   if (
-    edits.some((edit) => edit.style !== undefined) ||
+    // A style that changes nothing only holds a cell in the save: it needs no editor, which
+    // refuses some workbooks' stylesheets.
+    edits.some((edit) => edit.style && Object.values(edit.style).some((v) => v !== undefined)) ||
     cfStates.length > 0 ||
     structuralOps.some(({ ops }) => ops.some((op) => op.kind === 'set-col-style'))
   ) {

@@ -6815,7 +6815,7 @@ th[data-rev-fmt] {
 
 /* the preview's sheets (and the PDF made of them) show that same flow: with the margin their
    text stood 14pt a break below the cuts, so lines were clipped or printed a page late */
-:where(.pv-flush .pv-clip) .doc-page > :where(*) ~ .page-break-before {
+:where(.pv-flush .pv-clip) .doc-page > :where(:not(.ProseMirror-widget)) ~ .page-break-before {
   margin-top: 0;
 }
 
