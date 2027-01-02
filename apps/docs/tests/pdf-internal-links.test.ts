@@ -98,4 +98,20 @@ describe('collectPdfInternalLinks', () => {
       { page: 0, x: 0, y: 0.3, w: 0.2, h: 0.05, toPage: 1, toY: 0.5 },
     ])
   })
+
+  it('counts a sheet by its place in the print job, a footnote continuation included', () => {
+    const pages = mount()
+    // the slicer's page 1 prints third, behind a footnote's continuation sheet
+    const extra = document.createElement('div')
+    extra.dataset.pvPage = '0-fn-0'
+    Element.prototype.getBoundingClientRect = ((own) =>
+      function (this: Element) {
+        return this === extra ? rect({ left: 0, top: 0, width: 100, height: 200 }) : own.call(this)
+      })(Element.prototype.getBoundingClientRect)
+    const links = collectPdfInternalLinks(
+      [pages[0], extra, pages[1]],
+      [{ docxIndex: 9, bookmarks: ['_Ref9'] }],
+    )
+    expect(links.map((l) => [l.page, l.toPage])).toContainEqual([0, 2])
+  })
 })

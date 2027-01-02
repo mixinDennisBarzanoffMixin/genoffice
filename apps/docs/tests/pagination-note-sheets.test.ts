@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { SectionInfo } from '@genoffice/docx-engine'
-import { noteSheets } from '../src/renderer/pagination-note-sheets'
+import type { SectionInfo, SectionSettings } from '@genoffice/docx-engine'
+import { editorPages, noteSheets } from '../src/renderer/pagination-note-sheets'
 import type { SectionGeom } from '../src/renderer/pagination-types'
 
 const slice = (pageNo: number, section = 0) => ({
@@ -12,6 +12,18 @@ const slice = (pageNo: number, section = 0) => ({
   hf: { variant: 'default' as const, headerPx: 10, footerPx: 10 },
 })
 
+// a 75px page: 55px of body between default strips, 35px on an even page
+const page = {
+  pageWidth: 3000,
+  pageHeight: 1125,
+  marginTop: 0,
+  marginBottom: 0,
+  marginLeft: 0,
+  marginRight: 0,
+  headerDist: 0,
+  footerDist: 0,
+} as SectionSettings
+
 /** the first page's area needs `added` continuation sheets */
 const opts = (sections: object[], added = 2) => ({
   sections: sections as SectionInfo[],
@@ -19,16 +31,9 @@ const opts = (sections: object[], added = 2) => ({
   heights: [{ headerPx: 10, footerPx: 10, evenHeaderPx: 30, evenFooterPx: 10 }],
   titlePg: () => false,
   evenOddHf: true,
-  area: (i: number) =>
-    i === 0
-      ? {
-          height: 66,
-          avail: 33,
-          sepH: 16,
-          ends: [17, 34, 51].slice(0, added + 1).map((y) => ({ y, clean: true })),
-        }
-      : null,
-  room: () => 33,
+  settings: () => page,
+  notes: [[{ no: 1, id: '1', text: 'note', height: 50 }]],
+  ends: () => [17, 34, 51].slice(0, added + 1).map((y) => ({ y, clean: true })),
 })
 
 describe('noteSheets', () => {
@@ -70,5 +75,21 @@ describe('noteSheets', () => {
     const added = noteSheets([slice(1), slice(2), slice(3, 1)], opts(sections, 1))
     expect(added[1].more.map((p) => p.pageNo)).toEqual([4])
     expect([added[2].pageNo, added[2].ordinal]).toEqual([5, 5])
+  })
+})
+
+describe('editorPages', () => {
+  it('gives the cuts the numbers their sheets print, the extra ones counted', () => {
+    const cuts = [slice(1), slice(2)]
+    const pages = editorPages(cuts, opts([{}]))
+    expect([pages.total, pages.numbers, pages.sections]).toEqual([4, [1, 4], [4, 4]])
+    expect([cuts[1].pageNo, cuts[1].display, cuts[1].hf.variant]).toEqual([4, '2-4', 'even'])
+  })
+
+  it('leaves a document without a long footnote as it is', () => {
+    const cuts = [slice(1), slice(2)]
+    const pages = editorPages(cuts, { ...opts([{}]), notes: [] })
+    expect([pages.total, pages.numbers]).toEqual([2, [1, 2]])
+    expect(cuts).toEqual([slice(1), slice(2)])
   })
 })
