@@ -198,13 +198,13 @@ function purge(journal: EditJournal, sheetId: string): void {
 }
 
 /** A sheet as a workbook lists it; one an earlier save added goes by its alias there. */
-function find(journal: EditJournal, workbook: WorkbookFile, sheetId: string) {
+export function savedSheet(journal: EditJournal, workbook: WorkbookFile, sheetId: string) {
   const saved = journal.aliases.has(sheetId) ? journal.aliases.get(sheetId) : sheetId
   return workbook.sheets.find((sheet) => sheet.id === saved)
 }
 
 function must(journal: EditJournal, workbook: WorkbookFile, sheetId: string) {
-  const sheet = find(journal, workbook, sheetId)
+  const sheet = savedSheet(journal, workbook, sheetId)
   if (!sheet) throw new Error(`The saved workbook has no sheet ${sheetId}`)
   return sheet
 }
@@ -263,7 +263,7 @@ export function rebaseJournal(
   moved: boolean,
 ): WorkbookVisualObject[] {
   const sheets = journal.sheets
-  const original = (sheetId: string) => find(journal, before, sheetId)
+  const original = (sheetId: string) => savedSheet(journal, before, sheetId)
   for (const [sheetId, sheet] of sent.sheets.added) {
     if (sent.sheets.removed.has(sheetId)) continue
     const saved = file.sheets.find((candidate) => candidate.name === sheet.name)
@@ -280,7 +280,7 @@ export function rebaseJournal(
   settle(sheets.renamed, sent.sheets.renamed, (sheetId) => must(journal, before, sheetId).name)
   // Back under its old name: nothing to rename.
   for (const [sheetId, name] of sheets.renamed) {
-    if (find(journal, file, sheetId)?.name === name) {
+    if (savedSheet(journal, file, sheetId)?.name === name) {
       sheets.renamed.delete(sheetId)
     }
   }

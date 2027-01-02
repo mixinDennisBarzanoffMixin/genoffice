@@ -17,6 +17,7 @@ import {
   type FileCellImage,
 } from './edit-journal'
 import { t } from './i18n/locale'
+import { savedSheet } from './saved-journal'
 import { measureImage, pushVisualUndo } from './univer-sync'
 import type { LazyWorkbookState } from './univer-state'
 import { embeddedImageType, type VisualArrangeContext } from './visual-arrange-actions'
@@ -38,8 +39,11 @@ interface CellSpan {
   readonly endColumn: number
 }
 
-function fileCellImages(state: LazyWorkbookState, sheetId: string): readonly FileCellImage[] {
-  return state.file.sheets.find((sheet) => sheet.id === sheetId)?.cellImages ?? []
+export function fileCellImages(
+  state: LazyWorkbookState,
+  sheetId: string,
+): readonly FileCellImage[] {
+  return savedSheet(state.editJournal, state.file, sheetId)?.cellImages ?? []
 }
 
 export function cellHoldsPicture(

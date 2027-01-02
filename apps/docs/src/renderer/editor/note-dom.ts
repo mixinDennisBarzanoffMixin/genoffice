@@ -176,7 +176,7 @@ function measureHost(widthPx: number): HTMLDivElement {
 
 /** a footnote row as the renderers draw it, for the detached measuring host */
 function measureRow(
-  entry: Pick<PageNoteItem, 'no' | 'fmt' | 'text' | 'richParas' | 'noRefMark'>,
+  entry: Pick<PageNoteItem, 'no' | 'fmt' | 'text' | 'richParas' | 'noRefMark' | 'bidi'>,
   kind: NoteKind,
 ): HTMLDivElement {
   const row = document.createElement('div')
@@ -221,7 +221,7 @@ export function measureNoteLineEndsDom(items: PageNoteItem[], widthPx: number): 
 }
 
 export function measureNoteHeightDom(
-  entry: Pick<PageNoteItem, 'no' | 'fmt' | 'text' | 'richParas' | 'noRefMark'>,
+  entry: Pick<PageNoteItem, 'no' | 'fmt' | 'text' | 'richParas' | 'noRefMark' | 'bidi'>,
   kind: NoteKind,
   widthPx: number,
   lineHeightPx: number,

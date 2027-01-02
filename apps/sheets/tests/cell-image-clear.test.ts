@@ -244,6 +244,14 @@ describe('cell picture clear mutation', () => {
     expect(toSaveCellImageRemovals(journal)).toEqual([])
   })
 
+  it('finds the pictures of a sheet added here and saved meanwhile under another id', () => {
+    const { host, journal } = makeHost()
+    journal.aliases.set('added', 's1')
+    const { redos } = cellImageClearMutations(host, 'file-abc', 'added', cell(2, 1))
+    applyCellImageClear(host, redos[0]!.params as CellImageClearParams)
+    expect(toSaveCellImageRemovals(journal)).toEqual([{ sheetId: 'added', row: 2, column: 1 }])
+  })
+
   it('adds nothing for cells without pictures, another workbook, or a load in progress', () => {
     const { host } = makeHost()
     const empty = { redos: [], undos: [] }

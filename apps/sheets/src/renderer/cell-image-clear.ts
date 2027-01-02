@@ -27,6 +27,7 @@ import {
   setCellImagesCleared,
   type CellImageClearTargets,
 } from './edit-journal'
+import { savedSheet } from './saved-journal'
 import { CELL_IMAGE_CLEAR_MUTATION } from './undo-carry'
 import { journalSuppression, type LazyWorkbookState, type UniverRuntime } from './univer-state'
 
@@ -104,7 +105,7 @@ export function cellImageClearMutations(
 ): Mutations {
   const state = host.state()
   if (!state || journalSuppression.active || unitId !== `file-${state.file.sha256}`) return none()
-  const fileImages = state.file.sheets.find((sheet) => sheet.id === subUnitId)?.cellImages ?? []
+  const fileImages = savedSheet(state.editJournal, state.file, subUnitId)?.cellImages ?? []
   const targets = cellImageClearTargets(state.editJournal, subUnitId, fileImages, covers)
   if (!targets) return none()
   const mutation = (cleared: boolean): IMutationInfo<CellImageClearParams> => ({

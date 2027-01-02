@@ -30,6 +30,8 @@ const ESCAPED_TEXT: Record<string, string[]> = {
     'docEqLayout.b',
     'docEqLayout.kind',
     'docEqLayout.style',
+    // read from an attribute whose name is random for each page load, so no pasted page can set it
+    'docListItem.pastedList',
     'docTextStyle.styleId',
     'docXeMark.linkBegin',
     'docXeMark.switches',

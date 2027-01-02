@@ -689,7 +689,7 @@ import { IconsDialog } from './IconsDialog'
 import { RecommendedChartsDialog } from './RecommendedChartsDialog'
 import { installPictureTransfer } from './picture-paste'
 import { installCellImageClear } from './cell-image-clear'
-import { cellHoldsPicture } from './cell-image-float'
+import { cellHoldsPicture, fileCellImages } from './cell-image-float'
 import { installCellImageEditGuard, installCellImagePreview } from './cell-image-preview'
 import { installWheelZoomSteps } from './wheel-zoom'
 import { ScreenshotDialog } from './ScreenshotDialog'
@@ -1517,14 +1517,16 @@ export function App({
     if (!state) return
     const previous = state.file.sessionId
     const loading = state.flags.preloadRunning
-    const sparklines = state.file.sheets.some((sheet) => sheet.sparklines.length > 0)
+    const drawn = (sheets: WorkbookFile['sheets']) =>
+      sheets.some((sheet) => sheet.sparklines.length > 0 || sheet.cellImages.length > 0)
+    const overlays = drawn(state.file.sheets)
     // The same document goes on, and so does its AI conversation.
     chatContinuesRef.current = true
     adoptSession(state, file, reshaped)
     setWorkbookFile(state.file)
     void window.desktopApi.closeWorkbook(previous).catch(() => undefined)
     if (!runtime) return
-    if (reshaped && (sparklines || file.sheets.some((sheet) => sheet.sparklines.length > 0))) {
+    if (reshaped && (overlays || drawn(file.sheets))) {
       queueSparklineInstall(runtime, lazyWorkbookRef, sparklineDisposablesRef, sparklineTimerRef)
     }
     // Reads the closing session never answers are asked of the new one.
@@ -4604,7 +4606,7 @@ export function App({
       const fileImage = fileCellImageAt(
         state.editJournal,
         sheetId,
-        state.file.sheets.find((sheet) => sheet.id === sheetId)?.cellImages ?? [],
+        fileCellImages(state, sheetId),
         row,
         column,
       )
@@ -4640,7 +4642,7 @@ export function App({
         fileCellImageAt(
           state.editJournal,
           sheetId,
-          state.file.sheets.find((sheet) => sheet.id === sheetId)?.cellImages ?? [],
+          fileCellImages(state, sheetId),
           row,
           column,
         ) !== undefined

@@ -119,6 +119,7 @@ import {
   type StructuralJournalOp,
   type VisualEditEntry,
 } from './edit-journal'
+import { savedSheet } from './saved-journal'
 import { takeSavedShape } from './saved-shift'
 import { sharedFormulaResolverFor } from './shared-formula-journal'
 import {
@@ -9603,7 +9604,7 @@ export function queueSparklineInstall(
     const sheetId = resolveRenderedSheetId(runtime)
     if (!sheetId) return
     disposeVisuals(sparklineDisposablesRef.current)
-    const sheetMeta = state.file.sheets.find((sheet) => sheet.id === sheetId)
+    const sheetMeta = savedSheet(state.editJournal, state.file, sheetId)
     const sparklines: SparklineGroupState[] = [
       ...(state.deferredSparklines?.get(sheetId) ?? sheetMeta?.sparklines ?? []),
       ...state.editJournal.sparklineAdds

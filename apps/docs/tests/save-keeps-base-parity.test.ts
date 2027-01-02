@@ -463,7 +463,11 @@ async function read(doc: Doc) {
   ctx.dirtyRef.current = true
   // ignored as above: relationship ids (a link keeps its href) and date stamps
   const plain = JSON.parse(
-    JSON.stringify(shown, (key, value) => (key === 'rId' || key === 'date' ? undefined : value)),
+    JSON.stringify(shown, (key, value) => {
+      if (key === 'rId' || key === 'date') return undefined
+      // a picture's own XML names its relation too; the saved files below compare what it leads to
+      return typeof value === 'string' ? value.replace(/r:embed="rId\d+"/g, 'r:embed') : value
+    }),
   ) as typeof shown
   return { ...plain, saved: await write(doc, 'saved again') }
 }
