@@ -2892,7 +2892,10 @@ function _hardCutLines(
     place(need)
   }
   if (spaceAfterPx > 0) {
-    if (!fits(spaceAfterPx) && !pageEmpty()) {
+    // a footnote longer than the page has already overfilled it: the space stays
+    // behind, or a page break after it would leave that space a page of its own
+    const over = !!block.footnoteExtraPx && !fits(0)
+    if (!over && !fits(spaceAfterPx) && !pageEmpty()) {
       // geometric end of the block's text (height also carries the footnote reservation)
       newPage(block.top + block.height - spaceAfterPx - (block.footnoteExtraPx ?? 0), curSection)
     }

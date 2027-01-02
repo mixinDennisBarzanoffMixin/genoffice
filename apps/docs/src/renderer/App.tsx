@@ -262,7 +262,13 @@ import { installHfFloatEdit, tagHfFloatEl } from './editor/hf-float-edit'
 import { HF_MARGIN_SKIP, hfBandAt, pageMarginBands } from './editor/hf-margin-hit'
 import { hfFooterLine, hfLayoutResolved, hfPhantomSpec, hfWithPhantom } from './hf-phantom'
 import { hfVariantHeightsPx, sectionHfHeights } from './hf-heights'
-import { makeGapNotesEl, measureNoteHeightDom, noteRowMetrics } from './editor/note-dom'
+import {
+  makeGapNotesEl,
+  measureNoteHeightDom,
+  measureNoteLineEndsDom,
+  noteRowMetrics,
+} from './editor/note-dom'
+import { editorPages } from './pagination-note-sheets'
 import { noteAreaPx, noteColumnLayout, noteColumnWidth, noteLines } from './note-columns'
 import type { NoteColumnsStats } from './pagination-note-columns'
 import { AiAskPopover } from './components/AiAskPopover'
@@ -381,8 +387,6 @@ import {
   effectiveBottomPx,
   singleVariantGeomOf,
   formatPageNumber,
-  sectionPageCounts,
-  visiblePageCount,
   type SectionGeom,
   type SectionHfHeights,
   isResumePage,
@@ -5957,7 +5961,7 @@ export function App({
       document.querySelector('.editor-scroll .ProseMirror.doc-page') as HTMLElement | null
     const locate = () => {
       const pm = pmEl()
-      if (!pm || slices.length === 0) return
+      if (!pm || !numbering || slices.length === 0) return
       const pmRect = pm.getBoundingClientRect()
       const scrollRect = scroller.getBoundingClientRect()
       const origin = pmRect.top + mTopPx * factor
@@ -6016,8 +6020,8 @@ export function App({
       if (shadowPage !== null && shadowPage !== page)
         pageReaderShadow.report('locate', shadowPage, page)
       // visible-page numbering so the status bar and F9 NUMPAGES agree with the gap widgets
-      const current = visiblePageCount(slices, page)
-      const total = visiblePageCount(slices)
+      const current = numbering.at(page)
+      const total = numbering.total
       setPageInfo((prev) =>
         prev.current === current && prev.total === total ? prev : { current, total },
       )
@@ -6050,6 +6054,7 @@ export function App({
     let pageCutMismatch = 0
     const pageCutDiag: string[] = []
     let pageCuts: PageCut[] = []
+    let numbering: ReturnType<typeof editorPages> | undefined
     let planDiff: PlanDiff[] = []
     const sameBox = (a: BlockBox, b: BlockBox) =>
       a.el === b.el &&
@@ -6427,6 +6432,29 @@ export function App({
       lastBlocks = blocks
       lastPassChildCount = editor?.state.doc.childCount ?? lastPassChildCount
       const pageNotes = pageFootnotesOf(blocks, slices)
+      const settingsOf = (slice: PageSlice) =>
+        secList?.[Math.min(slice.section, secList.length - 1)]?.settings ?? section
+      const printed = editorPages(cuts, {
+        sections: secList ?? [],
+        geoms: measured.geoms,
+        heights: measured.flow.hfHeights,
+        // a lone section follows the live Different First Page toggle
+        titlePg: (si) =>
+          secList && secList.length > 1
+            ? secList[Math.min(si, secList.length - 1)].titlePg
+            : titlePg,
+        evenOddHf,
+        settings: settingsOf,
+        notes: pageNotes,
+        ends: (i) => {
+          const set = settingsOf(cuts[i])
+          return measureNoteLineEndsDom(
+            pageNotes[i],
+            twipsToPx(set.pageWidth - set.marginLeft - set.marginRight),
+          )
+        },
+      })
+      numbering = printed
       passGen++
       const floatWatchRec = floatWatch.record(pm)
       pageLayoutRef.current = {
@@ -6437,6 +6465,8 @@ export function App({
         cuts,
         geoms: measured.geoms,
         hfHeights: hfHs ?? [singleHfPx],
+        pageCount: printed.total,
+        sectionPages: printed.sections,
         rowSplits: measured.rowSplits,
         carries: [],
         floats,
@@ -6449,12 +6479,11 @@ export function App({
       // document-end footer shows the last page's displayed number, not the physical count
       if (slices.length > 0) {
         const lastIdx = slices.length - 1
-        const num = secList ? pageNumbers(slices, secList)[lastIdx] : slices.length
+        const num = cuts[lastIdx].pageNo
         setLastPageNo({ num, text: cuts[lastIdx]?.display ?? String(num) })
         setFirstPageNo(cuts[0]?.display ?? null)
-        const counts = sectionPageCounts(slices)
-        const first = counts[0]
-        const last = counts[lastIdx]
+        const first = printed.sections[0]
+        const last = printed.sections[lastIdx]
         setEdgeSectionPages((prev) =>
           prev?.first === first && prev.last === last ? prev : { first, last },
         )
@@ -6601,8 +6630,8 @@ export function App({
                   `${f.dataUrl.length}:${hashStr(f.dataUrl.slice(0, 1024) + f.dataUrl.slice(-1024))}:${f.posXPx ?? f.posH ?? ''}:${f.posYPx ?? f.posV ?? ''}:${f.posHRel ?? ''}${f.posVRel ?? ''}:${f.widthPx ?? ''}x${f.heightPx ?? ''}${f.washout ? ':w' : ''}${f.rotationDeg ? `:r${f.rotationDeg}` : ''}${f.wordArt ? `:t${JSON.stringify(f.wordArt)}` : ''}`,
               )
               .join('|')
-          const visiblePages = visiblePageCount(slices)
-          const sectionPages = sectionPageCounts(slices)
+          const visiblePages = printed.total
+          const sectionPages = printed.sections
           const canvasPaperW = pmRect.width / factor
           const canvasSet = secList?.[0]?.settings ?? section
           const canvasContentWPx = canvasSet
@@ -7852,7 +7881,6 @@ export function App({
       const byFlow = colMode === 'mixed' || hasVertical || multipageActiveRef.current != null
       if (timer !== null || isPhasedContentPending() || layoutDoc !== editor.state.doc) return null
       const { cuts } = layout
-      const counts = sectionPageCounts(layout.slices)
       const secs = lastSecListRef.current
       const view = editor.view
       // the canvas zoom as applied (see remeasure), not this closure's
@@ -7869,7 +7897,7 @@ export function App({
           number: cut.pageNo,
           display: cut.display,
           chaptered: cut.display !== formatPageNumber(cut.pageNo, fmt),
-          sectionPages: counts[i],
+          sectionPages: layout.sectionPages[i],
         }
       }
       const boxOf = (pos: number): DOMRect | null => {
@@ -7897,7 +7925,7 @@ export function App({
         return nested || !edge ? null : factsOf(edge === 'top' ? first : end)
       }
       return {
-        pageCount: visiblePageCount(layout.slices),
+        pageCount: layout.pageCount,
         edited: dirtyRef.current,
         hfPage: (sectionEnd, variant) => {
           const section = secs?.findIndex((s) => sectionId(s) === sectionEnd) ?? -1

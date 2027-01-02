@@ -67,6 +67,9 @@ export interface PageLayout {
   cuts: PageCut[]
   geoms: SectionGeom[]
   hfHeights: SectionHfHeights[]
+  /** pages the editor counts, a long footnote's extra sheets included, and each page's section's */
+  pageCount: number
+  sectionPages: number[]
   rowSplits: RowSplitPatch[]
   /** float-carry spacers of split floating tables (flow displacement, flowOffsetAt) */
   carries: FlowCarry[]
