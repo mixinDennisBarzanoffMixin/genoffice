@@ -283,6 +283,7 @@ describe('loadWorkbookSkeleton', () => {
     const file = {
       sha256: 'stale',
       name: 'Stale.xlsx',
+      styles: [{}],
       visuals: [],
       sheets: [
         {

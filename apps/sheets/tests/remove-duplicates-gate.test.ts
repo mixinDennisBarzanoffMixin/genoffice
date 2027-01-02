@@ -42,6 +42,7 @@ function harness(state: LazyWorkbookState | null, grid: Value[][]) {
     }),
   }
   const range = {
+    getRange: () => ({ startRow: 0, startColumn: 0 }),
     getRow: () => 0,
     getColumn: () => 0,
     getWidth: () => width,
