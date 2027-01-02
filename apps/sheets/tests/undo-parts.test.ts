@@ -24,7 +24,7 @@ import '@univerjs/sheets/facade'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { queriesStore } from '../src/renderer/queries-store'
-import { installUndoParts } from '../src/renderer/undo-parts'
+import { installUndoParts, isUndoMutation } from '../src/renderer/undo-parts'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 
 const ROWS = 20_000
@@ -51,13 +51,13 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function open() {
+function open(onDone?: Parameters<typeof installUndoParts>[2]) {
   const injector = univer.__getInjector()
   const commands = injector.get(ICommandService)
   const history = injector.get(IUndoRedoService)
   const api = FUniver.newAPI(univer)
   const worksheet = api.getActiveWorkbook()!.getActiveSheet()
-  installUndoParts({ univer, univerAPI: api } as unknown as UniverRuntime, () => true)
+  installUndoParts({ univer, univerAPI: api } as unknown as UniverRuntime, () => true, onDone)
   const ids = { unitId: 'book', subUnitId: 's' }
   const column = (word: string): IMutationInfo => ({
     id: SetRangeValuesMutation.id,
@@ -170,5 +170,32 @@ describe('a large undo', () => {
     await opened
     await whole()
     expect(history.pitchTopUndoElement()).toBe(next)
+  })
+
+  it('marks undo mutation params and calls onDone only after each chunked step finishes', async () => {
+    const done: { unit: string; undo: boolean }[] = []
+    const { fill, ids, commands, whole } = open((item, undo) =>
+      done.push({ unit: item.unitID, undo }),
+    )
+    const marker = { ...ids, range: { startRow: 10, endRow: 10, startColumn: 0, endColumn: 0 } }
+    let seenUndo = false
+    const dispose = commands.onCommandExecuted((info) => {
+      if (info.id === RemoveRowMutation.id && info.params === marker) {
+        seenUndo = isUndoMutation(info.params)
+      }
+    })
+    fill('second', 'first')
+    fill('new', 'old', [{ id: RemoveRowMutation.id, params: marker }])
+    await commands.executeCommand(UndoCommand.id)
+    await commands.executeCommand(UndoCommand.id)
+    expect(done.length).toBeLessThan(2)
+    await whole()
+    dispose.dispose()
+    expect(seenUndo).toBe(true)
+    expect(isUndoMutation({ ...marker })).toBe(false)
+    expect(done).toEqual([
+      { unit: 'book', undo: true },
+      { unit: 'book', undo: true },
+    ])
   })
 })

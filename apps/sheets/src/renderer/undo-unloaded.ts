@@ -34,7 +34,10 @@ type Writes = Pick<CarriedUndoItem, 'redoMutations'>
 const before = new WeakMap<object, Before>()
 
 /** By the params of a row or column change: a write after it in the same step has the rows as they are then. */
-const changes = new WeakMap<object, { sheet: string; op: StructuralJournalOp }>()
+const changes = new WeakMap<
+  object,
+  { sheet: string; op: Extract<StructuralJournalOp, { index: number }>; partial: boolean }
+>()
 
 /** By the sheet's loaded ranges: what the grid holds of it during the command that changed its rows or columns. */
 const holding = new WeakMap<LazyWorkbookState['loadedRanges'], Map<string, IRange>>()
@@ -67,7 +70,11 @@ export function rememberChange(
   sheet: string,
   op: Extract<StructuralJournalOp, { index: number }>,
 ): void {
-  changes.set(params, { sheet, op })
+  changes.set(params, {
+    sheet,
+    op,
+    partial: changes.get(params)?.partial || !state.flags.preloadComplete,
+  })
   const held = holding.get(state.loadedRanges) || new Map<string, IRange>()
   const range = state.loadedRanges.get(sheet) || held.get(sheet)
   const moved =
@@ -112,6 +119,22 @@ export function wroteUnloaded(step: Writes): boolean {
   return step.redoMutations.some(({ params }) => {
     const write = before.get(params as object)
     return write && [...write.cells.values()].some((cell) => cell !== null)
+  })
+}
+
+/** Rows or columns deleted before a full load that Undo brings back without their cells. */
+export function restoredPreloadGaps(
+  step: Writes,
+): {
+  sheet: string
+  op: { readonly kind: 'remove-rows' | 'remove-cols'; readonly index: number; readonly count: number }
+}[] {
+  return step.redoMutations.flatMap(({ params }) => {
+    const change = changes.get(params as object)
+    if (!change || !change.partial) return []
+    const kind = change.op.kind
+    if (kind !== 'remove-rows' && kind !== 'remove-cols') return []
+    return [{ sheet: change.sheet, op: { kind, index: change.op.index, count: change.op.count } }]
   })
 }
 

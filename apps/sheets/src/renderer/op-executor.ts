@@ -333,6 +333,7 @@ export function beginUndoBatch(runtime: UniverRuntime): { settle(): void } {
   aiBulkUndoGate.dropped = false
   aiBulkUndoGate.cells = 0
   aiBulkUndoGate.pushed = 0
+  aiBulkUndoGate.unit = batchUnitId || null
   let settled = false
   return {
     settle() {
@@ -342,6 +343,7 @@ export function beginUndoBatch(runtime: UniverRuntime): { settle(): void } {
         undoBatching?.dispose()
       } finally {
         aiBulkUndoGate.active = false
+        aiBulkUndoGate.unit = null
       }
     },
   }
