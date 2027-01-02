@@ -2508,6 +2508,18 @@ describe('computeSectionedSlicesF2 — table row-level page breaks', () => {
     expect(slices.map((s) => s.start)).toEqual([0, 30])
   })
 
+  it('a page break after a footnote longer than its page leaves no empty page', () => {
+    // one 20px line with a 300px note on a 200px page, its space after, then a page break
+    const noted = lineBlock(0, [20], { spaceAfterPx: 15, footnoteExtraPx: 300 })
+    noted.height += 300
+    const next = block(35, 20, { breakBefore: true })
+    const slices = computeSectionedSlicesF2([noted, next], geoms1, 55)
+    expect(slices.map((s) => [s.start, s.end])).toEqual([
+      [0, 35],
+      [35, 55],
+    ])
+  })
+
   it('table splits at row level: breaks at row boundaries', () => {
     // Table: 5 rows of 50px = 250px, page height 200px
     const rows: TableRowBox[] = Array.from({ length: 5 }, () => ({ height: 50 }))
