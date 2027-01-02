@@ -139,6 +139,7 @@ import { spillsDynamicArray } from '@genoffice/xlsx-gateway/gateway/future-funct
 import { withParameterMarkers } from '@genoffice/xlsx-gateway/gateway/parameter-markers'
 import { extractFunctionNames } from './formula-functions'
 import { computesNamedCalls } from './formula-let-calls'
+import { computesNames } from './computed-names'
 import { DEFAULT_SHORT_DATE, setSystemShortDate } from '@genoffice/xlsx-gateway/shared/short-date'
 import { getWorkbookMdw, REORDER_JOURNAL_MAX_CELLS, setWorkbookMdw } from './app-constants'
 import { excelRowPitchPx } from './autofit-line-pitch'
@@ -1153,6 +1154,8 @@ export function applyDefinedNames(
 ): void {
   const workbook = runtime?.univerAPI.getActiveWorkbook()
   if (!runtime || !workbook) return
+  // The names of the workbook before this one
+  forgetFormulaVerdicts()
   // Excel allows one definition per (name, scope) and resolves sheet-scope
   // first, workbook-scope second. Univer's name table is keyed by name alone
   // (first insert wins), so a #REF! sheet-scoped residue — Excel leaves those
@@ -5444,9 +5447,9 @@ export function usesLocaleDependentFunction(formula: string): boolean {
 }
 
 /// Whether a formula's cached <v> must be kept instead of recalculated:
-/// Google-only, locale-dependent or unsupported functions, defined names and
-/// table references. The verdict only applies when the cell has a cache — with
-/// nothing to keep, the engine's attempt beats a blank cell (genoffice#2125).
+/// Google-only, locale-dependent or unsupported functions, table references and
+/// defined names the engine cannot be trusted with (computesNames). The verdict
+/// only applies when the cell has a cache — with nothing to keep, the engine's attempt beats a blank cell (genoffice#2125).
 const keepsCacheMemo = new Map<string, boolean>()
 
 /// Window onto the running formula engine's function registry. Installed
@@ -5459,6 +5462,9 @@ export interface SupportedFunctionProbe {
   /// Whether the engine implements a function, by canonical name
   /// (uppercase, storage markers stripped).
   readonly supports: (name: string) => boolean
+  /// What a defined name of the workbook stands for, or null when it has no
+  /// such name or one for each of several sheets.
+  readonly definition: (name: string) => string | null
 }
 
 let supportedFunctionProbe: SupportedFunctionProbe | null = null
@@ -5466,6 +5472,11 @@ let supportedFunctionProbe: SupportedFunctionProbe | null = null
 export function setSupportedFunctionProbe(probe: SupportedFunctionProbe | null): void {
   supportedFunctionProbe = probe
   // Verdicts memoised under the previous registry are stale.
+  forgetFormulaVerdicts()
+}
+
+/// The defined names are others now, and so is what depends on them.
+export function forgetFormulaVerdicts(): void {
   keepsCacheMemo.clear()
 }
 
@@ -5491,11 +5502,15 @@ export function formulaKeepsCache(formula: string, hasCachedValue = true): boole
     // The cached <v> IS the computed value — keep it, like Excel does.
     const probe = supportedFunctionProbe
     const registryReady = probe === null || probe.ready()
+    const live = registryReady ? probe : null
+    const stays = (text: string) =>
+      text.includes('__xludf.') ||
+      usesLocaleDependentFunction(text) ||
+      (live !== null && callsUnsupportedFunction(text, live))
     verdict =
-      formula.includes('__xludf.') ||
-      usesLocaleDependentFunction(formula) ||
-      containsUnresolvedNames(formula) ||
-      (probe !== null && registryReady && callsUnsupportedFunction(formula, probe))
+      stays(formula) ||
+      (containsUnresolvedNames(formula) &&
+        !(live && computesNames(formula, live.definition, (text) => !stays(text))))
     // A verdict taken before the builtins landed would pin "supported" on
     // every function for the rest of the session.
     if (registryReady) keepsCacheMemo.set(formula, verdict)
@@ -7732,8 +7747,13 @@ export function collectNoteStates(
     // A shape regex mistook "Status:\nOn track" for an authored note; only the
     // file encoding ever writes the marker, so decide by the file comment.
     const fileSheet = state.file.sheets.find((sheet) => sheet.id === sheetId)
+    // The file has them where they were before rows and columns were inserted or deleted.
+    const ops = state.editJournal.structuralOps.get(sheetId) ?? []
     const fromFile = new Map(
-      (fileSheet?.comments ?? []).map((comment) => [`${comment.row}:${comment.column}`, comment]),
+      (fileSheet?.comments ?? []).map((comment) => [
+        `${fileToScreen(ops, 'row', comment.row)}:${fileToScreen(ops, 'column', comment.column)}`,
+        comment,
+      ]),
     )
     // the pictures put into this sheet's notes this session
     const pictures = notePicturesFor(state.editJournal, sheetId)

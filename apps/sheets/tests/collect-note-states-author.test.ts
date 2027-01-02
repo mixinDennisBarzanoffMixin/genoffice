@@ -1,3 +1,4 @@
+import type { StructuralOp } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 import { describe, expect, it } from 'vitest'
 
 import { threadStore } from '../src/renderer/threaded-comments'
@@ -23,7 +24,11 @@ interface Comment {
 const encodeNoteText = (author: string, text: string): string =>
   author ? `${author}:\n${text}` : text
 
-function harness(comments: Comment[], live: { row: number; col: number; note: string }[]) {
+function harness(
+  comments: Comment[],
+  live: { row: number; col: number; note: string }[],
+  ops: StructuralOp[] = [],
+) {
   const worksheet = { getNotes: () => live }
   const workbook = { getSheetBySheetId: (id: string) => (id === 'sheet1' ? worksheet : undefined) }
   const runtime = {
@@ -33,6 +38,7 @@ function harness(comments: Comment[], live: { row: number; col: number; note: st
     editJournal: {
       noteDirty: new Set(['sheet1']),
       notePictures: [],
+      structuralOps: new Map([['sheet1', ops]]),
       sheets: { removed: new Set<string>() },
     },
     file: { sheets: [{ id: 'sheet1', comments }] },
@@ -84,6 +90,55 @@ describe('collectNoteStates author marker', () => {
     const { runtime, state } = harness([comment], [live])
     const [sheet] = collectNoteStates(runtime, state)
     expect(sheet?.notes).toEqual([{ row: 1, column: 2, author: '', text: 'Status:\nOn track' }])
+  })
+})
+
+describe('collectNoteStates after rows were moved', () => {
+  const thread = {
+    id: '{R1}',
+    personId: '{P1}',
+    author: 'Ada',
+    dT: '2024-01-01T00:00:00.00',
+    done: false,
+    text: 'Root',
+    replies: [] as never[],
+  }
+  const comments = [
+    { row: 2, column: 1, author: 'Sam', text: 'Check 30' },
+    { row: 4, column: 1, author: 'Ada', text: 'Root', thread },
+    { row: 6, column: 1, author: 'Sam', text: 'Check 70' },
+  ]
+
+  it('keeps the author of a note on each row, and the conversation', () => {
+    const { runtime, state } = harness(
+      comments,
+      [
+        { row: 4, col: 1, note: 'Sam:\nCheck 30' },
+        { row: 8, col: 1, note: 'Sam:\nCheck 70' },
+      ],
+      [{ kind: 'insert-rows', index: 1, count: 2 }],
+    )
+    threadStore.load({ sheets: [] } as never)
+    expect(collectNoteStates(runtime, state)[0]?.notes).toEqual([
+      { row: 4, column: 1, author: 'Sam', text: 'Check 30' },
+      { row: 8, column: 1, author: 'Sam', text: 'Check 70' },
+    ])
+  })
+
+  it('does not give a note the author of one whose row is gone', () => {
+    const { runtime, state } = harness(
+      comments,
+      [
+        { row: 2, col: 1, note: 'Sam:\nnew here' },
+        { row: 5, col: 1, note: 'Sam:\nCheck 70' },
+      ],
+      [{ kind: 'remove-rows', index: 2, count: 1 }],
+    )
+    threadStore.load({ sheets: [] } as never)
+    expect(collectNoteStates(runtime, state)[0]?.notes).toEqual([
+      { row: 2, column: 1, author: '', text: 'Sam:\nnew here' },
+      { row: 5, column: 1, author: 'Sam', text: 'Check 70' },
+    ])
   })
 })
 

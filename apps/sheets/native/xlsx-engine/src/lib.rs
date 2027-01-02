@@ -22,6 +22,7 @@ pub mod find;
 mod gaps;
 mod formula_dependencies;
 mod index_scheduler;
+mod names;
 pub mod odf;
 mod preload_ranges;
 pub mod protocol;

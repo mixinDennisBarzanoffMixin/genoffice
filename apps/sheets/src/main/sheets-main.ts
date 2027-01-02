@@ -1,4 +1,4 @@
-import { refresh, recalculated } from './save-formulas'
+import { complete, refresh, recalculated } from './save-formulas'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   createReadStream,
@@ -5103,8 +5103,16 @@ async function writeWorkbookTo(
           removals: [...request.slicerState.removals],
         }
   let formulaCache: Awaited<ReturnType<typeof refresh>>['status'] | undefined
+  let rest: Awaited<ReturnType<typeof refresh>>['rest']
   const formulaValues = async (meanwhile: () => Promise<unknown>) => {
     const cache = await refresh(client.forSave(), session, request, meanwhile)
+    formulaCache = cache.status
+    rest = cache.rest
+    return cache.values
+  }
+  const writtenFormulaValues = async (path: string) => {
+    if (!rest) return []
+    const cache = await complete(client.forSave(), path, rest)
     formulaCache = cache.status
     return cache.values
   }
@@ -5171,6 +5179,7 @@ async function writeWorkbookTo(
       sparklineAdditions,
       slicerState,
       formulaValues,
+      writtenFormulaValues,
       pivotCacheRefreshPaths: request.pivotCacheRefreshPaths,
       removedConnections: request.removedConnections,
       projectQueries: request.projectQueries,

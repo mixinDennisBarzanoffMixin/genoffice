@@ -27,6 +27,7 @@ function harness(
     editJournal: {
       noteDirty: new Set(['sheet1']),
       notePictures,
+      structuralOps: new Map(),
       sheets: { removed: new Set<string>() },
     },
     file: { sheets: [{ id: 'sheet1', comments: [] }] },

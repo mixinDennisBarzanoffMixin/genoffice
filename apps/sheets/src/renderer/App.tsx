@@ -539,6 +539,9 @@ import { installFormulaLocaleCoercion } from './formula-locale-coercion'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
 import { installRateFallback } from './rate-function'
 import { installOffsetFix } from './offset-function'
+import { installMissingSheetFix } from './missing-sheet'
+import { installMovedFormulaValues } from './moved-formula-values'
+import { installSelectionBounds } from './selection-bounds'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
   type RibbonCommandContext,
@@ -2797,6 +2800,8 @@ export function App({
     const ifsEmptySetDisposable = installIfsEmptySetFix(runtime)
     // OFFSET(A1,0,0,2.5,1) has two rows.
     const offsetDisposable = installOffsetFix(runtime)
+    // ROW(NoSuchSheet!W3) is #REF!, not 3.
+    const missingSheetDisposable = installMissingSheetFix()
     // One formula that fails doesn't stop all the others.
     const failedFormulaDisposable = readonly ? null : installFailedFormulaFix(runtime)
     // SUM(Costs) uses the new cells of Costs after a row was inserted there.
@@ -2820,6 +2825,8 @@ export function App({
     const definedNameOperandDisposable = installDefinedNameOperandFix(runtime)
     // Renaming a sheet to a case variant of itself is not a duplicate.
     const sheetRenameFixDisposable = installSheetRenameFix()
+    // A selection doesn't reach past the last row after rows were deleted.
+    const selectionBoundsDisposable = installSelectionBounds(runtime)
     // Arrow keys stop at the sheet edge instead of wrapping to the far side.
     const selectionWrapGuardDisposable = installSelectionWrapGuard(runtime)
     // Arrows on a multi-cell selection collapse to the active cell first,
@@ -2895,6 +2902,8 @@ export function App({
     // duplicateValues / uniqueValues compare display text like Excel (1981233
     // and "1981233" are duplicates).
     const cfDisplayKeyDisposable = installCfDisplayKeyCompare(runtime)
+    // The formulas of a sheet keep their values while its rows or columns are moved.
+    const movedFormulaValuesDisposable = installMovedFormulaValues(runtime)
     // Empty-value formula results (IFERROR/IF/CHOOSE over blank refs)
     // display as 0 like Excel.
     const formulaDisposable = readonly ? null : installFormulaRuntime(runtime.univer)
@@ -4457,6 +4466,7 @@ export function App({
       rateFallbackDisposable.dispose()
       ifsEmptySetDisposable.dispose()
       offsetDisposable.dispose()
+      missingSheetDisposable.dispose()
       failedFormulaDisposable?.dispose()
       definedNameCacheDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
@@ -4467,6 +4477,7 @@ export function App({
       formulaLexerFixDisposable.dispose()
       definedNameOperandDisposable.dispose()
       sheetRenameFixDisposable.dispose()
+      selectionBoundsDisposable.dispose()
       selectionWrapGuardDisposable.dispose()
       arrowCollapseDisposable.dispose()
       mergeSelectionDisposable.dispose()
@@ -4487,6 +4498,7 @@ export function App({
       formatPainterDisposable.dispose()
       cfFormulaFoldDisposable.dispose()
       cfDisplayKeyDisposable.dispose()
+      movedFormulaValuesDisposable.dispose()
       formulaDisposable?.dispose()
       formulaRef.current = null
       copyMaterializeDisposable.dispose()
