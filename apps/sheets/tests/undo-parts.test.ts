@@ -146,4 +146,29 @@ describe('a large undo', () => {
     expect(history.pitchTopUndoElement()).toBe(step)
     expect(history.pitchTopRedoElement()).toBeNull()
   })
+
+  it('ends with its workbook, and what was pressed since does not go to the next one', async () => {
+    const { fill, ids, commands, history, whole } = open()
+    const books = univer.__getInjector().get(IUniverInstanceService)
+    const next = { unitID: 'next', undoMutations: [], redoMutations: [] }
+    fill('new', 'old', [{ id: SetSelectionsOperation.id, params: { ...ids, selections: [] } }])
+    const opened = new Promise<void>((resolve) =>
+      commands.onCommandExecuted((info) => {
+        // The last of the step: only the second undo is left.
+        if (info.id !== SetSelectionsOperation.id) return
+        queueMicrotask(() => {
+          books.disposeUnit('book')
+          univer.createUnit(UniverInstanceType.UNIVER_SHEET, { id: 'next' })
+          books.focusUnit('next')
+          history.pushUndoRedo(next)
+          resolve()
+        })
+      }),
+    )
+    await commands.executeCommand(UndoCommand.id)
+    await commands.executeCommand(UndoCommand.id)
+    await opened
+    await whole()
+    expect(history.pitchTopUndoElement()).toBe(next)
+  })
 })

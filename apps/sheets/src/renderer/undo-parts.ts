@@ -63,7 +63,7 @@ function plain(task: IMutationInfo): Write | null {
  * The same writes with an even number of cells in each. For every one Univer walks the whole sheet, so many small ones
  * take long, and a big one holds the page up.
  */
-export function even(tasks: readonly IMutationInfo[]): IMutationInfo[] {
+function even(tasks: readonly IMutationInfo[]): IMutationInfo[] {
   const result: IMutationInfo[] = []
   let open: Write | null = null
   let cells = 0
@@ -181,6 +181,8 @@ export function installUndoParts(runtime: UniverRuntime, loaded: () => boolean):
   }
 
   const advance = (until: number): void => {
+    // Presses still waiting would otherwise go to the workbook opened instead.
+    if (!step || !books.getUnit(step.item.unitID)) return end()
     working = true
     try {
       const press = tasks.length > 0 ? undefined : presses.shift()
