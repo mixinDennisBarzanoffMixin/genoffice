@@ -25,6 +25,7 @@ import {
   toSaveVisualAdds,
   toSaveVisualEdits,
   toSaveCellImageAdds,
+  toSaveCellImageRemovals,
   markSending,
 } from './edit-journal'
 import {
@@ -61,6 +62,7 @@ import { abortStagedEditsTransfer, stageEditsForSave, type StagedEdits } from '.
 import { showToast } from './toast-bus'
 import {
   captureUndoCarry,
+  clearedPicture,
   dropClosureUndo,
   hasPendingUndoCarry,
   stashUndoCarry,
@@ -226,17 +228,37 @@ export async function handleSave(...args: Parameters<typeof save>): Promise<Save
 
 type Changes = ReturnType<typeof collectChanges>
 
+const EXCEL_MAX_ROW_HEIGHT_PT = 409.5
+
+/// The height an auto-mode row shows, in points; undefined when the row is
+/// fixed or at the sheet default (the grid never fits a row below it).
+function fittedRowHeightPt(
+  runtime: UniverRuntime | null,
+  sheetId: string,
+  row: number,
+): number | undefined {
+  const sheet = runtime?.univerAPI.getActiveWorkbook()?.getSheetBySheetId(sheetId)?.getSheet()
+  const data = sheet?.getRowManager().getRow(row)
+  if (!sheet || !data || data.ia === 0) return undefined
+  const pixels = typeof data.ah === 'number' && data.ah > 0 ? data.ah : data.h
+  if (typeof pixels !== 'number' || pixels <= sheet.getConfig().defaultRowHeight) return undefined
+  return Math.min(Math.round(pixels * 0.75 * 100) / 100, EXCEL_MAX_ROW_HEIGHT_PT)
+}
+
 /**
  * Everything a save writes besides cell values and formula results, as the
  * journal and the grid have it now. Throws when the filters cannot be read.
  */
 function collectChanges(ctx: SaveContext, state: LazyWorkbookState) {
   const bulkConstantFills = toSaveBulkConstantFills(state.editJournal)
-  const structuralOps = toSaveStructuralOps(state.editJournal)
+  const structuralOps = toSaveStructuralOps(state.editJournal, (sheetId, row) =>
+    fittedRowHeightPt(ctx.univerRef.current, sheetId, row),
+  )
   const chartEdits = toSaveChartEdits(state.editJournal)
   const visualEdits = toSaveVisualEdits(state.editJournal)
   const visualAdditions = toSaveVisualAdds(state.editJournal)
   const cellImageAdditions = toSaveCellImageAdds(state.editJournal)
+  const cellImageRemovals = toSaveCellImageRemovals(state.editJournal)
   const tableAdditions = toSaveTableAdds(state.editJournal)
   const tableEdits = toSaveTableEdits(state.editJournal)
   const pivotAdditions = toSavePivotAdds(state.editJournal)
@@ -323,6 +345,7 @@ function collectChanges(ctx: SaveContext, state: LazyWorkbookState) {
     visualEdits,
     visualAdditions,
     cellImageAdditions,
+    cellImageRemovals,
     tableAdditions,
     tableEdits,
     pivotAdditions,
@@ -397,6 +420,7 @@ async function save(
     visualEdits,
     visualAdditions,
     cellImageAdditions,
+    cellImageRemovals,
     tableAdditions,
     tableEdits,
     pivotAdditions,
@@ -510,6 +534,7 @@ async function save(
     protectedRangeStates.length +
     visualAdditions.length +
     cellImageAdditions.length +
+    cellImageRemovals.length +
     visualEdits.length +
     tableAdditions.length +
     tableEdits.length +
@@ -626,6 +651,7 @@ async function save(
     visualEdits,
     visualAdditions,
     cellImageAdditions,
+    cellImageRemovals,
     tableAdditions,
     tableEdits,
     pivotAdditions,
@@ -693,6 +719,7 @@ async function save(
           visualEdits,
           visualAdditions,
           cellImageAdditions,
+          cellImageRemovals,
           tableAdditions: splitSave && heldTables.length > 0 ? [] : tableAdditions,
           tableEdits: phaseOneTableEdits,
           pivotAdditions: splitSave && heldPivots.length > 0 ? [] : pivotAdditions,
@@ -741,6 +768,7 @@ async function save(
             univerRef: ctx.univerRef,
             lazyWorkbookRef: ctx.lazyWorkbookRef,
             setMessage: ctx.setMessage,
+            reportFullLoadGate: (_verdict, tooLarge) => ctx.setMessage(tooLarge),
             requestSaveAs: () => void handleSave(ctx, 'save-as', quiet),
           },
           result.csvSaveAsPath,
@@ -908,6 +936,8 @@ async function save(
         if (structuralOps.some((op) => op.kind === 'set-col-style')) {
           dropClosureUndo(ctx.univerRef.current)
         }
+        // A redo that takes a picture out of a cell names the cell as the old file had it.
+        if (reshaped) dropClosureUndo(ctx.univerRef.current, clearedPicture)
         ctx.adoptSavedSession(result.file, reshaped ? cellsAtSave.structuralOps : undefined)
         ctx.setPendingEdits?.(journalSize(state.editJournal))
         return done()
@@ -989,6 +1019,7 @@ async function save(
             visualEdits: [],
             visualAdditions: [],
             cellImageAdditions: [],
+            cellImageRemovals: [],
             tableAdditions: heldTables,
             tableEdits: heldTableEdits,
             pivotAdditions: heldPivots,

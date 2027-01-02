@@ -1,7 +1,6 @@
 import { showToast } from '../components/toast-bus'
 import {
   aiPanelWidthAtPointer,
-  AiPanelSideButton,
   AiModelPicker,
   type AiModelPickerBridge,
   AiSkillChips,
@@ -9,8 +8,11 @@ import {
   AiQueueStrip,
   AI_QUEUE_LABELS,
   AiUsageChip,
+  AiWorkSession,
   addTokenUsage,
+  planWorkSessions,
   type AiTokenUsageView,
+  useAiStreamScroll,
   useChatRunQueue,
 } from '@genoffice/ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -76,9 +78,9 @@ import {
   type DocsEditQueueItem,
 } from './edit-queue'
 import { setInactiveSelectionShown } from '../editor/inactive-selection'
-import type { Node as ProseNode } from '@tiptap/pm/model'
 import type { RevisionRange } from '../editor/revisions'
 import type { ReviewEntry } from '../editor/revision-filters'
+import { groupReviewEntries, type ReviewGroup } from '../editor/review-groups'
 import { KIND_LABEL } from '../components/ReviewingPane'
 import { STORY_LABEL } from '../editor/story-revisions'
 import { DOCS_CONTINUE_INSTRUCTION } from './continuation'
@@ -90,12 +92,24 @@ import { boundChatHistory } from './chat-retention'
 import { createElectronTransport } from './transport'
 import { useI18n, t as tModule, aiLangDirective, type StringKey } from '../i18n/locale'
 import { createFileNav, Markdown } from '@genoffice/ui'
-import { AiComposer, AiScopeQuote, AiTypingIndicator, type AiScopeQuoteData } from '@genoffice/ui'
-import { CopilotMark } from '../components/icons'
-import sendEnterOn from '../assets/send-enter-on.png'
-import sendEnterOff from '../assets/send-enter-off.png'
-import sendStop from '../assets/send-stop.png'
-import { IconNewChat, IconSidebarCollapse } from '../components/icons'
+import {
+  GensparkChat,
+  GensparkComposer,
+  GensparkEmptyState,
+  GensparkLoginButton,
+  GensparkMark,
+  GensparkPanel,
+  GensparkRetryIcon,
+  AiRollbackButton,
+  AiRolledBackNote,
+  AiScopeQuote,
+  AiTypingIndicator,
+  markRolledBack,
+  settleRolledBack,
+  unmarkRolledBack,
+  type AiScopeQuoteData,
+} from '@genoffice/ui'
+import { IconNewChat, IconSidebarCollapse, IconTrackChangesPill } from '../components/icons'
 
 const jsonByDoc = new WeakMap<object, RedactableNode>()
 
@@ -120,6 +134,8 @@ interface ToolActivity {
   isError?: boolean
   /** Tool output (truncated on the UI side); when set, the row can be expanded for details */
   output?: string
+  /** running with a live progress label (a write streaming in): drawn as the pulsing row under the timeline */
+  live?: boolean
 }
 
 /** Max characters of tool output in the UI expansion panel */
@@ -177,6 +193,13 @@ async function insertSvgAsPng(
 const PERSIST_TOOL_FIELD_MAX = 16_000
 
 /** Tool args → JSON string (truncated; returns undefined on serialization failure, doesn't block persistence) */
+/** the selection as the scope chip quotes it; empty when nothing with text is selected */
+function scopeSelectionText(editor: Editor): string {
+  const { from, to, empty } = editor.state.selection
+  if (empty) return ''
+  return redactTextBetween(redactableDoc(editor), from, to, '\n').replace(/\s+/g, ' ').trim()
+}
+
 function safeJsonInput(input: unknown): string | undefined {
   try {
     const s = JSON.stringify(input)
@@ -201,6 +224,10 @@ interface ChatEntry {
   mindmap?: MindMapTreeNode
   /** document state before this turn's first edit — rendered as an inline roll-back action */
   snapshot?: PmNode
+  /** this turn's edits were rolled back: the footer says so where it has no action to offer */
+  rolledBack?: boolean
+  /** the roll-back was started from this reply and can still be undone from it: the footer offers that instead */
+  rollbackUndo?: boolean
   /** attachments consumed from the composer by this user message (read-only echo chips) */
   attachments?: AttachmentMeta[]
   /** skills the user attached to this message from the composer menu */
@@ -226,7 +253,6 @@ const EDIT_STARTER_PROMPTS: StringKey[] = [
   'aiStarterPolishAll',
   'aiStarterContinue',
   'aiStarterFillTemplate',
-  'aiStarterMindMap',
 ]
 
 /** resizable panel width: persisted, clamped so neither pane collapses */
@@ -256,7 +282,12 @@ interface AiPanelProps {
   /** fallback numbering ids for documents created from the blank template */
   numIdFallback?: NumIds | null
   /** preset instruction pushed from the ribbon or start screen; autoRun sends it immediately */
-  preset?: { text: string; nonce: number; autoRun?: boolean } | null
+  preset?: {
+    text: string
+    nonce: number
+    autoRun?: boolean
+    attachments?: AttachmentMeta[]
+  } | null
   /** false shows only the collapsed rail; the component stays mounted so panel state survives */
   open?: boolean
   /** true suppresses even the collapsed rail (the "show the AI sidebar" setting is off) */
@@ -298,45 +329,20 @@ interface AiPanelProps {
   reviewEntries?: ReviewEntry[]
   activeReviewIndex?: number
   onRevisionSelect?: (rev: RevisionRange) => void
-  onRevisionRange?: (action: 'accept' | 'reject', rev: RevisionRange) => void
+  /** one listed change: the revisions it stands for resolve together */
+  onRevisionRanges?: (action: 'accept' | 'reject', revs: RevisionRange[]) => void
 }
 
 const EMPTY_REVIEW: ReviewEntry[] = []
-const EMPTY_NUMS: number[] = []
+const EMPTY_GROUPS: ReviewGroup[] = []
 
-/** 1-based paragraph number (every textblock in document order, table cells included) per entry */
-function paragraphNumbers(doc: ProseNode, entries: ReviewEntry[]): number[] {
-  const starts: number[] = []
-  doc.descendants((node, pos) => {
-    if (node.isTextblock) starts.push(pos)
-    return !node.isTextblock
-  })
-  return entries.map((e) => {
-    let lo = 0
-    let hi = starts.length
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1
-      if (starts[mid] <= e.rev.from) lo = mid + 1
-      else hi = mid
-    }
-    return lo
-  })
-}
-
-/** dot colour of a list row: insertions green, deletions red, the rest neutral */
-const REVISION_TONE: Partial<Record<RevisionRange['kind'], 'ins' | 'del' | 'fmt'>> = {
-  ins: 'ins',
-  moveTo: 'ins',
-  rowIns: 'ins',
-  cellIns: 'ins',
-  blockIns: 'ins',
-  paraMarkIns: 'ins',
-  del: 'del',
-  moveFrom: 'del',
-  rowDel: 'del',
-  cellDel: 'del',
-  blockDel: 'del',
-  paraMarkDel: 'del',
+/** what a listed change is called; a revision listed on its own keeps the reviewing pane's name for it */
+const GROUP_KIND_LABEL: Record<Exclude<ReviewGroup['kind'], 'single'>, StringKey> = {
+  replace: 'aiRevisionKindReplace',
+  // "added", not the reviewing pane's "insert": a row says what changed, it is not a step to run
+  insert: 'aiRevisionKindInsert',
+  delete: 'appRevKindDel',
+  format: 'appRevKindFormat',
 }
 
 const MODEL_BRIDGE: AiModelPickerBridge = {
@@ -378,7 +384,7 @@ export function AiPanel({
   reviewEntries = EMPTY_REVIEW,
   activeReviewIndex = -1,
   onRevisionSelect,
-  onRevisionRange,
+  onRevisionRanges,
 }: AiPanelProps) {
   const { t, lang } = useI18n()
   // Panel chrome follows the UI language; message text follows its own content (dir=auto below)
@@ -400,6 +406,8 @@ export function AiPanel({
   })
   /** Wall-clock start of the current run, drives the elapsed badge */
   const runStartedAtRef = useRef(0)
+  /** the same start as render state: the running work-session row counts up from it */
+  const [workSince, setWorkSince] = useState<number | null>(null)
   /** a send waiting on a phased open's tail; Stop / New chat abort it before it runs */
   const pendingSendRef = useRef<{ aborted: boolean } | null>(null)
   // snapshot of the starred files feeding the knowledge-base skill; refreshed
@@ -424,11 +432,21 @@ export function AiPanel({
   const [historicChat, setHistoricChat] = useState<ChatEntry[]>([])
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
   const [revisionListOpen, setRevisionListOpen] = useState(false)
-  const revisionParas = useMemo(
+  // the list shows changes, not recorded revisions: a rewrite's deleted and
+  // inserted text are one row (see review-groups)
+  const reviewGroups = useMemo(
     () =>
-      revisionListOpen && editor ? paragraphNumbers(editor.state.doc, reviewEntries) : EMPTY_NUMS,
-    [revisionListOpen, editor, reviewEntries],
+      editor && reviewEntries.length
+        ? groupReviewEntries(editor.state.doc, reviewEntries)
+        : EMPTY_GROUPS,
+    [editor, reviewEntries],
   )
+  // while a reply is still editing the document nothing can be resolved:
+  // accepting a deletion removes its paragraphs, and the reply's next edit
+  // would land on block numbers it read before they went. Looking is free —
+  // the list opens and its rows still go to their change
+  const reviewLocked = trackChangesLocked || busy
+  const revisionListShown = revisionListOpen && reviewGroups.length > 0
   const [attachments, setAttachments] = useState<AttachmentMeta[]>([])
   const [attachedSkills, setAttachedSkills] = useState<string[]>([])
   const [attachNotice, setAttachNotice] = useState<string | null>(null)
@@ -601,6 +619,12 @@ export function AiPanel({
   }
   const trackChangesRef = useRef(trackChanges)
   trackChangesRef.current = trackChanges
+  /** "Selection only" (genoffice#3161): off by default; a send with a selection then carries only that selection */
+  const [selectionOnly, setSelectionOnly] = useState(false)
+  const selectionOnlyRef = useRef(selectionOnly)
+  selectionOnlyRef.current = selectionOnly
+  /** the run about to start is limited to the selection; read by the docs skill as its context is built */
+  const scopedRunRef = useRef(false)
   const commentsAccessRef = useRef(commentsAccess)
   commentsAccessRef.current = commentsAccess
   const hfAccessRef = useRef(hfAccess)
@@ -635,6 +659,13 @@ export function AiPanel({
   /** document state before the run's first edit — attached to the turn's final
       segment at run end (mid-turn segments never show the action toolbar) */
   const runSnapshotRef = useRef<PmNode | null>(null)
+  /** the last roll-back while it can still be undone: the document it replaced (as content to
+      put back, and as the node to recognize) and the one it left */
+  const rollbackUndoRef = useRef<{
+    before: PmNode
+    beforeDoc: Editor['state']['doc']
+    afterDoc: Editor['state']['doc']
+  } | null>(null)
   /** last sent instruction, for one-click retry */
   const lastInstructionRef = useRef('')
   /** Tool activity of the whole run (with args/output, accumulated across turns) — for full
@@ -784,7 +815,9 @@ export function AiPanel({
       const blocks = countFragmentBlocks(latest)
       patchLastAssistant((last) => ({
         tools: last.tools?.map((tl) =>
-          tl.running ? { ...tl, summary: tModule('aiWritingDocument', { blocks }) } : tl,
+          tl.running
+            ? { ...tl, summary: tModule('aiWritingDocument', { blocks }), live: true }
+            : tl,
         ),
       }))
     }
@@ -873,6 +906,7 @@ export function AiPanel({
           () => docExtrasRef.current,
           () => notesAccessRef.current,
           () => mediaAnalysisAvailable(settingsRef.current, gskLoggedInRef.current),
+          () => scopedRunRef.current,
         ),
         createFilesSkill(availableAttachments),
         createSkillsSkill(),
@@ -1008,6 +1042,16 @@ export function AiPanel({
 
   useEffect(() => {
     if (!preset) return
+    // into the composer first, so the run consumes them like picked files; by path, safe when the effect runs twice
+    if (preset.attachments?.length) {
+      const seen = new Set(attachmentsRef.current.map((a) => a.path))
+      const merged = [
+        ...attachmentsRef.current,
+        ...preset.attachments.filter((a) => !seen.has(a.path)),
+      ]
+      attachmentsRef.current = merged
+      setAttachments(merged)
+    }
     if (preset.autoRun) runWith(preset.text)
     else {
       setInput(preset.text)
@@ -1030,13 +1074,27 @@ export function AiPanel({
     }
   }, [editor])
 
+  // A roll-back stays undoable from its reply until the document changes again. Undo in the
+  // editor takes the roll-back back as well, so the reply follows that; any other change
+  // retires the offer.
+  useEffect(() => {
+    const onDocChange = () => {
+      const pending = rollbackUndoRef.current
+      if (!pending) return
+      const doc = editor.state.doc
+      if (doc.eq(pending.afterDoc)) return
+      rollbackUndoRef.current = null
+      const undone = doc.eq(pending.beforeDoc)
+      setChat((prev) => (undone ? unmarkRolledBack(prev) : settleRolledBack(prev)))
+    }
+    editor.on('update', onDocChange)
+    return () => {
+      editor.off('update', onDocChange)
+    }
+  }, [editor])
+
   // scope chip data, recomputed per render (the scope tick above keeps it fresh)
-  const liveSelection = editor.state.selection
-  const selectionText = liveSelection.empty
-    ? ''
-    : redactTextBetween(redactableDoc(editor), liveSelection.from, liveSelection.to, '\n')
-        .replace(/\s+/g, ' ')
-        .trim()
+  const selectionText = scopeSelectionText(editor)
   const hasScopeSelection = selectionText.length > 0
 
   /** the × on the scope chip: collapse the selection so the run targets the whole document */
@@ -1049,8 +1107,11 @@ export function AiPanel({
     if (empty) return undefined
     const text = redactTextBetween(redactableDoc(editor), from, to, ' ').replace(/\s+/g, ' ').trim()
     if (!text) return undefined
+    const words = countWords(text)
     return {
-      label: t('aiScopeSelection', { words: countWords(text) }),
+      label: selectionOnlyRef.current
+        ? t('aiScopeOnlyQuote', { words })
+        : t('aiScopeSelection', { words }),
       text: text.length > SCOPE_TEXT_MAX ? `${text.slice(0, SCOPE_TEXT_MAX)}…` : text,
     }
   }
@@ -1076,23 +1137,13 @@ export function AiPanel({
     },
   }
   // [name](filenav:///abs/path) citations open the cited file in its own app
-  const fileNav = createFileNav((path) => {
-    void window.desktop.openSourcePath(path)
+  const fileNav = createFileNav((path, page) => {
+    void window.desktop.openSourcePath(path, page !== undefined ? { page } : undefined)
   })
 
-  // follow the stream, but stop yanking once the user scrolls up to read;
   // `open` dep: re-expanding lands on messages streamed while collapsed
-  useEffect(() => {
-    if (stickToBottomRef.current) {
-      logRef.current?.scrollTo({ top: logRef.current.scrollHeight })
-    }
-  }, [chat, open])
-
-  const onLogScroll = () => {
-    const el = logRef.current
-    if (!el) return
-    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
-  }
+  // a sent query rests at the top of the stream; the reply follows unless the reader scrolls up
+  const onLogScroll = useAiStreamScroll(logRef, stickToBottomRef, [chat, open])
 
   const run = () => runWith(input.trim(), input.trim(), undefined, undefined, true)
 
@@ -1177,6 +1228,7 @@ export function AiPanel({
       ]),
     )
     runStartedAtRef.current = Date.now()
+    setWorkSince(runStartedAtRef.current)
     setBusy(true)
     // claimed before the async image read so Stop / New chat can flag this send at any point
     const generation = currentDocGeneration()
@@ -1207,7 +1259,13 @@ export function AiPanel({
           setBusy(false)
           return
         }
-        return loop.run(await withSkillBodies(instruction, sentSkills), images)
+        const body = await withSkillBodies(instruction, sentSkills)
+        // decided in the same tick the skill builds its context, from the same selection.
+        // Only a selection the scope chip shows (one with text) scopes the run.
+        const scopedRun =
+          selectionOnlyRef.current && scopeSelectionText(editorRef.current).length > 0
+        scopedRunRef.current = scopedRun
+        return loop.run(body, images, scopedRun ? { isolated: true } : undefined)
       })
   }
 
@@ -1297,6 +1355,7 @@ export function AiPanel({
     abandonWriter()
     loopRef.current?.reset()
     setBusy(false)
+    rollbackUndoRef.current = null
     setChat([])
     // Restored history is painted above the live turn: without this the
     // previous conversation survives "New chat" on screen (#195).
@@ -1366,19 +1425,35 @@ export function AiPanel({
     onTrackChangesToggle?.()
   }
 
-  const rollback = (entryIdx: number, snapshot: PmNode) => {
+  /** Replace the whole document with a kept copy, as loading one does */
+  const putDocument = (content: PmNode) => {
     editor
       .chain()
       .setMeta(TABLE_TRAILING_SKIP, true)
       .setMeta(PERM_REGIONS_LOAD, true)
       .setMeta(SECTION_GUARD_PASS, true)
-      .setContent(snapshot as never)
+      .setContent(content as never)
       .run()
-    // The document rewound to before this turn, so this and every later
-    // rollback point now describe discarded futures
-    setChat((prev) =>
-      prev.map((e, i) => (i >= entryIdx && e.snapshot ? { ...e, snapshot: undefined } : e)),
-    )
+  }
+
+  const rollback = (entryIdx: number, snapshot: PmNode) => {
+    // an earlier roll-back can no longer be undone: this one starts from the document as it is
+    rollbackUndoRef.current = null
+    const before = editor.getJSON() as PmNode
+    const beforeDoc = editor.state.doc
+    putDocument(snapshot)
+    rollbackUndoRef.current = { before, beforeDoc, afterDoc: editor.state.doc }
+    // The document rewound to before this turn: this reply and every later one say so
+    setChat((prev) => markRolledBack(prev, entryIdx))
+  }
+
+  /** Put back the document the last roll-back replaced */
+  const undoRollback = () => {
+    const pending = rollbackUndoRef.current
+    if (busy || !pending) return
+    rollbackUndoRef.current = null
+    putDocument(pending.before)
+    setChat((prev) => unmarkRolledBack(prev))
   }
 
   const resizeCleanupRef = useRef<(() => void) | null>(null)
@@ -1430,18 +1505,21 @@ export function AiPanel({
         aria-label={t('appExpandAiPanel')}
         onClick={onExpand}
       >
-        <CopilotMark size={22} />
-        <span className="ai-rail-text">{t('appExpandAiPanel')}</span>
+        <GensparkMark size={22} />
       </button>
     )
   }
 
+  // which assistant rounds share one work-session row (cheap: one pass over the bounded transcript)
+  const workPlan = planWorkSessions(chat)
+
   return (
-    <aside
+    <GensparkPanel
       ref={asideRef}
+      title={t('aiPanelTitle')}
       style={{ width: '100%' }}
       dir={isRtl ? 'rtl' : undefined}
-      className={`ai-panel${dragOver ? ' ai-panel-dragover' : ''}${resizing ? ' ai-panel-resizing' : ''}`}
+      className={`${dragOver ? 'ai-panel-dragover' : ''}${resizing ? ' ai-panel-resizing' : ''}`}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault()
@@ -1453,24 +1531,17 @@ export function AiPanel({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false)
       }}
       onDrop={onDrop}
-    >
-      <div
-        className="ai-panel-resizer"
-        onPointerDown={startResize}
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={t('aiPanelTitle')}
-      />
-      <div className="ai-panel-header">
-        <span className="ai-panel-title">
-          <CopilotMark size={22} />
-          {t('aiPanelTitle')}
-        </span>
-        <div className="ai-panel-header-actions">
-          <AiPanelSideButton
-            lang={lang}
-            onMove={(side) => window.desktop.setAiPanelPrefs({ side })}
-          />
+      leading={
+        <div
+          className="ai-panel-resizer"
+          onPointerDown={startResize}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('aiPanelTitle')}
+        />
+      }
+      actions={
+        <>
           {(chat.length > 0 || historicChat.length > 0) && (
             <button
               className="ai-header-btn"
@@ -1478,7 +1549,7 @@ export function AiPanel({
               data-tip={t('aiNewChatTitle')}
               aria-label={t('aiNewChatTitle')}
             >
-              <IconNewChat size={16} />
+              <IconNewChat size={15} />
             </button>
           )}
           {onCollapse && (
@@ -1491,10 +1562,10 @@ export function AiPanel({
               <IconSidebarCollapse size={15} />
             </button>
           )}
-        </div>
-      </div>
-
-      <div ref={logRef} className="ai-chat" onScroll={onLogScroll}>
+        </>
+      }
+    >
+      <GensparkChat ref={logRef} onScroll={onLogScroll}>
         {/* past conversation (read-only transcript, not fed to the model), shown continuously with the current turn */}
         {historicChat.length > 0 && (
           <>
@@ -1507,7 +1578,15 @@ export function AiPanel({
                 {entry.role === 'user' && entry.skills && (
                   <AiSkillChips lang={lang} names={entry.skills} />
                 )}
-                {entry.tools && entry.tools.length > 0 && <ToolChipList tools={entry.tools} />}
+                {entry.tools && entry.tools.length > 0 && (
+                  <AiWorkSession
+                    steps={entry.tools}
+                    running={false}
+                    since={null}
+                    workingLabel={t('aiGroupWorking')}
+                    doneLabel={t('aiWorkedSteps', { n: entry.tools.length })}
+                  />
+                )}
                 {entry.text && (
                   <div dir="auto">
                     <Markdown text={entry.text} navs={[docNav, fileNav]} />
@@ -1519,41 +1598,24 @@ export function AiPanel({
           </>
         )}
         {chat.length === 0 && historicChat.length === 0 && (
-          <div className="ai-chat-empty">
-            <div className="ai-chat-empty-title">
-              {t(docEmpty ? 'aiEmptyDraftTitle' : 'aiEmptyTitle')}
-            </div>
-            <div className="ai-chat-empty-body">
-              {t(docEmpty ? 'aiEmptyDraftBody1' : 'aiEmptyBody1')}
-              <br />
-              {t(docEmpty ? 'aiEmptyDraftBody2' : 'aiEmptyBody2')}
-            </div>
-            <div className="ai-starter-list">
-              {(docEmpty ? DRAFT_STARTER_PROMPTS : EDIT_STARTER_PROMPTS).map((p) => (
-                <button
-                  key={p}
-                  className="ai-starter"
-                  onClick={() => {
-                    setInput(t(p))
-                    inputRef.current?.focus()
-                  }}
-                >
-                  {t(p)}
-                </button>
-              ))}
-            </div>
-          </div>
+          <GensparkEmptyState
+            title={t(docEmpty ? 'aiEmptyDraftTitle' : 'aiEmptyTitle')}
+            body={
+              <>
+                {t(docEmpty ? 'aiEmptyDraftBody1' : 'aiEmptyBody1')}{' '}
+                {t(docEmpty ? 'aiEmptyDraftBody2' : 'aiEmptyBody2')}
+              </>
+            }
+            prompts={(docEmpty ? DRAFT_STARTER_PROMPTS : EDIT_STARTER_PROMPTS).map((p) => ({
+              label: t(p),
+              onSelect: () => {
+                setInput(t(p))
+                inputRef.current?.focus()
+              },
+            }))}
+          />
         )}
         {chat.map((entry, i) => {
-          if (
-            entry.role === 'assistant' &&
-            !entry.text &&
-            !entry.streaming &&
-            !entry.error &&
-            !entry.tools?.length
-          ) {
-            return null
-          }
           const isLast = i === chat.length - 1
           // Action row appears once per completed reply: on the turn's final segment only
           // (mid-turn segments have a following assistant entry; the live turn ends when !busy)
@@ -1564,7 +1626,36 @@ export function AiPanel({
             !entry.streaming &&
             turnEnded &&
             // edits-only turns have no text but still carry the rollback point
-            !!(entry.text || entry.error || entry.snapshot)
+            !!(entry.text || entry.error || entry.snapshot || entry.rolledBack)
+          // Rounds with no prose between them share one work session, drawn by the first
+          const sessionSpan = workPlan.owners.get(i)
+          const inSession = sessionSpan !== undefined || workPlan.absorbed.has(i)
+          const sessionSteps = sessionSpan?.flatMap((j) => chat[j]?.tools ?? [])
+          // still working while the live turn's tail is part of this session (a step
+          // is running, or the model is deciding the next one)
+          const sessionRunning =
+            busy && sessionSpan !== undefined && sessionSpan.at(-1) === chat.length - 1
+          // the request's token total shows once, at the end of its reply's action row, after
+          // the run ends (earlier rounds only hold running subtotals of the same figure)
+          const showUsage = entry.role === 'assistant' && !!entry.usage && turnEnded
+          // the session row carries the running state for its rounds
+          const showTyping =
+            entry.role === 'assistant' && !entry.text && !!entry.streaming && !inSession
+          const showContinue = !!entry.turnLimit && isLast && !busy
+          if (
+            entry.role === 'assistant' &&
+            !entry.text &&
+            !entry.error &&
+            !sessionSteps &&
+            !showTyping &&
+            !showUsage &&
+            !showToolbar &&
+            !showContinue &&
+            !entry.mindmap &&
+            !entry.loginRequired
+          ) {
+            return null
+          }
           return (
             <div
               key={i}
@@ -1577,25 +1668,32 @@ export function AiPanel({
               {entry.role === 'user' && entry.skills && (
                 <AiSkillChips lang={lang} names={entry.skills} />
               )}
-              {entry.role === 'assistant' && !entry.text && entry.streaming ? (
+              {showTyping ? (
                 <span className="ai-typing-row">
                   <AiTypingIndicator
-                    label={entry.tools?.length ? t('aiWorking') : t('aiThinking')}
+                    label={chat[i - 1]?.role === 'assistant' ? t('aiWorking') : t('aiThinking')}
                   />
                 </span>
               ) : entry.role === 'assistant' ? (
-                <div dir="auto">
-                  <Markdown text={entry.text} navs={[docNav, fileNav]} />
-                </div>
+                entry.text && (
+                  <div dir="auto">
+                    <Markdown text={entry.text} navs={[docNav, fileNav]} />
+                  </div>
+                )
               ) : (
                 <span dir="auto">{entry.text}</span>
               )}
-              {entry.role === 'assistant' && entry.usage && (
-                <div className="ai-message-usage">
-                  <AiUsageChip usage={entry.usage} lang={lang} />
-                </div>
+              {sessionSteps && (
+                <AiWorkSession
+                  steps={sessionSteps}
+                  running={sessionRunning}
+                  since={sessionRunning ? workSince : null}
+                  workingLabel={t('aiGroupWorking')}
+                  doneLabel={t('aiWorkedSteps', {
+                    n: sessionSteps.filter((step) => !step.running).length,
+                  })}
+                />
               )}
-              {entry.tools && entry.tools.length > 0 && <ToolChipList tools={entry.tools} />}
               {entry.mindmap && (
                 <MindMapCard
                   tree={entry.mindmap}
@@ -1617,11 +1715,12 @@ export function AiPanel({
                 <div className="ai-msg-error">{t('aiErrorPrefix', { error: entry.error })}</div>
               )}
               {entry.loginRequired && (
-                <button className="ai-login-btn" onClick={() => void window.desktop.aiGskLogin()}>
+                <GensparkLoginButton onClick={() => void window.desktop.aiGskLogin()}>
                   {t('aiGskLoginBtn')}
-                </button>
+                </GensparkLoginButton>
               )}
-              {showToolbar && (
+              {/* reply footer: actions lead, the request's token total rests at the far end */}
+              {(showToolbar || showUsage) && (
                 <div className="ai-msg-toolbar">
                   {entry.text && (
                     <button
@@ -1644,7 +1743,13 @@ export function AiPanel({
                           <polyline points="20 6 9 17 4 12" />
                         </svg>
                       ) : (
-                        <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+                        <svg
+                          className="ai-copy-glyph"
+                          width="18"
+                          height="18"
+                          viewBox="0 0 20 20"
+                          fill="none"
+                        >
                           <path
                             d="M14.6113 5.34253C16.0608 5.3428 17.2363 6.518 17.2363 7.96753V15.5066C17.2361 16.956 16.0607 18.1313 14.6113 18.1316H7.07227C5.62267 18.1316 4.44751 16.9561 4.44727 15.5066V7.96753C4.44732 6.51783 5.62255 5.34253 7.07227 5.34253H14.6113ZM7.07227 6.59253C6.31291 6.59253 5.69732 7.20819 5.69727 7.96753V15.5066C5.69751 16.2658 6.31302 16.8816 7.07227 16.8816H14.6113C15.3703 16.8813 15.9861 16.2656 15.9863 15.5066V7.96753C15.9863 7.20835 15.3705 6.5928 14.6113 6.59253H7.07227ZM10.0176 2.8689C10.3626 2.86905 10.6426 3.14882 10.6426 3.4939C10.6425 3.83888 10.3626 4.11874 10.0176 4.1189H4.59961C3.84022 4.1189 3.22461 4.73451 3.22461 5.4939V11.324C3.22433 11.6689 2.94461 11.949 2.59961 11.949C2.25461 11.949 1.97489 11.6689 1.97461 11.324V5.4939C1.97461 4.04415 3.14987 2.8689 4.59961 2.8689H10.0176Z"
                             fill="currentColor"
@@ -1653,46 +1758,51 @@ export function AiPanel({
                       )}
                     </button>
                   )}
-                  {isLast && !busy && lastInstructionRef.current && (
+                  {showToolbar && isLast && !busy && lastInstructionRef.current && (
                     <button
                       className="ai-msg-tool-btn"
                       onClick={retry}
                       aria-label={t('aiRegenerateTitle')}
                       data-tip={t('aiRegenerateTitle')}
                     >
-                      {/* 24-canvas glyph at 18px (near-full-bleed paths, sized for optical
-                          parity with the copy icon): stroke 1.5 paints 1.125px (1:16) */}
-                      <svg
-                        style={{ width: 18, height: 18 }}
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden
-                      >
-                        <path d="M3.68881 9.85339C4.1791 8.0054 5.28205 6.30704 6.9459 5.09101C10.8046 2.27085 16.2188 3.11279 19.0389 6.97147C19.7242 7.90904 20.1932 8.93842 20.4553 10.0001" />
-                        <path d="M2.00452 8.46411L2.87229 10.7059C2.96814 10.9535 3.24658 11.0765 3.4942 10.9807L5.73594 10.1129" />
-                        <path d="M20.3308 14.4908C19.8405 16.3388 18.7376 18.0372 17.0738 19.2532C13.215 22.0734 7.80083 21.2314 4.98071 17.3728C4.22167 16.3342 3.72792 15.183 3.48686 13.9999" />
-                        <path d="M22.0151 15.8801L21.1474 13.6384C21.0515 13.3908 20.7731 13.2677 20.5255 13.3636L18.2837 14.2314" />
-                      </svg>
+                      <GensparkRetryIcon />
                     </button>
                   )}
-                  {entry.snapshot && (
+                  {entry.rolledBack && !entry.rollbackUndo && (
+                    <>
+                      <span className="ai-rollback-sep" aria-hidden />
+                      <AiRolledBackNote label={t('aiRolledBack')} />
+                    </>
+                  )}
+                  {entry.rollbackUndo && (
+                    <>
+                      <span className="ai-rollback-sep" aria-hidden />
+                      <AiRollbackButton
+                        reapply
+                        label={t('aiRollbackUndo')}
+                        disabled={busy}
+                        onClick={undoRollback}
+                      />
+                    </>
+                  )}
+                  {entry.snapshot && !entry.rolledBack && (
                     <>
                       {/* hairline between reply actions (icons) and the document action (icon+label);
                           CSS shows it only when an icon button actually precedes it */}
                       <span className="ai-rollback-sep" aria-hidden />
-                      <RollbackButton
+                      <AiRollbackButton
+                        label={t('aiRollback')}
                         disabled={busy}
                         onClick={() => rollback(i, entry.snapshot!)}
                       />
                     </>
                   )}
+                  {showUsage && entry.usage && (
+                    <AiUsageChip usage={entry.usage} conversation={sessionUsage} lang={lang} />
+                  )}
                 </div>
               )}
-              {entry.turnLimit && isLast && !busy && (
+              {showContinue && (
                 <button className="ai-continue-btn" onClick={continueRun}>
                   {t('aiContinue')}
                 </button>
@@ -1700,7 +1810,7 @@ export function AiPanel({
             </div>
           )
         })}
-      </div>
+      </GensparkChat>
 
       <div className="ai-composer">
         {attachNotice && <div className="ai-attach-notice">{attachNotice}</div>}
@@ -1730,18 +1840,19 @@ export function AiPanel({
           <div className="ai-revision-bar" role="group" aria-label={t('aiRevisionBarTitle')}>
             <button
               type="button"
-              className={`ai-revision-count${revisionListOpen ? ' open' : ''}`}
-              disabled={reviewEntries.length === 0}
-              aria-expanded={revisionListOpen && reviewEntries.length > 0}
+              className={`ai-revision-count${revisionListShown ? ' open' : ''}`}
+              disabled={reviewGroups.length === 0}
+              aria-expanded={revisionListShown}
               onClick={() => setRevisionListOpen((v) => !v)}
             >
-              {t('aiRevisionCount', { count: revisionCount })}
-              {reviewEntries.length > 0 && <span className="ai-revision-chevron" aria-hidden />}
+              {/* the rows below are what is counted; with no list to show, the document's own count */}
+              {t('aiRevisionCount', { count: reviewGroups.length || revisionCount })}
+              {reviewGroups.length > 0 && <span className="ai-revision-chevron" aria-hidden />}
             </button>
             <button
               type="button"
               className="ai-queue-discard"
-              disabled={trackChangesLocked}
+              disabled={reviewLocked}
               onClick={() => onRevisions?.('reject')}
             >
               {t('aiRevisionRejectAll')}
@@ -1749,45 +1860,61 @@ export function AiPanel({
             <button
               type="button"
               className="ai-queue-send"
-              disabled={trackChangesLocked}
+              disabled={reviewLocked}
               onClick={() => onRevisions?.('accept')}
             >
               {t('aiRevisionAcceptAll')}
             </button>
-            {revisionListOpen && reviewEntries.length > 0 && (
+            {revisionListShown && (
               <div className="ai-revision-list">
-                {reviewEntries.map((e, i) => {
-                  const kind = e.rev.kind
-                  const tone = REVISION_TONE[kind] ?? 'fmt'
-                  const para = revisionParas[i] ?? 0
+                {reviewGroups.map((g) => {
+                  const first = g.entries[0]!.rev
+                  const revs = g.entries.map((e) => e.rev)
+                  const active = g.entries.some((e) => e.index === activeReviewIndex)
+                  // going to a change selects all of it in the document, so where it
+                  // is and how much it covers show there, not only where it starts
+                  const span = first.story
+                    ? first
+                    : {
+                        ...first,
+                        from: Math.min(...revs.map((r) => r.from)),
+                        to: Math.max(...revs.map((r) => r.to)),
+                      }
                   return (
                     <div
-                      key={e.rev.story?.id ?? `${e.rev.from}-${kind}-${e.rev.author}`}
-                      className={`ai-revision-row${e.index === activeReviewIndex ? ' active' : ''}`}
-                      onClick={() => onRevisionSelect?.(e.rev)}
+                      key={first.story?.id ?? `${first.from}-${first.kind}-${first.author}`}
+                      className={`ai-revision-row${active ? ' active' : ''}`}
+                      onClick={() => onRevisionSelect?.(span)}
                     >
-                      <div className="ai-revision-row-head">
-                        <span className={`ai-revision-dot ${tone}`} aria-hidden />
-                        <b>{t(KIND_LABEL[kind])}</b>
-                        {e.rev.story ? (
-                          <span> · {t(STORY_LABEL[e.rev.story.kind])}</span>
+                      {/* what the change is, then its text; a rewrite shows the text
+                          that goes over the text that comes; a change outside the
+                          body says where */}
+                      <span className="ai-revision-row-kind">
+                        {t(g.kind === 'single' ? KIND_LABEL[first.kind] : GROUP_KIND_LABEL[g.kind])}
+                      </span>
+                      <span className="ai-revision-row-main">
+                        {g.kind === 'replace' ? (
+                          <span className="ai-revision-row-pair">
+                            <del className="ai-revision-row-text">{g.text}</del>
+                            <ins className="ai-revision-row-text">{g.newText}</ins>
+                          </span>
                         ) : (
-                          para > 0 && <span> · {t('aiRevisionPara', { n: para })}</span>
+                          g.text && <span className="ai-revision-row-text">{g.text}</span>
                         )}
-                      </div>
-                      {e.excerpt && (
-                        <div className={`ai-revision-row-text${tone === 'del' ? ' del' : ''}`}>
-                          {e.excerpt}
-                        </div>
-                      )}
+                        {first.story && (
+                          <span className="ai-revision-row-where">
+                            {t(STORY_LABEL[first.story.kind])}
+                          </span>
+                        )}
+                      </span>
                       <div className="ai-revision-row-actions">
                         <button
                           type="button"
                           className="ai-revision-reject"
-                          disabled={trackChangesLocked}
+                          disabled={reviewLocked}
                           onClick={(ev) => {
                             ev.stopPropagation()
-                            onRevisionRange?.('reject', e.rev)
+                            onRevisionRanges?.('reject', revs)
                           }}
                         >
                           {t('appRevReject')}
@@ -1795,10 +1922,10 @@ export function AiPanel({
                         <button
                           type="button"
                           className="ai-revision-accept"
-                          disabled={trackChangesLocked}
+                          disabled={reviewLocked}
                           onClick={(ev) => {
                             ev.stopPropagation()
-                            onRevisionRange?.('accept', e.rev)
+                            onRevisionRanges?.('accept', revs)
                           }}
                         >
                           {t('appRevAccept')}
@@ -1821,7 +1948,7 @@ export function AiPanel({
           onSend={sendQueue}
           onFocus={(qid) => onQueueFocus?.(qid)}
         />
-        <AiComposer
+        <GensparkComposer
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}
@@ -1867,6 +1994,15 @@ export function AiPanel({
                         </svg>
                       </button>
                     </span>
+                    <button
+                      type="button"
+                      className={`ai-track-btn ai-scope-only-btn${selectionOnly ? ' on' : ''}`}
+                      onClick={() => setSelectionOnly((v) => !v)}
+                      aria-pressed={selectionOnly}
+                      data-tip={t(selectionOnly ? 'aiScopeOnlyOnTitle' : 'aiScopeOnlyOffTitle')}
+                    >
+                      <span className="ai-track-label">{t('aiScopeOnly')}</span>
+                    </button>
                     {scopePreviewOpen && (
                       <div className="ai-scope-preview">
                         {selectionText.length > 400
@@ -1948,10 +2084,6 @@ export function AiPanel({
           hintIdleTitle={t('aiHintIdleTitle')}
           sendLabel={t('aiSend')}
           stopLabel={t('aiStop')}
-          iconOnly
-          sendIconEnabled={<img src={sendEnterOn} alt="" aria-hidden />}
-          sendIconDisabled={<img src={sendEnterOff} alt="" aria-hidden />}
-          stopIcon={<img src={sendStop} alt="" aria-hidden />}
           textareaRef={inputRef}
           onChange={setInput}
           onSend={run}
@@ -1959,8 +2091,6 @@ export function AiPanel({
           onPasteFiles={(files) => void onPasteFiles(files)}
           footerStart={
             <>
-              <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
-              {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
               <AiSkillsMenu
                 lang={lang}
                 listSkills={listSkillsForMenu}
@@ -1969,6 +2099,7 @@ export function AiPanel({
                 onAddFile={() => void pickAttachments()}
                 onManage={() => void window.desktop.openSkillsSettings?.()}
               />
+              <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
               <button
                 type="button"
                 className={`ai-track-btn${trackChanges ? ' on' : ''}`}
@@ -1977,173 +2108,14 @@ export function AiPanel({
                 disabled={trackChangesLocked}
                 data-tip={trackChanges ? t('aiTrackOnTitle') : t('aiTrackOffTitle')}
               >
-                <span className="ai-track-dot" aria-hidden />
+                {/* 18px: draws about 14 x 15px, the size (and area) of the lined icons in Genspark's pills */}
+                <IconTrackChangesPill size={18} />
                 <span className="ai-track-label">{t('aiTrackChanges')}</span>
               </button>
             </>
           }
         />
       </div>
-    </aside>
-  )
-}
-
-/** Tool row list (unified with slides/sheets): dot + summary; expandable details when there's output; arrow shows on hover */
-/** Step-row status icons (timeline glyphs: 14px in a 20px slot, 1.6 stroke) */
-function StepIcon({ status }: { status: 'running' | 'done' | 'error' }) {
-  if (status === 'running') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        width="14"
-        height="14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <path d="M6.5 3.5h11M6.5 20.5h11M8 3.5v3.2c0 2.6 4 4.2 4 5.3 0 1.1 4 2.7 4 5.3v3.2M16 3.5v3.2c0 2.6-4 4.2-4 5.3 0 1.1-4 2.7-4 5.3v3.2" />
-      </svg>
-    )
-  }
-  if (status === 'error') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        width="14"
-        height="14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <circle cx="12" cy="12" r="9" />
-        <path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6" />
-      </svg>
-    )
-  }
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="m8.5 12.4 2.4 2.4 4.6-5" />
-    </svg>
-  )
-}
-
-/** Quiet roll-back action in the message toolbar: restores the document to before the run's edits */
-function RollbackButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
-  const { t: tr } = useI18n()
-  return (
-    <button type="button" className="ai-rollback-btn" disabled={disabled} onClick={onClick}>
-      {/* 24-canvas glyph at 18px (optical parity with the toolbar icons): stroke 1.5 paints 1.125px (1:16) */}
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <path d="M5.91026 4L2.5 7.14791L5.91026 10.8205" />
-        <path d="M3.96154 7.41028H15.1636C18.5169 7.41028 21.3646 10.1484 21.4953 13.5C21.6334 17.0416 18.707 20.0769 15.1636 20.0769H6.88384" />
-      </svg>
-      {tr('aiRollback')}
-    </button>
-  )
-}
-
-/** Tool activity group: a single quiet summary row
- *  that auto-opens while tools run, auto-collapses into "Worked · N steps" when they finish,
- *  and a manual toggle that always wins. Rows inside are step rows with 1px connectors. */
-function ToolChipList({ tools }: { tools: ToolActivity[] }) {
-  const { t: tr } = useI18n()
-  const [expanded, setExpanded] = useState<Set<number>>(new Set())
-  const [userOpen, setUserOpen] = useState<boolean | null>(null)
-
-  const toggle = (j: number) => {
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      if (next.has(j)) next.delete(j)
-      else next.add(j)
-      return next
-    })
-  }
-
-  const anyRunning = tools.some((tool) => tool.running)
-  const open = userOpen ?? anyRunning
-  const label = anyRunning ? tr('aiGroupWorking') : tr('aiWorkedSteps', { n: tools.length })
-
-  return (
-    <div className="ai-work-group">
-      <button
-        type="button"
-        className={`ai-work-group-summary${anyRunning ? ' running' : ''}`}
-        aria-expanded={open}
-        onClick={() => setUserOpen(!open)}
-      >
-        {anyRunning && !open && <span className="ai-tool-chip-spinner" aria-hidden />}
-        <span className="ai-work-group-label">{label}</span>
-        <span className={`ai-tool-chip-caret${open ? ' open' : ''}`} aria-hidden>
-          ›
-        </span>
-      </button>
-      <div className={`ai-work-group-body${open ? ' open' : ''}`}>
-        <div className="ai-work-group-body-inner">
-          {tools.map((tool, j) => {
-            const hasOutput = !tool.running && !!tool.output
-            const isOpen = expanded.has(j)
-            const stepStatus = tool.running ? 'running' : tool.isError ? 'error' : 'done'
-            return (
-              <div key={j} className="ai-step-row">
-                <span className={`ai-step-icon ${stepStatus}`} aria-hidden>
-                  <StepIcon status={stepStatus} />
-                </span>
-                <div className="ai-step-content">
-                  {hasOutput ? (
-                    <button
-                      type="button"
-                      className="ai-step-title clickable"
-                      data-tip={tool.name}
-                      aria-expanded={isOpen}
-                      onClick={() => toggle(j)}
-                    >
-                      {tool.summary}
-                    </button>
-                  ) : (
-                    <span className="ai-step-title" data-tip={tool.name}>
-                      {tool.summary}
-                    </span>
-                  )}
-                  {hasOutput && isOpen && (
-                    <div className="ai-step-detail">
-                      <div className="ai-tool-output">
-                        <div className="ai-tool-output-pre">{tool.output}</div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </div>
-    </div>
+    </GensparkPanel>
   )
 }

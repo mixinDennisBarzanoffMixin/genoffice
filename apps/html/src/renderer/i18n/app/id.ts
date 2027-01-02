@@ -29,7 +29,7 @@ export const id = {
   saving: 'Menyimpan…',
   savedOk: 'Tersimpan',
   unsaved: 'Belum disimpan',
-  autoSave: 'Simpan otomatis',
+  autoSave: 'Simpan Otomatis',
   findPlaceholder: 'Temukan',
   replacePlaceholder: 'Ganti dengan',
   matchCase: 'Cocokkan huruf besar/kecil',
@@ -71,6 +71,7 @@ export const id = {
   aiNameFile: 'Beri nama dengan AI…',
   ribbonCollapse: 'Ciutkan Pita',
   ribbonExpand: 'Perluas Pita',
+  ribbonCompact: 'Pita Ringkas (hanya ikon)',
   ribbonGroupInsert: 'Sisipkan',
   editText: 'Edit teks',
   fontSize: 'Ukuran font',
@@ -177,4 +178,6 @@ export const id = {
   presentInTab: 'Di tab ini',
   presentFullscreen: 'Layar penuh',
   presentNewTab: 'Tab baru',
+  base64Badge: '[data Base64 · {size}]',
+  base64Tooltip: 'Data Base64 (~{size})',
 } satisfies Record<keyof typeof zh, string>

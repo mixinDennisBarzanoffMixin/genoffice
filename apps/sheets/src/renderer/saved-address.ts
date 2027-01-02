@@ -17,6 +17,7 @@ import {
 } from './edit-journal'
 import { placed, type SentSnapshot } from './saved-journal'
 import { shiftPending, type PendingRanges } from './shift-pending'
+import { fileToScreen } from './view-transform'
 
 type Sheet = WorkbookFile['sheets'][number]
 type Anchored = {
@@ -217,6 +218,33 @@ function visuals(
   return { again, drawn }
 }
 
+/**
+ * Pictures in cells: one cleared since the write leaves the written file by its cell there, and one
+ * the write took out has nothing left to remove.
+ */
+function pictures(journal: EditJournal, sent: SentSnapshot): void {
+  for (const [sheetId, cells] of [...journal.cellImageRemovals]) {
+    const ops = sent.structuralOps.get(sheetId) ?? []
+    const late = [...cells].flatMap((cell) => {
+      if (sent.pictures.get(sheetId)?.has(cell)) return []
+      const [row, column] = cell.split(':').map(Number)
+      const at = [fileToScreen(ops, 'row', row!), fileToScreen(ops, 'column', column!)]
+      return at.includes(null) ? [] : [at.join(':')]
+    })
+    if (late.length === 0) journal.cellImageRemovals.delete(sheetId)
+    else journal.cellImageRemovals.set(sheetId, new Set(late))
+  }
+  for (const item of sent.placed) {
+    if (item.row === undefined) continue
+    if (!journal.cellImageAdds.some((image) => image.id === item.id && image.cleared)) continue
+    const held = journal.cellImageRemovals.get(item.sheetId)
+    journal.cellImageRemovals.set(
+      item.sheetId,
+      new Set([...(held ? held : []), `${item.row}:${item.column}`]),
+    )
+  }
+}
+
 type Item = Record<string, unknown>
 
 /** What tells one written change from another, and whether a later one only adds to its fields. */
@@ -304,7 +332,15 @@ export function takenBack(
     })
   })
   if (entry || WHOLE.some((key) => sent[key] !== null && now[key] === null)) return true
-  const held = new Set(placed(journal).map((item) => item.id))
+  const restored = [...snapshot.pictures].some(
+    ([sheetId, cells]) =>
+      !sheetGone(sheetId) &&
+      [...cells].some((cell) => !journal.cellImageRemovals.get(sheetId)?.has(cell)),
+  )
+  if (restored) return true
+  // One cleared since leaves with the next save.
+  const cleared = journal.cellImageAdds.filter((image) => image.cleared).map((image) => image.id)
+  const held = new Set([...placed(journal).map((item) => item.id), ...cleared])
   const written = new Set([...snapshot.structuralOps.values()].flat())
   return snapshot.placed.some((item) => {
     if (held.has(item.id) || sheetGone(item.sheetId)) return false
@@ -346,5 +382,6 @@ export function readdress(
   }
   tables(journal, sent, late)
   pivots(journal, sent, late, sheet)
+  pictures(journal, sent)
   return visuals(journal, sent, late, sheet, file)
 }

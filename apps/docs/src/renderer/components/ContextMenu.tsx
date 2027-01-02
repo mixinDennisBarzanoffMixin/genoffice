@@ -39,7 +39,7 @@ import {
   type SpellTarget,
 } from './context-menu-model'
 import { headingFoldAt } from '../editor/heading-collapse'
-import { subPictureEditor } from '../editor/picture-bytes'
+import { pictureEditSource, subPictureEditor } from '../editor/picture-bytes'
 import { linkRangeAt, linkTarget, removeLink } from '../editor/link-actions'
 import { fieldRangeAt, toggleFieldCodes, type FieldRange } from '../editor/field-codes'
 import { hasRedactionIn } from '../editor/redaction'
@@ -503,6 +503,7 @@ export function EditorContextMenu({
             <button
               key={String(opt.value)}
               className="ctx-item"
+              disabled={!!opt.picturesOnly && hasBoxes}
               onClick={run(() => onCommand('picture-wrap', opt.value ?? NONE))}
             >
               <span className="ctx-label">
@@ -789,7 +790,7 @@ export function EditorContextMenu({
             onClick: run(() => onCommand('picture-alt-text')),
           })}
           {item(t('appCropMenu'), {
-            disabled: !canEdit || !isImage,
+            disabled: !canEdit || !pictureEditSource(editor),
             onClick: run(() => onCommand('picture-edit', 'crop')),
           })}
           {item(t('appAutoCrop'), {
@@ -1070,11 +1071,22 @@ export function EditorContextMenu({
   )
 }
 
-/** Wrap options from Word's image context menu (inline/square/top-bottom/behind text/in front of text); shared with the Picture Format tab */
-export const WRAP_OPTIONS: Array<{ labelKey: StringKey; value: string | null }> = [
+export interface WrapOption {
+  labelKey: StringKey
+  value: string | null
+  /** a shape's box has no outline to wrap along: Word's Tight and Through stay with pictures */
+  picturesOnly?: boolean
+}
+
+/** Wrap options in the order of Word's Wrap Text menu; shared with the Picture Format tab */
+export const WRAP_OPTIONS: WrapOption[] = [
   { labelKey: 'appWrapInline', value: null },
   { labelKey: 'appWrapSquareLeft', value: 'square-left' },
   { labelKey: 'appWrapSquareRight', value: 'square-right' },
+  { labelKey: 'appWrapTightLeft', value: 'tight-left', picturesOnly: true },
+  { labelKey: 'appWrapTightRight', value: 'tight-right', picturesOnly: true },
+  { labelKey: 'appWrapThroughLeft', value: 'through-left', picturesOnly: true },
+  { labelKey: 'appWrapThroughRight', value: 'through-right', picturesOnly: true },
   { labelKey: 'appWrapTopBottom', value: 'topBottom' },
   { labelKey: 'appWrapBehind', value: 'behind' },
   { labelKey: 'appWrapFront', value: 'front' },

@@ -47,6 +47,9 @@ async function describe(path: string, ext: string, password?: string): Promise<D
       return describePdf(path, password)
     case 'csv':
       return describeCsv(path)
+    case 'board':
+    case 'whiteboard':
+      return describeWhiteboard(path)
     case 'md':
     case 'markdown':
     case 'html':
@@ -57,6 +60,16 @@ async function describe(path: string, ext: string, password?: string): Promise<D
       throw new CliError(EXIT.usage, `unsupported file type: .${ext}`, undefined, {
         reason: 'unsupported',
       })
+  }
+}
+
+async function describeWhiteboard(path: string): Promise<Description> {
+  const { boardDetail, openBoard } = await import('../formats/whiteboard')
+  const { title, count, kinds } = boardDetail(openBoard(readInput(path), path), 0)
+  // one format name for a board under either extension
+  return {
+    headline: `${count} objects`,
+    fields: { format: 'whiteboard', title, objects: count, object_types: kinds },
   }
 }
 

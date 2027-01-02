@@ -72,6 +72,7 @@ export const ja = {
   aiNameFile: 'AI で名前を変更…',
   ribbonCollapse: 'リボンを折りたたむ',
   ribbonExpand: 'リボンを展開する',
+  ribbonCompact: 'コンパクトリボン（アイコンのみ）',
   ribbonGroupInsert: '挿入',
   editText: 'テキスト編集',
   fontSize: 'フォントサイズ',
@@ -178,4 +179,6 @@ export const ja = {
   presentInTab: 'このタブで',
   presentFullscreen: '全画面',
   presentNewTab: '新しいタブ',
+  base64Badge: '[Base64 データ · {size}]',
+  base64Tooltip: 'Base64 データ（約 {size}）',
 } satisfies Record<keyof typeof zh, string>

@@ -31,7 +31,7 @@ export const de = {
   saving: 'Wird gespeichert…',
   savedOk: 'Gespeichert',
   unsaved: 'Nicht gespeichert',
-  autoSave: 'Automatisch speichern',
+  autoSave: 'Automatisches Speichern',
   findPlaceholder: 'Suchen',
   replacePlaceholder: 'Ersetzen durch',
   matchCase: 'Groß-/Kleinschreibung beachten',
@@ -74,6 +74,7 @@ export const de = {
   aiNameFile: 'Mit KI benennen…',
   ribbonCollapse: 'Menüband reduzieren',
   ribbonExpand: 'Menüband erweitern',
+  ribbonCompact: 'Kompaktes Menüband (nur Symbole)',
   ribbonGroupInsert: 'Einfügen',
   editText: 'Text bearbeiten',
   fontSize: 'Schriftgröße',
@@ -180,4 +181,6 @@ export const de = {
   presentInTab: 'In diesem Tab',
   presentFullscreen: 'Vollbild',
   presentNewTab: 'Neuer Tab',
+  base64Badge: '[Base64-Daten · {size}]',
+  base64Tooltip: 'Base64-Daten (ca. {size})',
 } satisfies Record<keyof typeof zh, string>

@@ -40,6 +40,8 @@ export interface SentSnapshot extends JournalCellSnapshot {
   /** Changes to what the file held, under the keys a later change of them merges into. */
   readonly tableEdits: ReadonlyMap<string, WorkbookTableEdit>
   readonly visualEdits: ReadonlyMap<string, VisualEditEntry>
+  /** Pictures taken out of cells, by their cell in the file the save started from. */
+  readonly pictures: ReadonlyMap<string, ReadonlySet<string>>
 }
 
 /** A sheet added and removed before any save: nothing on it rides this write. */
@@ -54,7 +56,10 @@ function additions(journal: EditJournal): unknown[] {
     ...journal.tableAdds.filter((table) => sent(table.sheetId)),
     ...journal.pivotAdds.filter((pivot) => sent(pivot.sheetId) && sent(pivot.sourceSheetId)),
     // Rows moving under these replaces the object, so they go by id.
-    ...journal.cellImageAdds.filter((image) => sent(image.sheetId)).map((image) => image.id),
+    // One cleared with its cell was not sent, and an undo may still bring it back.
+    ...journal.cellImageAdds
+      .filter((image) => !image.cleared && sent(image.sheetId))
+      .map((image) => image.id),
     ...journal.visualAdds.filter((visual) => sent(visual.sheetId)).map((visual) => visual.id),
     ...journal.sparklineAdds
       .filter((sparkline) => sent(sparkline.sheetId))
@@ -86,7 +91,7 @@ export function placed(journal: EditJournal): Placed[] {
       .filter((sparkline) => sent(sparkline.sheetId))
       .map(({ id, sheetId }) => ({ id, sheetId })),
     ...journal.cellImageAdds
-      .filter((image) => sent(image.sheetId))
+      .filter((image) => !image.cleared && sent(image.sheetId))
       .map(({ id, sheetId, row, column }) => ({ id, sheetId, row, column })),
     ...[...journal.bulkConstantFills]
       .filter(([sheetId]) => sent(sheetId))
@@ -99,7 +104,7 @@ export function snapshotSent(journal: EditJournal): SentSnapshot {
   const sent = (sheetId: string) => !unsent(journal, sheetId)
   const visuals = journal.visualAdds.filter((visual) => sent(visual.sheetId))
   const visualEdits = [...journal.visualEdits].filter(([, edit]) => sent(edit.sheetId))
-  const images = journal.cellImageAdds.filter((image) => sent(image.sheetId))
+  const images = journal.cellImageAdds.filter((image) => !image.cleared && sent(image.sheetId))
   return {
     ...snapshotJournalCells(journal),
     sheets: {
@@ -125,10 +130,14 @@ export function snapshotSent(journal: EditJournal): SentSnapshot {
     visuals: new Map(visuals.map((visual) => [visual.id, structuredClone(visual)])),
     tableEdits: new Map([...journal.tableEdits].filter(([, edit]) => sent(edit.sheetId))),
     visualEdits: new Map(visualEdits),
+    pictures: new Map(
+      [...journal.cellImageRemovals].map(([sheetId, cells]) => [sheetId, new Set(cells)]),
+    ),
     drawings:
       visuals.length > 0 ||
       visualEdits.length > 0 ||
       images.length > 0 ||
+      journal.cellImageRemovals.size > 0 ||
       journal.chartEdits.size > 0,
   }
 }
@@ -165,6 +174,7 @@ function forget(journal: EditJournal, sent: SentSnapshot, again: ReadonlySet<str
 function purge(journal: EditJournal, sheetId: string): void {
   for (const held of [
     journal.cells,
+    journal.cellImageRemovals,
     journal.bulkConstantFills,
     journal.structuralOps,
     journal.hyperlinks,

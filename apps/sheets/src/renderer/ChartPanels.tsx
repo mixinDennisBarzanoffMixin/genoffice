@@ -7,6 +7,12 @@ import {
   transposeChartSeries,
   type ChartVisualState,
 } from '@genoffice/xlsx-gateway/domain/chart-visual'
+import {
+  editedSeriesRef,
+  readSeriesRef,
+  SeriesRefError,
+  type SeriesRefField,
+} from './chart-series-fields'
 import { ColorDropdown } from './ColorDropdown'
 import { useI18n, type StringKey, type TFunc } from './i18n/locale'
 import {
@@ -16,6 +22,7 @@ import {
   type ChartVectorRead,
 } from './WorkbookVisuals'
 import { useModalDialog } from './modal-dialog'
+import { PanelGlyph } from './panel-glyphs'
 
 const LEGEND_OPTIONS: readonly (readonly [string, StringKey])[] = [
   ['right', 'appLegendRight'],
@@ -164,7 +171,7 @@ export function ChartFormatPane({
       <header>
         <span>{t('appFormatHeader', { target: elementLabel(t, element, chart) })}</span>
         <button data-tip={t('appClose')} aria-label={t('appClose')} onClick={onClose}>
-          ✕
+          <PanelGlyph name="close" />
         </button>
       </header>
       {(element?.kind === 'series' || element?.kind === 'point') && (
@@ -403,8 +410,8 @@ export function SelectDataDialog({
   const [rows, setRows] = useState<SeriesRow[]>(
     chart.series.map((series, index) => ({
       name: series.name,
-      valuesRange: '',
-      categoriesRange: '',
+      valuesRange: series.valuesRef ?? '',
+      categoriesRange: series.categoriesRef ?? '',
       source: index,
       plot: isCombo && (series.plot === 'lineChart' || lineIndices.has(index)) ? 'line' : 'column',
       secondary:
@@ -431,13 +438,31 @@ export function SelectDataDialog({
       return next
     })
 
+  const restoreRef = (
+    isTarget: (row: SeriesRow, at: number) => boolean,
+    field: SeriesRefField,
+    onlyBlank: boolean,
+  ): void =>
+    setRows((previous) =>
+      previous.map((row, at) => {
+        const key = field === 'values' ? 'valuesRange' : 'categoriesRange'
+        if (!isTarget(row, at) || (onlyBlank && row[key].trim() !== '')) return row
+        const original = row.source === null ? undefined : chart.series[row.source]
+        const ref = field === 'values' ? original?.valuesRef : original?.categoriesRef
+        return { ...row, [key]: ref ?? '' }
+      }),
+    )
+  const restoreBlankRef = (index: number, field: SeriesRefField): void =>
+    restoreRef((_, at) => at === index, field, true)
+
   async function buildSeriesSet(): Promise<NonNullable<ChartEditData['seriesSet']>> {
     const entries: NonNullable<ChartEditData['seriesSet']> = []
     for (const [at, row] of rows.entries()) {
       const original = row.source === null ? undefined : chart.series[row.source]
       const name = row.name.trim() || original?.name || t('appSeriesN', { n: at + 1 })
-      const valuesRange = row.valuesRange.trim()
-      const categoriesRange = row.categoriesRange.trim()
+      const valuesRange = editedSeriesRef(row.valuesRange, original?.valuesRef)
+      const categoriesRange = editedSeriesRef(row.categoriesRange, original?.categoriesRef)
+      const failed = t('appCannotReadDataRange')
       if (!original && !valuesRange) {
         throw new Error(t('appSeriesNeedsValues', { name }))
       }
@@ -447,7 +472,7 @@ export function SelectDataDialog({
       let values = original?.values ?? []
       let valuesRef = original?.valuesRef
       if (valuesRange && readVector) {
-        const read = await readVector(valuesRange)
+        const read = await readSeriesRef(() => readVector(valuesRange), at, 'values', failed)
         values = read.vector.map((value) => {
           const numeric = typeof value === 'number' ? value : Number(String(value ?? '').trim())
           return Number.isFinite(numeric) ? numeric : 0
@@ -457,7 +482,12 @@ export function SelectDataDialog({
       let categories = original?.categories
       let categoriesRef = original?.categoriesRef
       if (categoriesRange && readVector) {
-        const read = await readVector(categoriesRange)
+        const read = await readSeriesRef(
+          () => readVector(categoriesRange),
+          at,
+          'categories',
+          failed,
+        )
         categories = read.vector.map((value) => String(value ?? '').slice(0, 255))
         categoriesRef = read.ref
       }
@@ -540,19 +570,17 @@ export function SelectDataDialog({
                     <input
                       value={row.valuesRange}
                       placeholder={
-                        row.source !== null
-                          ? (chart.series[row.source]?.valuesRef ?? t('appKeepUnchanged'))
-                          : t('appValuesRangeExample')
+                        row.source !== null ? t('appKeepUnchanged') : t('appValuesRangeExample')
                       }
+                      onBlur={() => restoreBlankRef(index, 'values')}
                       onChange={(event) => patchRow(index, { valuesRange: event.target.value })}
                     />
                     <input
                       value={row.categoriesRange}
                       placeholder={
-                        row.source !== null
-                          ? (chart.series[row.source]?.categoriesRef ?? t('appKeepUnchanged'))
-                          : t('appCategoriesRangeExample')
+                        row.source !== null ? t('appKeepUnchanged') : t('appCategoriesRangeExample')
                       }
+                      onBlur={() => restoreBlankRef(index, 'categories')}
                       onChange={(event) => patchRow(index, { categoriesRange: event.target.value })}
                     />
                     {isCombo && (
@@ -599,7 +627,7 @@ export function SelectDataDialog({
                           setRows((previous) => previous.filter((_, at) => at !== index))
                         }
                       >
-                        ✕
+                        <PanelGlyph name="delete" />
                       </button>
                     </span>
                   </div>
@@ -638,6 +666,8 @@ export function SelectDataDialog({
             className="primary"
             disabled={!supported || isBusy || rows.length === 0}
             onClick={() => {
+              // Rows can be moved or removed while the ranges are read.
+              const submitted = rows
               setIsBusy(true)
               setError(null)
               buildSeriesSet()
@@ -646,6 +676,10 @@ export function SelectDataDialog({
                   onClose()
                 })
                 .catch((reason: unknown) => {
+                  if (reason instanceof SeriesRefError) {
+                    const failed = submitted[reason.row]
+                    restoreRef((row) => row === failed, reason.field, false)
+                  }
                   setError(reason instanceof Error ? reason.message : t('appCannotReadDataRange'))
                 })
                 .finally(() => setIsBusy(false))

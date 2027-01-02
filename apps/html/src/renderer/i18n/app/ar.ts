@@ -70,6 +70,7 @@ export const ar = {
   aiNameFile: 'التسمية بالذكاء الاصطناعي…',
   ribbonCollapse: 'طي الشريط',
   ribbonExpand: 'توسيع الشريط',
+  ribbonCompact: 'شريط مضغوط (أيقونات فقط)',
   ribbonGroupInsert: 'إدراج',
   editText: 'تحرير النص',
   fontSize: 'حجم الخط',
@@ -176,4 +177,6 @@ export const ar = {
   presentInTab: 'في هذه العلامة',
   presentFullscreen: 'ملء الشاشة',
   presentNewTab: 'علامة تبويب جديدة',
+  base64Badge: '[بيانات Base64 · {size}]',
+  base64Tooltip: 'بيانات Base64 (حوالي {size})',
 } satisfies Record<keyof typeof zh, string>

@@ -1,4 +1,4 @@
-import { pictureCropOf } from '@genoffice/docx-engine'
+import { pictureCropOf, type ImageEffects } from '@genoffice/docx-engine'
 
 /**
  * DrawingML picture transform (pic a:xfrm rot / flipH / flipV) as CSS.
@@ -39,6 +39,89 @@ export function quarterTurnInsetPx(
 export function quarterTurnMarginCss(inset: number): string {
   if (!inset) return ''
   return `margin:${inset.toFixed(1)}px ${(-inset).toFixed(1)}px`
+}
+
+export interface HandleSides {
+  west?: boolean
+  east?: boolean
+  north?: boolean
+  south?: boolean
+}
+
+type BoxSize = { w: number; h: number }
+
+/**
+ * Where a picture's resize handles sit against its own sides: on the box the
+ * turned picture covers ('bounds'), on a frame that turns with it ('turned'),
+ * or on the extent box left where it was ('extent').
+ */
+export type HandleFrame = 'bounds' | 'turned' | 'extent'
+
+export interface HandleAxes {
+  /** the frame's width is the picture's height */
+  swap: boolean
+  turnDeg: number
+  flipH: boolean
+  flipV: boolean
+}
+
+export function handleAxesOf(
+  rotDeg: number | null | undefined,
+  frame: HandleFrame,
+  flips: { flipH?: boolean | null; flipV?: boolean | null } = {},
+): HandleAxes {
+  const rot = ((Math.round(Number(rotDeg ?? 0)) % 360) + 360) % 360
+  const turned = frame === 'turned'
+  return {
+    swap: frame === 'bounds' && (rot === 90 || rot === 270),
+    turnDeg: turned ? rot : 0,
+    flipH: turned && !!flips.flipH,
+    flipV: turned && !!flips.flipV,
+  }
+}
+
+/** a size along the frame's sides as one along the picture's, and back */
+export function acrossAxes(axes: HandleAxes, size: BoxSize): BoxSize {
+  return axes.swap ? { w: size.h, h: size.w } : size
+}
+
+/** a pointer move on the page along the sides of the handle frame */
+export function dragAlongAxes(
+  axes: HandleAxes,
+  dx: number,
+  dy: number,
+): { dx: number; dy: number } {
+  const a = (axes.turnDeg * Math.PI) / 180
+  const cos = Math.cos(a)
+  const sin = Math.sin(a)
+  return {
+    dx: (dx * cos + dy * sin) * (axes.flipH ? -1 : 1),
+    dy: (dy * cos - dx * sin) * (axes.flipV ? -1 : 1),
+  }
+}
+
+/**
+ * How far the top left of the picture's extent moves on the page when a
+ * handle takes it from `start` to `next` (both the picture's own size): the
+ * side across from the handle stays put, and the picture turns about its centre.
+ */
+export function extentShiftPx(
+  axes: HandleAxes,
+  sides: HandleSides,
+  start: BoxSize,
+  next: BoxSize,
+): { x: number; y: number } {
+  const from = acrossAxes(axes, start)
+  const to = acrossAxes(axes, next)
+  const along = ((to.w - from.w) / 2) * (sides.west ? -1 : 1) * (axes.flipH ? -1 : 1)
+  const down = ((to.h - from.h) / 2) * (sides.north ? -1 : 1) * (axes.flipV ? -1 : 1)
+  const a = (axes.turnDeg * Math.PI) / 180
+  const cos = Math.cos(a)
+  const sin = Math.sin(a)
+  return {
+    x: along * cos - down * sin - (next.w - start.w) / 2,
+    y: along * sin + down * cos - (next.h - start.h) / 2,
+  }
 }
 
 const SIDES = ['top', 'right', 'bottom', 'left'] as const
@@ -150,24 +233,136 @@ export function runPictureCropDecls(image: { xml?: string | null; layers?: unkno
   if (!crop) return []
   const { l, t, r, b } = crop
   // Word draws nothing once the crop leaves no part of the picture
-  if (l + r >= 1 || t + b >= 1) return ['object-fit:none', 'object-position:-100000px -100000px']
+  if (l + r >= 1 || t + b >= 1) return DRAWS_NOTHING
   const pct = (v: number) => `${Number((v * 100).toFixed(3))}%`
   // the window is stretched over the extent, also where the host's pictures keep their proportions
   return [`object-view-box:inset(${pct(t)} ${pct(r)} ${pct(b)} ${pct(l)})`, 'object-fit:fill']
 }
 
-/** runPictureCropDecls as a style object (the header / footer strips are drawn through React too) */
-export function runPictureCropStyle(image: {
+type PictureRect = { l: number; t: number; r: number; b: number }
+
+/**
+ * Where the whole picture lies against a W x H window showing a part of it:
+ * a crop (a:srcRect) shows that slice of the source over the window, a fill
+ * placement (a:fillRect) lays the source into the inset (negative: bleeding)
+ * part of it. The crop wins when the file gives both.
+ */
+export function pictureWindowBox(
+  crop: PictureRect | null | undefined,
+  fillRect: PictureRect | null | undefined,
+  W: number,
+  H: number,
+): { sw: number; sh: number; dx: number; dy: number } | null {
+  if (crop) {
+    const span = (a: number, b: number) => Math.max(0.01, 1 - a - b)
+    const sw = W / span(crop.l, crop.r)
+    const sh = H / span(crop.t, crop.b)
+    return { sw, sh, dx: -crop.l * sw, dy: -crop.t * sh }
+  }
+  if (!fillRect) return null
+  return {
+    sw: W * (1 - fillRect.l - fillRect.r),
+    sh: H * (1 - fillRect.t - fillRect.b),
+    dx: fillRect.l * W,
+    dy: fillRect.t * H,
+  }
+}
+
+const DRAWS_NOTHING = ['object-fit:none', 'object-position:-100000px -100000px']
+
+/** the fill placement of a picture in a line of text as declarations of its <img> (see pictureWindowBox) */
+function runPictureFillDecls(fillRect: PictureRect | null | undefined): string[] {
+  const box = pictureWindowBox(null, fillRect, 1, 1)
+  if (!box) return []
+  const { sw, sh, dx, dy } = box
+  if (!(sw > 0) || !(sh > 0)) return DRAWS_NOTHING
+  const pct = (v: number) => `${Number((v * 100).toFixed(3))}%`
+  const inset = [-dy / sh, (sw + dx - 1) / sw, (sh + dy - 1) / sh, -dx / sw]
+  return [`object-view-box:inset(${inset.map(pct).join(' ')})`, 'object-fit:fill']
+}
+
+/** what a picture in a line of text paints inside its box: the file's crop or fill placement, and its recolor */
+export interface RunPicturePaint {
   xml?: string | null
   layers?: unknown
-}): Record<string, string> {
+  fillRect?: PictureRect | null
+  effects?: ImageEffects | null
+}
+
+/** runPictureCropDecls plus the fill placement (where the file does not crop) and the recolor filter */
+export function runPicturePaintDecls(image: RunPicturePaint): string[] {
+  if (image.layers) return []
+  const crop = runPictureCropDecls(image)
+  const filter = pictureFilterCss(image.effects)
+  return [
+    ...(crop.length ? crop : runPictureFillDecls(image.fillRect)),
+    ...(filter ? [filter] : []),
+  ]
+}
+
+/** runPicturePaintDecls as a style object (the header / footer strips are drawn through React too) */
+export function runPicturePaintStyle(image: RunPicturePaint): Record<string, string> {
   return Object.fromEntries(
-    runPictureCropDecls(image).map((decl) => {
+    runPicturePaintDecls(image).map((decl) => {
       const at = decl.indexOf(':')
       const name = decl.slice(0, at).replace(/-(\w)/g, (_, ch: string) => ch.toUpperCase())
       return [name, decl.slice(at + 1)]
     }),
   )
+}
+
+/**
+ * CSS filter pair for the affine map y = slope * (x + offset - 0.5) + 0.5.
+ * contrast() pivots at 0.5 and brightness() at 0, so the two compose to any
+ * such line; the order is chosen so the intermediate value never clips.
+ */
+function affineFilterCss(slope: number, offset: number): string[] {
+  if (offset >= 0) {
+    const m = 1 + 2 * slope * offset
+    return [`contrast(${(slope / m).toFixed(4)})`, `brightness(${m.toFixed(4)})`]
+  }
+  const k = slope * (1 - 2 * offset)
+  return [`brightness(${(1 / (1 - 2 * offset)).toFixed(4)})`, `contrast(${k.toFixed(4)})`]
+}
+
+const hexChannels = (hex: string): number[] =>
+  [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+
+/** luminance spread from the first colour (black) to the second (white), as a filter the page needs no element for */
+function duotoneFilterCss([dark, light]: [string, string]): string {
+  const from = hexChannels(dark)
+  const to = hexChannels(light)
+  const luma = '.2126 .7152 .0722 0 0 '
+  const funcs = ['R', 'G', 'B']
+    .map(
+      (c, i) =>
+        `<feFunc${c} type="table" tableValues="${from[i]!.toFixed(4)} ${to[i]!.toFixed(4)}"/>`,
+    )
+    .join('')
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg"><filter id="d" color-interpolation-filters="sRGB">' +
+    `<feColorMatrix values="${luma.repeat(3)}0 0 0 1 0"/>` +
+    `<feComponentTransfer>${funcs}</feComponentTransfer></filter></svg>`
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}#d")`
+}
+
+/** a:lum / a:grayscl / a:biLevel / a:duotone → `filter:` declaration ('' when none) */
+export function pictureFilterCss(fx: ImageEffects | null | undefined): string {
+  if (!fx) return ''
+  const fns: string[] = []
+  if (fx.grayscale || fx.biLevelThresh !== undefined) fns.push('grayscale(1)')
+  if (fx.bright || fx.contrast) {
+    // Word: contrast scales about mid-grey by (1 + c), brightness then adds b
+    // (measured against Word's rendering of bright/contrast +40%)
+    const slope = Math.max(0.01, 1 + Math.max(-1, Math.min(1, fx.contrast ?? 0)))
+    const bright = Math.max(-1, Math.min(1, fx.bright ?? 0))
+    fns.push(...affineFilterCss(slope, bright / slope))
+  }
+  if (fx.biLevelThresh !== undefined) {
+    fns.push(...affineFilterCss(1000, 0.5 - Math.max(0, Math.min(1, fx.biLevelThresh))))
+  }
+  if (fx.duotone?.every((c) => /^#[0-9a-f]{6}$/i.test(c))) fns.push(duotoneFilterCss(fx.duotone))
+  return fns.length ? `filter:${fns.join(' ')}` : ''
 }
 
 function edge(start: number, size: number): string {

@@ -70,6 +70,7 @@ export const pl = {
   aiNameFile: 'Nazwij za pomocą AI…',
   ribbonCollapse: 'Zwiń Wstążkę',
   ribbonExpand: 'Rozwiń Wstążkę',
+  ribbonCompact: 'Zwinięta Wstążka (tylko ikony)',
   ribbonGroupInsert: 'Wstaw',
   editText: 'Edytuj tekst',
   fontSize: 'Rozmiar czcionki',
@@ -176,4 +177,6 @@ export const pl = {
   presentInTab: 'W tej karcie',
   presentFullscreen: 'Pełny ekran',
   presentNewTab: 'Nowa karta',
+  base64Badge: '[dane Base64 · {size}]',
+  base64Tooltip: 'Dane Base64 (ok. {size})',
 } satisfies Record<keyof typeof zh, string>

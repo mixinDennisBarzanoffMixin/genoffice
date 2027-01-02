@@ -11,6 +11,7 @@
     "./table-grid": "./src/table-grid.ts",
     "./identity": "./src/identity.ts",
     "./chart-workbook": "./src/chart-workbook.ts",
+    "./chart-part": "./src/chart-part.ts",
     "./chartex-build": "./src/chartex-build.ts",
     "./dgm-hier": "./src/dgm-hier.ts",
     "./dgm-parts": "./src/dgm-parts.ts",
@@ -29,7 +30,7 @@
   },
   "dependencies": {
     "@genoffice/zip-gate": "*",
-    "fast-xml-parser": "^5.12.0",
+    "fast-xml-parser": "^5.12.1",
     "jszip": "^3.10.1",
     "@genoffice/agent-core": "*"
   },

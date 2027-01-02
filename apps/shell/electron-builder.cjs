@@ -24,6 +24,10 @@
  * Official release jobs inject it through extraMetadata so the endpoint stays
  * out of source. Without it, font download prompts/catalog entries are hidden;
  * users can still install local font files.
+ *
+ * GENOFFICE_GSK_APP_ID — the app id official packages send to the Genspark
+ * model proxy as X-Genspark-App, injected through extraMetadata. Without it
+ * the header is not sent.
  */
 
 // Buffer comes from node:buffer, not the global: this file is evaluated
@@ -53,6 +57,7 @@ const fontCdnUrl = normalizeHttpsBaseUrl(
   'GENOFFICE_FONT_CDN_URL',
   process.env.GENOFFICE_FONT_CDN_URL,
 )
+const gskAppId = (process.env.GENOFFICE_GSK_APP_ID || '').trim()
 
 // GENOFFICE_MAC_X64=1 — opt into packaging the Intel (x64) dmg/zip alongside
 // arm64. Off by default: Intel packages must only ever ship signed with the
@@ -234,6 +239,37 @@ function ensurePlatformHelpers() {
   }
 }
 
+// Desktop sidecar of the experimental voice control (read and operate other
+// applications). Universal on macOS so either arch package can run it. A
+// compile failure only warns: without the sidecar the voice tools for other
+// applications are simply not offered.
+const DESKTOP_SIDECAR = 'native/desktop-sidecar'
+
+function ensureDesktopSidecar() {
+  try {
+    if (process.platform === 'darwin') {
+      const out = join(__dirname, DESKTOP_SIDECAR)
+      const src = `${out}.swift`
+      const slices = ['arm64', 'x86_64'].map((arch) => {
+        const slice = `${out}.${arch}`
+        execFileSync('swiftc', ['-O', src, '-target', `${arch}-apple-macos12`, '-o', slice], {
+          stdio: 'inherit',
+        })
+        return slice
+      })
+      execFileSync('lipo', ['-create', ...slices, '-output', out], { stdio: 'inherit' })
+      for (const slice of slices) rmSync(slice, { force: true })
+    } else if (process.platform === 'win32') {
+      execFileSync(process.execPath, [join(__dirname, 'native/build-win.mjs')], {
+        stdio: 'inherit',
+      })
+    }
+  } catch (err) {
+    rmSync(join(__dirname, DESKTOP_SIDECAR), { force: true })
+    console.warn(`desktop sidecar not built, voice control ships without it: ${err}`)
+  }
+}
+
 // Dual-arch packs share one extraResources path, so the shipped helper must be
 // a lipo fat binary. A stale host-arch build (dev path above) is rebuilt in
 // place; if a universal build cannot be produced, packaging aborts — otherwise
@@ -300,6 +336,7 @@ function assertModuleTreesPresent() {
     '../pdf/out',
     '../markdown/out',
     '../html/out',
+    '../whiteboard/out',
     '../../packages/cli/dist/genoffice.cjs',
     '../../packages/cli/dist/node_modules/jsdom',
   ]) {
@@ -384,12 +421,11 @@ function ensureThirdPartyNotices() {
 }
 
 /** @type {import('electron-builder').Configuration} */
-// NSIS makes every declared ProgId the extension's default opener; for the
-// office types that is the point, for plain text/JSON and the legacy Word
-// 97-2003 .doc/.dot it would hijack the system editor, so Windows leaves those
-// out (mac/Linux still declare them for Open With). GenOffice opens .doc/.dot
-// through its own Open dialog on every platform.
-const WIN_OPEN_WITH_ONLY_EXTS = new Set(['txt', 'json', 'doc', 'dot', 'ppt'])
+// electron-builder appends a platform's fileAssociations to this list, so a
+// Windows-only subset cannot be declared here. NSIS makes every declared ProgId
+// the extension's default opener; build/installer.nsh hands plain text, JSON,
+// legacy .doc/.dot/.ppt and Visio back to the system right after
+// (GenOfficeOpenWithOnlyTypes), leaving GenOffice in their Open with list.
 const FILE_ASSOCIATIONS = [
   {
     ext: 'docx',
@@ -580,6 +616,36 @@ const FILE_ASSOCIATIONS = [
     icon: 'html',
     mimeType: 'text/html',
   },
+  {
+    ext: 'board',
+    name: 'AI Whiteboard Document',
+    role: 'Editor',
+    icon: 'whiteboard',
+    mimeType: 'application/x-genoffice-whiteboard',
+  },
+  {
+    // what a board was saved as before .board
+    ext: 'whiteboard',
+    name: 'AI Whiteboard Document',
+    role: 'Editor',
+    icon: 'whiteboard',
+    mimeType: 'application/x-genoffice-whiteboard',
+  },
+  {
+    // import-only: opens as an unsaved whiteboard, GenOffice never writes Visio files
+    ext: 'vsdx',
+    name: 'Visio Drawing',
+    role: 'Viewer',
+    icon: 'whiteboard',
+    mimeType: 'application/vnd.ms-visio.drawing',
+  },
+  {
+    ext: 'vsdm',
+    name: 'Visio Macro-Enabled Drawing',
+    role: 'Viewer',
+    icon: 'whiteboard',
+    mimeType: 'application/vnd.ms-visio.drawing.macroEnabled.12',
+  },
 ]
 
 const config = {
@@ -626,6 +692,7 @@ const config = {
       from: '../html/out',
       to: 'modules/html',
     },
+    { from: '../whiteboard/out', to: 'modules/whiteboard' },
     // PDF text editing engines: the bundled main resolves these under
     // Resources/wasm when node_modules is absent (apps/pdf/src/main/wasm-path.ts)
     {
@@ -652,6 +719,8 @@ const config = {
       from: '../../packages/pdf2docx/ocr-helper/win-ocr.exe',
       to: 'ocr/win-ocr.exe',
     },
+    { from: 'native/desktop-sidecar', to: 'native/desktop-sidecar' },
+    { from: 'native/desktop-sidecar.exe', to: 'native/desktop-sidecar.exe' },
     {
       from: '../../node_modules/@genspark/cli',
       to: 'gsk/node_modules/@genspark/cli',
@@ -735,7 +804,11 @@ const config = {
     // audio-input entitlement, and macOS asks for it with this text
     extendInfo: {
       NSMicrophoneUsageDescription:
-        'GenOffice records your narration when you record a slide show.',
+        'GenOffice records your narration when you record a slide show, and listens for your commands while voice control is on.',
+      // Photo Booth's library sits behind the Photos permission: macOS asks with this text, and
+      // only when the hardened runtime carries the photos-library entitlement
+      NSPhotoLibraryUsageDescription:
+        'GenOffice reads a photo another application saved to your library when you ask voice control to use it.',
     },
     notarize: true,
     extraResources: [
@@ -752,7 +825,6 @@ const config = {
         arch: [winArch],
       },
     ],
-    fileAssociations: FILE_ASSOCIATIONS.filter((a) => !WIN_OPEN_WITH_ONLY_EXTS.has(a.ext)),
     extraResources: [
       {
         from: WIN_SIDECAR,
@@ -835,6 +907,16 @@ const config = {
       },
     ],
   },
+  // Read by AppImage managers; the update source itself is the .upd_info
+  // section written by scripts/linux-appimage-update-info.cjs.
+  appImage: {
+    desktop: {
+      entry: {
+        'X-AppImage-Homepage': 'https://github.com/genspark-ai/genoffice',
+        'X-AppImage-UpdateURL': 'https://github.com/genspark-ai/genoffice',
+      },
+    },
+  },
   // Same "@genoffice/shell" problem as executableName above: the default deb
   // artifact name derives from package.json "name", and the scope's "/" makes
   // fpm treat "@genoffice" as a directory. Spell the published name out
@@ -884,6 +966,7 @@ const config = {
   },
   beforePack: async (context) => {
     ensurePlatformHelpers()
+    ensureDesktopSidecar()
     assertExtraResourceSources()
     ensureThirdPartyNotices()
     assertModuleTreesPresent()
@@ -974,6 +1057,7 @@ if (ga4MeasurementId && ga4ApiSecret) {
   }
 }
 if (fontCdnUrl) extraMetadata.genofficeFontCdn = { baseUrl: fontCdnUrl }
+if (gskAppId) extraMetadata.genofficeGskApp = { id: gskAppId }
 if (Object.keys(extraMetadata).length) config.extraMetadata = extraMetadata
 
 module.exports = config

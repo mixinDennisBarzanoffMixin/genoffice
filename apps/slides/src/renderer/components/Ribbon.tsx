@@ -13,6 +13,7 @@ import {
 import { confirmAiRewrite as confirmAiRewriteOnce } from '../ai-rewrite-ack'
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -21,20 +22,25 @@ import React, {
   type ReactNode,
 } from 'react'
 import type {
-  AnimEffectKind,
   GradientFillSpec,
   PictureFormatPatch,
+  SchemeFillSpec,
   TransitionKind,
 } from '../../shared/ipc'
 import type { ChartStyleInfo } from '@genoffice/pptx-render'
 import {
   useDismissablePopover,
+  useEscapeLayer,
   useRibbonCollapse,
+  RibbonEdgeScroll,
   ColorPicker,
+  ColorPickerThemeContext,
   Dropdown,
   THEME_COLORS,
   THEME_COLOR_SHADES,
   STANDARD_COLORS,
+  type ThemeColorPick,
+  type ThemePaletteCell,
 } from '@genoffice/ui'
 import {
   createRecentColorSession,
@@ -49,10 +55,10 @@ import { restoreEditSelection } from '../TextEditOverlay'
 import { armColorInput, toPickerHex } from '../color-input'
 import { nextPreset, prevPreset } from '../zoom-steps'
 import {
-  ANIM_GALLERY,
+  animGalleryFor,
+  MOTION_PATH_CUSTOM,
   MOTION_PATH_GALLERY,
   animGalleryStrip,
-  motionPathBox,
   motionPathFamilyEntry,
   type AnimGalleryClass,
   type AnimGalleryEntry,
@@ -63,108 +69,18 @@ import { transitionSoundLabel } from '../transition-sounds'
 import { TABLE_SHADING_COLORS } from './table-shading-colors'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { RibbonDrawTab, type PenPanel } from './DrawTab'
+import { IconRedo, IconSave, IconUndo, IconAiProofread, IconAiTranslate } from './icons'
+import { WordGlyph } from '@genoffice/ui/word-glyph'
 import {
-  IconSlideMaster,
-  IconHandoutMaster,
-  IconNotesMaster,
-  IconArrangeAll,
-  IconComment,
-  IconBook,
-  IconLock,
-  IconTranslate,
-  IconPen,
-  IconCustomShow,
-  IconHideSlide,
-  IconFormatPainter,
-  IconNavPane,
-  IconOutlineView,
-  IconPageColor,
-  IconApplyAll,
-  IconEffectOptions,
-  IconPageSize,
-  IconPlayCurrent,
-  IconTransition,
-  IconPlayFromStart,
-  IconPresenterView,
-  IconPrintLayout,
-  IconNotesPage,
-  IconReadMode,
-  IconRecord,
-  IconRemoveBg,
-  IconRedo,
-  IconRehearse,
-  IconSave,
-  IconSetupShow,
-  IconSparkle,
-  IconUndo,
-  IconFitWindow,
-  IconZoom100,
-  IconZoomIn,
-  IconZoomOut,
-  IconSwitchRowCol,
-  IconEditChartData,
-  IconChangeChartType,
-  AnimEffectIcon,
-  IconAnimStar,
-  IconAnimNone,
-  IconPageBorders,
-  IconPosition,
-  IconArrange,
-  IconRefresh,
-  IconPalette,
-  IconBrightness,
-  IconPictureEffects,
-  IconAltText,
-  IconTextFill,
-  IconTextEffects,
-  IconMergeShapes,
-  IconMargins,
-  IconTextBox,
-  IconWordArt,
-  IconBringForward,
-  IconSendBackward,
-  IconObjAlignLeft,
-  IconObjGroup,
-  IconNoneX,
-  IconPathDiagonal,
-  IconShapes,
-  IconShapeStyle,
-  IconFillColor,
-  IconObjFlipH,
-  IconObjFlipV,
-  IconReplacePicture,
-  IconRotateLeft,
-  IconRotateRight,
-  IconSelectionPane,
-  Icon3d,
-  IconRowAbove,
-  IconRowBelow,
-  IconColLeft,
-  IconColRight,
-  IconMergeRight,
-  IconCursor,
-  IconObjDistributeH,
-  IconObjDistributeV,
-  IconTrash,
-  IconSplit,
-  IconObjAlignTop,
-  IconObjAlignMiddle,
-  IconObjAlignBottom,
-  IconAlignLeft,
-  IconAlignCenter,
-  IconAlignRight,
-  IconEraser,
-  IconRuler,
-  IconTable,
-  IconTheme,
-  IconClock,
-} from './icons'
+  GALLERY_SMALL_GLYPHS,
+  TRANSITION_GLYPHS,
+  animEffectGlyph,
+  motionPathGlyph,
+} from './slides-gallery-glyphs'
+import { Fl, Og, Sg, GLYPH_ROW, FL_SMALL, type SlidesGlyphName } from './ribbon-glyphs'
 import { TableSizeField } from './TableSizeField'
-import { IconColWidth, IconRowHeight, IconTextDirection } from './icons'
+import { MenuCheck } from './menu-check'
 // brand-supplied Review AI icon art (44px = 22px @2x), color baked in
-import iconSpelling from '../assets/icon-spelling.png'
-import iconTranslate from '../assets/icon-translate.png'
-import iconTransparency from '../assets/icon-transparency.png'
 import texPaper from '../assets/textures/paper.png'
 import texCanvas from '../assets/textures/canvas.png'
 import texWood from '../assets/textures/wood.png'
@@ -173,7 +89,6 @@ import texGranite from '../assets/textures/granite.png'
 import texDenim from '../assets/textures/denim.png'
 import texCork from '../assets/textures/cork.png'
 import texParchment from '../assets/textures/parchment.png'
-import iconCrop from '../assets/icon-crop.png'
 import { ChartTypeDialog, isSurfaceKind, readsColumnsByPosition } from './ChartTypeDialog'
 import { quickLayoutActive, quickLayoutOp, quickLayoutsFor } from '../chart-quick-layouts'
 import {
@@ -192,18 +107,16 @@ import { TextDirectionMenu } from './ribbon-shared'
 export type { FormatCmd, SlidesViewMode } from './ribbon-shared'
 import type { FormatCmd } from './ribbon-shared'
 import {
-  ANIM_DIRECTION_LABEL,
   TRANSITION_CATEGORY_LABEL,
   TRANSITION_GALLERY,
   TRANSITION_KINDS,
   TRANSITION_LABEL,
   TRANSITION_VARIANT_LABEL,
-  animDirectionOf,
-  animDirectionsOf,
   transitionDurationMs,
   transitionVariantsOf,
 } from '../transition-options'
-import { RibbonHomeTab } from './RibbonHomeTab'
+import { animGalleryKindOf, animOptionGroups } from '../anim-effect-options'
+import { RibbonAiCard, RibbonHomeTab } from './RibbonHomeTab'
 import { ArrangeRows } from './ArrangeMenu'
 import { onMenuArrowKeys } from './RibbonSubmenu'
 import { CELL_MARGIN_PRESETS } from '../table-actions'
@@ -219,6 +132,7 @@ import {
   CorrectionsMenu,
   ArtisticEffectsMenu,
   ChangePictureMenu,
+  PictureQualityMenu,
   ColorMenu,
   CropMenu,
   EffectsMenu,
@@ -227,6 +141,7 @@ import {
   TransparencyMenu,
 } from './RibbonPictureMenus'
 import { RibbonInsertTab } from './RibbonInsertTab'
+import { GalleryFrame } from './GalleryFrame'
 import { RibbonSmartArtTab } from './RibbonSmartArtTab'
 import { ShapeGalleryContent } from './ShapeGalleryPopover'
 import {
@@ -236,6 +151,7 @@ import {
   type ContextTab,
 } from './context-tabs'
 import { MODEL3D_VIEWS } from '../model3d/views'
+import { installRibbonFit } from './ribbon-fit'
 import {
   defaultNewSlideSize,
   isPortrait,
@@ -352,8 +268,23 @@ export const TRANSLATE_TARGETS: StringKey[] = [
 
 /** One-time "AI rewrites the whole document" acknowledgement */
 
+/** 3D Model ▸ Views: the glyph of each view (the face turned to the camera) */
+const MODEL3D_VIEW_GLYPH: Partial<Record<StringKey, SlidesGlyphName>> = {
+  ribbonModel3dFront: 'model3dFront',
+  ribbonModel3dBack: 'model3dBack',
+  ribbonModel3dLeft: 'model3dLeft',
+  ribbonModel3dRight: 'model3dRight',
+  ribbonModel3dTop: 'model3dTop',
+  ribbonModel3dBottom: 'model3dBottom',
+  ribbonModel3dAboveFrontLeft: 'model3dAboveFrontLeft',
+}
+
 /** Transitions shown on the ribbon itself; the rest are in the gallery's drop-down. */
-const TRANS_STRIP = 8
+const TRANS_STRIP = 14
+/** Theme cards the Design ▸ Themes frame shows on a wide band (the ⌄ opens them all) */
+const THEME_STRIP = 10
+/** each animation gallery on a wide band */
+const ANIM_CARDS = 8
 
 const MERGE_MODES = [
   ['union', 'ribbonMergeUnion'],
@@ -372,22 +303,7 @@ const ANIM_CLS_TITLE: Record<AnimGalleryClass, StringKey> = {
 
 /** A preset motion path drawn as its own icon. */
 function MotionPathIcon({ path, size }: { path: string; size: number }) {
-  const box = motionPathBox(path)
-  const side = Math.max(box.w, box.h, 0.01)
-  const pad = side * 0.12
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox={`${box.x - (side - box.w) / 2 - pad} ${box.y - (side - box.h) / 2 - pad} ${side + pad * 2} ${side + pad * 2}`}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d={path} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-    </svg>
-  )
+  return <WordGlyph glyph={motionPathGlyph(path)} size={size} />
 }
 
 // ── Constants + helper components used by contextual tabs ─────────────────────
@@ -750,35 +666,6 @@ function TableToggleBtn({
   )
 }
 
-/** per-tab priority for responsive collapse: when the ribbon
- * body overflows, these groups (in order) fold into a single dropdown button */
-const COLLAPSE_ORDER: Record<string, string[]> = {
-  tableDesign: ['tblBorders', 'tblStyles'],
-  tableLayout: ['tblAlign', 'tblCellSize', 'tblMerge', 'tblRows'],
-  chartDesign: ['chartStyles'],
-  // the AI group folds last, only when nothing else is left to fold; the two
-  // groups in the middle exist only where the menu bar is hidden
-  home: IS_MAC
-    ? ['drawing', 'homeInsert', 'slides', 'font', 'ai']
-    : ['drawing', 'homeInsert', 'slides', 'font', 'homeEditing', 'homeShow', 'clipboard', 'ai'],
-  insert: [
-    'insertMedia',
-    'insertSymbols',
-    'insertLinks',
-    'insertText',
-    'insertImages',
-    'insertIllustrations',
-  ],
-  review: ['reviewProtect', 'reviewLanguage'],
-  animations: ['animMedia', 'animExit', 'animEmph', 'animEntr', 'animAdvanced', 'animTiming'],
-  design: ['designVariants', 'designThemes', 'designCustomize'],
-  slideShow: ['showSetUp'],
-  transitions: ['transGallery'],
-  view: ['viewShow', 'viewZoom', 'viewMaster'],
-  pictureFormat: ['picArrange', 'picStyles', 'picAdjust'],
-  shapeFormat: ['shpArrange', 'shpWordArt', 'shpStyles', 'shpSize'],
-}
-
 const CELL_MARGIN_LABELS = {
   normal: 'ribbonBulletHangNormal',
   none: 'ribbonNone',
@@ -958,7 +845,7 @@ function ShapeFillMenu({
 }: {
   /** Selected shape's solid fill #RRGGBB, 'none' when the shape has no fill (null = non-solid) */
   currentFill: string | null | undefined
-  onPickFill: (fill: string | GradientFillSpec) => void
+  onPickFill: (fill: string | GradientFillSpec | SchemeFillSpec) => void
   onPickImage:
     ((mode: 'stretch' | 'tile', source?: { base64: string; ext: string }) => void) | undefined
   /** "More Gradients…": opens the format pane's gradient editor */
@@ -997,17 +884,22 @@ function ShapeFillMenu({
   useEffect(() => cancelFlyoutClose, [])
   // The native input previews a color per drag movement of the OS panel;
   // recording each one would flood the whole recents row with the drag trail
-  // of a single pick (gendesk #279). The session records only the final value,
+  // of a single pick. The session records only the final value,
   // on whichever path closes the menu.
   const recentSession = useRef<RecentColorSession | null>(null)
   if (recentSession.current === null) recentSession.current = createRecentColorSession()
   useEffect(() => () => recentSession.current?.close(), [])
-  const pickHex = (hex: string) => {
+  const palette = useContext(ColorPickerThemeContext)
+  const pickHex = (hex: string, theme?: ThemeColorPick) => {
     onClose()
     recentSession.current?.commit(hex)
-    onPickFill(hex)
+    onPickFill(theme ? { ...theme, hex } : hex)
   }
-  const swatch = (bare: string, title: string, key?: string) => (
+  const themeSwatch = ({ hex, ...theme }: ThemePaletteCell, key: string) => {
+    const bare = hex.slice(1).toUpperCase()
+    return swatch(bare, hex.toUpperCase(), `${key}-${bare}`, theme)
+  }
+  const swatch = (bare: string, title: string, key?: string, theme?: ThemeColorPick) => (
     <button
       key={key ?? bare}
       type="button"
@@ -1015,7 +907,7 @@ function ShapeFillMenu({
       title={title}
       style={{ background: `#${bare}` }}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => pickHex(`#${bare}`)}
+      onClick={() => pickHex(`#${bare}`, theme)}
     />
   )
   // Gradient variants: light/dark rows built from the shape's color (fallback: last used, then Office blue)
@@ -1045,11 +937,19 @@ function ShapeFillMenu({
         {t('paneFormatNoFill')}
       </button>
       <div className="gcp-section-title">{t('ribbonThemeColorsSection')}</div>
-      <div className="gcp-theme-base">{THEME_COLORS.map((c) => swatch(c.hex, c.name))}</div>
+      <div className="gcp-theme-base">
+        {palette
+          ? palette[0]?.map((cell, c) => themeSwatch(cell, `0-${c}`))
+          : THEME_COLORS.map((c) => swatch(c.hex, c.name))}
+      </div>
       <div className="gcp-theme-shades">
-        {THEME_COLOR_SHADES.flatMap((row, r) =>
-          row.map((hex, c) => swatch(hex, `#${hex}`, `${r}-${c}-${hex}`)),
-        )}
+        {palette
+          ? palette
+              .slice(1)
+              .flatMap((row, r) => row.map((cell, c) => themeSwatch(cell, `${r + 1}-${c}`)))
+          : THEME_COLOR_SHADES.flatMap((row, r) =>
+              row.map((hex, c) => swatch(hex, `#${hex}`, `${r}-${c}-${hex}`)),
+            )}
       </div>
       <div className="gcp-section-title">{t('ribbonStandardColors')}</div>
       <div className="gcp-standard-row">{STANDARD_COLORS.map((c) => swatch(c.hex, c.name))}</div>
@@ -1270,6 +1170,8 @@ export function Ribbon({
   curBulletChar,
   curAlign,
   curRtl,
+  curTextFmt,
+  onTextFmtChanged,
   curFontFamily,
   curFontSizePt,
   curFontSizeMixed,
@@ -1299,15 +1201,19 @@ export function Ribbon({
   onTransitionOptions,
   onTransitionApplyAll,
   selectedAnimEffect,
+  animRowsSelected,
   selectionIsMedia,
+  selectionAnimText,
   timingAnim,
+  timingMixed,
   onApplyAnimation,
-  onAnimHoverPreview,
-  onAnimHoverEnd,
   onAddAnimation,
   onApplyMotionPath,
   onAnimMotionPath,
   onAnimReversePath,
+  onAnimPathLocked,
+  onDrawMotionPath,
+  pathDrawing,
   animPathEditing,
   onAnimEditPath,
   onActiveTab,
@@ -1397,6 +1303,7 @@ export function Ribbon({
   onPictureTransparentColor,
   onPictureOptions,
   onPictureCompress,
+  pictureFillSelected,
   pictureEffectHost,
   cropActive,
   onPictureOpacity,
@@ -1444,6 +1351,7 @@ export function Ribbon({
   const contextTabs: ContextTab[] = [
     ...(smartArt ? (['smartArtDesign'] as const) : []),
     ...contextTabsForElement(contextElementType ?? null),
+    ...(pictureFillSelected && contextTab === 'shapeFormat' ? (['pictureFormat'] as const) : []),
   ]
 
   const [tab, setTab] = useState<MainTab | ContextTab>('home')
@@ -1504,9 +1412,6 @@ export function Ribbon({
   const [tableHover, setTableHover] = useState({ r: 0, c: 0 })
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
   const [layoutOpen, setLayoutOpen] = useState(false)
-  // responsive-collapse state (see the collapse effect below)
-  const [collapsedGroups, setCollapsedGroups] = useState<string[]>([])
-  const [collapseOpen, setCollapseOpen] = useState<string | null>(null)
   const [translateOpen, setTranslateOpen] = useState(false)
   const [arrangeOpen, setArrangeOpen] = useState(false)
   const [slideShowOpen, setSlideShowOpen] = useState(false)
@@ -1559,7 +1464,6 @@ export function Ribbon({
     if (!keep.includes('arrange')) setArrangeOpen(false)
     if (!keep.includes('insert')) setInsertDrop(null)
     if (!keep.includes('chart')) setChartDrop(null)
-    if (!keep.includes('collapse')) setCollapseOpen(null)
     if (!keep.includes('pen')) setPenPanel(null)
     if (!keep.includes('slideShow')) setSlideShowOpen(false)
     if (!keep.includes('record')) setRecordOpen(false)
@@ -1568,7 +1472,8 @@ export function Ribbon({
   // Any ribbon popup open? Drives outside-press dismissal AND suspends the
   // ribbon-tabs window drag region (drag regions swallow mousedown, so a
   // press there could never dismiss otherwise)
-  const anyPanelOpen =
+  // the paragraph panel can hold another menu's trigger
+  const menuOpen =
     tableOpen ||
     colorOpen ||
     translateOpen ||
@@ -1579,7 +1484,6 @@ export function Ribbon({
     chartDrop != null ||
     arrangeOpen ||
     slideShowOpen ||
-    paraOpen ||
     pictureBorderOpen ||
     changeShapeOpen ||
     shapeStyleOpen ||
@@ -1589,21 +1493,18 @@ export function Ribbon({
     transparencyOpen ||
     lineSpacingOpen ||
     recordOpen ||
-    collapseOpen != null ||
     penPanel != null
+  const anyPanelOpen = menuOpen || paraOpen
 
   // Clicking elsewhere collapses every popup (the font color palette uses
   // onMouseDown without stealing focus, collapsing naturally when the edit
   // commits). The shared installer covers outside mousedown, window blur and
   // the shell app:chrome-pressed relay; panels survive via stopPropagation.
   useDismissablePopover(anyPanelOpen, closePanels)
+  // Escape closes the innermost: a menu before the panel it was opened from
+  useEscapeLayer(anyPanelOpen || fileOpen, () => closePanels(menuOpen ? ['para'] : []))
 
-  // ── Responsive collapse (PowerPoint model): the collapsed set is a pure
-  // function of the current width, never of resize history — pick the fewest
-  // COLLAPSE_ORDER groups whose folding lets the full inline layout fit.
-  // Expanded/collapsed widths are cached per group so the required width is
-  // computable in every state (before the first fold the collapsed width is
-  // an estimate, corrected by measurement as soon as the group first folds).
+  // ── Responsive fit (ribbon-fit.ts): galleries, spacing, then the groups give up room
   const collapse = useRibbonCollapse('ai-slides-ribbon-collapsed', {
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
@@ -1620,78 +1521,11 @@ export function Ribbon({
       ?.querySelector('.ribbon-tab.active')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [tab, contextTabKey])
-  const inlineWidthsRef = useRef(new Map<string, number>())
-  const collapsedWidthsRef = useRef(new Map<string, number>())
+  const ribbonRoot = collapse.rootRef
   useLayoutEffect(() => {
-    setCollapsedGroups([])
-    setCollapseOpen(null)
-  }, [tab])
-  useLayoutEffect(() => {
-    const el = bodyRef.current
-    if (!el) return
-    // a group the tab is not showing has nothing to fold: counting it would leave the next one open
-    const order = (COLLAPSE_ORDER[tab] ?? []).filter((g) =>
-      el.querySelector(`[data-rbgroup="${g}"]`),
-    )
-    if (!order.length) return
-    const evaluate = () => {
-      // hidden (collapsed ribbon): offsets read 0 and would poison the width caches
-      if (!el.clientWidth) return
-      const kids = Array.from(el.children) as HTMLElement[]
-      if (!kids.length) return
-      const first = kids[0]!
-      const last = kids[kids.length - 1]!
-      let fullWidth = last.offsetLeft + last.offsetWidth - first.offsetLeft
-      // refresh width caches and normalize the measured extent to "all expanded"
-      const saving = (g: string) =>
-        Math.max(
-          0,
-          (inlineWidthsRef.current.get(g) ?? 240) - (collapsedWidthsRef.current.get(g) ?? 68),
-        )
-      for (const g of order) {
-        const groupEl = el.querySelector<HTMLElement>(`[data-rbgroup="${g}"]`)
-        if (!groupEl) continue
-        if (collapsedGroups.includes(g)) {
-          collapsedWidthsRef.current.set(g, groupEl.offsetWidth)
-          fullWidth += saving(g)
-        } else {
-          inlineWidthsRef.current.set(g, groupEl.offsetWidth)
-        }
-      }
-      // fewest folded groups whose savings make the layout fit `avail`
-      const fitCount = (avail: number) => {
-        let need = fullWidth
-        let k = 0
-        while (k < order.length && need > avail) {
-          need -= saving(order[k]!)
-          k++
-        }
-        return k
-      }
-      // clientWidth includes the band's own padding, which the groups cannot use
-      const style = getComputedStyle(el)
-      const room =
-        el.clientWidth -
-        (parseFloat(style.paddingLeft) || 0) -
-        (parseFloat(style.paddingRight) || 0)
-      const mustCollapse = fitCount(room)
-      // integer offset* measurements make the normalized width jitter by a
-      // couple of px — demand a little real slack before unfolding so a
-      // borderline width can't oscillate
-      const next =
-        mustCollapse >= collapsedGroups.length
-          ? mustCollapse
-          : Math.min(Math.max(fitCount(room - 8), mustCollapse), collapsedGroups.length)
-      if (next !== collapsedGroups.length) setCollapsedGroups(order.slice(0, next))
-    }
-    evaluate()
-    const ro = new ResizeObserver(evaluate)
-    ro.observe(el)
-    // group contents can change width without the body resizing (font loads,
-    // locale, contextual controls) — watch every group as well
-    el.querySelectorAll<HTMLElement>('.ribbon-group').forEach((g) => ro.observe(g))
-    return () => ro.disconnect()
-  }, [tab, collapsedGroups])
+    const root = ribbonRoot.current
+    return root ? installRibbonFit(root) : undefined
+  }, [ribbonRoot])
 
   // Contextual tab auto-switch: pictures/tables/charts jump to their format
   // tab; shapes only reveal Shape Format (PowerPoint parity, so Home stays put for
@@ -1711,6 +1545,19 @@ export function Ribbon({
     prevContextTab.current = contextTab
     previousElementType.current = contextElementType ?? null
   }, [contextTab, autoContextTab, contextElementType])
+
+  // shapes with pictures offer Shape Format beside Picture Format; a picture alone does not
+  const shapeTabOffered = contextTabs.includes('shapeFormat')
+  useEffect(() => {
+    if (shapeTabOffered) return
+    setTab((cur) => (cur === 'shapeFormat' ? (autoContextTab ?? 'home') : cur))
+  }, [shapeTabOffered, autoContextTab])
+
+  const pictureTabOffered = contextTabs.includes('pictureFormat')
+  useEffect(() => {
+    if (pictureTabOffered) return
+    setTab((cur) => (cur === 'pictureFormat' ? (autoContextTab ?? 'home') : cur))
+  }, [pictureTabOffered, autoContextTab])
 
   const hasSmartArt = !!smartArt
   useEffect(() => {
@@ -1732,8 +1579,10 @@ export function Ribbon({
     title: string,
     content: ReactNode,
     disabled = !hasDoc,
+    /** one of the tall buttons PowerPoint lays out as a small row when space runs out (ribbon-fit.ts) */
+    fitRow = false,
   ) => (
-    <div className="rb-drop-wrap">
+    <div className="rb-drop-wrap" data-fit-row={fitRow ? '' : undefined}>
       <button
         className={`rb-big ${insertDrop === key ? 'active' : ''}`}
         disabled={disabled}
@@ -1792,12 +1641,6 @@ export function Ribbon({
     }, 200)
   }
 
-  // Hover preview for animation effects: fire after a short dwell so
-  // sweeping across the gallery doesn't spam previews; leaving cancels/stops.
-  const animHoverTimer = useRef<number | null>(null)
-  // the strip keeps PowerPoint's first few; a transition from further down takes the last place
-  const transStrip: TransitionKind[] = TRANSITION_KINDS.slice(0, TRANS_STRIP)
-  if (!transStrip.includes(transition)) transStrip[TRANS_STRIP - 1] = transition
   const transButton = (kind: TransitionKind) => (
     <button
       key={kind}
@@ -1815,7 +1658,7 @@ export function Ribbon({
       }
     >
       <span className="rb-big-icon rb-trans-glyph">
-        <IconTransition kind={kind} size={BIG} />
+        <WordGlyph glyph={TRANSITION_GLYPHS[kind]} size={BIG} />
       </span>
       <span>{t(TRANSITION_LABEL[kind])}</span>
     </button>
@@ -1823,29 +1666,25 @@ export function Ribbon({
   const transitionMs = transitionDurationMs(transition, transitionInfo.durationMs)
   const transitionSound = transitionInfo.sound ?? { kind: 'none' as const }
   const transitionSeconds = transitionMs == null ? null : (transitionMs / 1000).toFixed(2)
-  const animDirections = timingAnim ? animDirectionsOf(timingAnim.effect) : []
+  const animOptions = timingAnim ? animOptionGroups(timingAnim) : []
   const animIsPath = timingAnim?.effect === 'motionPath' && !!timingAnim.motionPath
   const animPathFamily = timingAnim ? motionPathFamilyEntry(timingAnim) : undefined
-  // a wipe from the top is the gallery's Wipe with a direction
-  const galleryAnimEffect = selectedAnimEffect === 'wipeDown' ? 'wipe' : selectedAnimEffect
+  const galleryAnimEffect = selectedAnimEffect && animGalleryKindOf(selectedAnimEffect)
+  const canPickAnim = hasSelection || !!animRowsSelected
   const animButton = (cls: AnimGalleryClass, a: AnimGalleryEntry, inDrop = false) => (
     <button
       key={a.kind}
       className={`rb-big ${galleryAnimEffect === a.kind ? 'active' : ''}`}
-      disabled={!hasDoc || !hasSelection || (cls === 'media' && !selectionIsMedia)}
+      disabled={!hasDoc || !canPickAnim || (cls === 'media' && !selectionIsMedia)}
       data-anim-effect={a.kind}
       onClick={() => {
         onApplyAnimation(a.kind)
         if (inDrop) setInsertDrop(null)
       }}
-      onMouseEnter={() => {
-        if (hasDoc && hasSelection && cls !== 'media') animHoverStart(a.kind)
-      }}
-      onMouseLeave={animHoverStop}
       data-tip={t('ribbonAnimApplyTip', { cls: t(ANIM_CLS_TITLE[cls]), name: t(a.label) })}
     >
       <span className={`rb-big-icon rb-anim-glyph rb-anim-${cls}`}>
-        <AnimEffectIcon kind={a.kind} size={BIG} />
+        <WordGlyph glyph={animEffectGlyph(a.kind)} size={BIG} />
       </span>
       <span>{t(a.label)}</span>
     </button>
@@ -1856,16 +1695,12 @@ export function Ribbon({
       <button
         key={family.id}
         className={`rb-big${animPathFamily?.id === family.id ? ' active' : ''}`}
-        disabled={!hasDoc || !hasSelection}
+        disabled={!hasDoc || !canPickAnim}
         data-anim-path-family={family.id}
         onClick={() => {
           onApplyMotionPath(first.path)
           setInsertDrop(null)
         }}
-        onMouseEnter={() => {
-          if (hasDoc && hasSelection) animHoverStart('motionPath', first.path)
-        }}
-        onMouseLeave={animHoverStop}
         data-tip={t('ribbonMotionPathTip', { name: t(family.label) })}
       >
         <span className="rb-big-icon rb-anim-glyph rb-anim-path">
@@ -1874,18 +1709,6 @@ export function Ribbon({
         <span>{t(family.label)}</span>
       </button>
     )
-  }
-  const animHoverStart = (effect: AnimEffectKind, motionPath?: string) => {
-    if (animHoverTimer.current) window.clearTimeout(animHoverTimer.current)
-    animHoverTimer.current = window.setTimeout(() => {
-      animHoverTimer.current = null
-      onAnimHoverPreview(effect, motionPath)
-    }, 350)
-  }
-  const animHoverStop = () => {
-    if (animHoverTimer.current) window.clearTimeout(animHoverTimer.current)
-    animHoverTimer.current = null
-    onAnimHoverEnd()
   }
 
   // Custom bullet color via the native picker: same debounce as font color
@@ -1900,15 +1723,26 @@ export function Ribbon({
   const confirmAiRewrite = () => confirmAiRewriteOnce(t('ribbonAiRewriteConfirm'))
 
   // Format buttons use onMouseDown+preventDefault, avoiding stealing contentEditable focus and triggering a commit
-  const fmtBtn = (cmd: FormatCmd, label: ReactNode, title: string, className?: string) => (
+  const fmtBtn = (
+    cmd: FormatCmd,
+    label: ReactNode,
+    title: string,
+    className?: string,
+    /** an on/off format (superscript, subscript): the grey pressed plate while it is on */
+    pressed?: boolean,
+  ) => (
     <button
-      className={`rb-icon${className ? ` ${className}` : ''}`}
+      className={`rb-icon${className ? ` ${className}` : ''}${pressed ? ' active' : ''}`}
       disabled={!editing}
       data-tip={editing ? title : t('ribbonEditableHint', { title })}
       aria-label={title}
+      aria-pressed={pressed === undefined ? undefined : pressed}
       onMouseDown={(e) => {
         e.preventDefault()
-        if (editing) onFormat(cmd)
+        if (editing) {
+          onFormat(cmd)
+          onTextFmtChanged?.()
+        }
       }}
     >
       {label}
@@ -1987,15 +1821,6 @@ export function Ribbon({
     setInsertDrop(null)
     onPictureFormat?.(patch)
   }
-  const picFold = (groupId: string, icon: ReactNode) => ({
-    collapsed: collapsedGroups.includes(groupId),
-    open: collapseOpen === groupId,
-    onToggle: () => {
-      closePanels(['collapse'])
-      setCollapseOpen((v) => (v === groupId ? null : groupId))
-    },
-    icon,
-  })
   /** a keyed dropdown in the small (stacked row) or big form */
   const keyDrop = (
     key: InsertDropKey,
@@ -2070,7 +1895,11 @@ export function Ribbon({
         disabled: !enabled,
         panel: 'shapeStyle',
         onToggle: () => setShapeStyleOpen((v) => !v),
-        icon: <IconShapeStyle size={small ? STACK_ICON : BIG} />,
+        icon: small ? (
+          <Sg name="quickStyles16" size={STACK_ICON} />
+        ) : (
+          <Sg name="quickStyles" size={BIG} />
+        ),
         label,
         tip: t('ribbonShapeStyleTip'),
       })}
@@ -2106,7 +1935,7 @@ export function Ribbon({
         disabled: !enabled,
         panel: 'shapeFill',
         onToggle: () => setShapeFillOpen((v) => !v),
-        icon: <IconFillColor size={small ? STACK_ICON : BIG} />,
+        icon: <Fl name="shapeFill" size={small ? STACK_ICON : BIG} />,
         label,
         tip: label,
       })}
@@ -2134,7 +1963,7 @@ export function Ribbon({
           pictureBorderDraft.current = null
           setPictureBorderOpen((v) => !v)
         },
-        icon: <IconPageBorders size={small ? STACK_ICON : BIG} />,
+        icon: <Fl name="shapeOutline" size={small ? STACK_ICON : BIG} />,
         label,
         tip: label,
       })}
@@ -2219,7 +2048,10 @@ export function Ribbon({
   )
   const shapeSelected = contextElementType === 'shape' || contextElementType === 'textShape'
   const outlineTarget =
-    shapeSelected || contextElementType === 'picture' || contextElementType === 'mixed'
+    shapeSelected ||
+    contextElementType === 'picture' ||
+    contextElementType === 'pictures' ||
+    contextElementType === 'mixed'
   const homeShapeControls =
     tab === 'home' ? (
       <>
@@ -2245,6 +2077,8 @@ export function Ribbon({
     curBulletChar,
     curAlign,
     curRtl,
+    curTextFmt,
+    onTextFmtChanged,
     textBody,
     canConvertSmartArt,
     curFontFamily,
@@ -2310,8 +2144,6 @@ export function Ribbon({
     slideCount,
     zoom,
     arrangeOpen,
-    collapseOpen,
-    collapsedGroups,
     colorOpen,
     commitFontDraft,
     browserHost,
@@ -2331,7 +2163,6 @@ export function Ribbon({
     onCustomTextColor,
     paraOpen,
     setArrangeOpen,
-    setCollapseOpen,
     setColorOpen,
     setFontOpen,
     setIconColor,
@@ -2357,6 +2188,31 @@ export function Ribbon({
     tableHover,
     tableOpen,
   }
+
+  /** a Design ▸ Themes card: "Aa" in the theme's heading font, its accents and name (document colours) */
+  const themeCard = (tp: SlideThemePreset, inMenu = false) => (
+    <button
+      key={tp.id}
+      className="theme-card"
+      disabled={!hasDoc}
+      data-tip={t('ribbonApplyThemeTip', { name: themeDisplayName(tp, t) })}
+      onClick={() => {
+        if (inMenu) setInsertDrop(null)
+        onApplyTheme(tp)
+      }}
+      style={{ background: `#${tp.colors.lt1}`, color: `#${tp.colors.dk1}` }}
+    >
+      <span className="theme-card-aa" style={{ fontFamily: tp.majorFont }}>
+        Aa
+      </span>
+      <span className="theme-card-dots">
+        {['accent1', 'accent2', 'accent3', 'accent4'].map((k) => (
+          <span key={k} className="theme-card-dot" style={{ background: `#${tp.colors[k]}` }} />
+        ))}
+      </span>
+      <span className="theme-card-name">{themeDisplayName(tp, t)}</span>
+    </button>
+  )
 
   return (
     <div className={`ribbon ${collapse.rootClass}`} ref={collapse.rootRef}>
@@ -2468,6 +2324,19 @@ export function Ribbon({
             )}
           </div>
         )}
+        <label
+          className={`autosave-toggle ${autoSave ? 'on' : ''}`}
+          data-tip={t('ribbonAutoSaveTip')}
+        >
+          <span className="autosave-text">{t('ribbonAutoSave')}</span>
+          <span className="autosave-knob" />
+          <input
+            type="checkbox"
+            aria-label={t('ribbonAutoSave')}
+            checked={autoSave}
+            onChange={(e) => onAutoSaveChange(e.target.checked)}
+          />
+        </label>
         <button
           className="qa-btn"
           data-tip={t('ribbonSaveTip')}
@@ -2509,18 +2378,6 @@ export function Ribbon({
         >
           <IconRedo size={16} />
         </button>
-        <label
-          className={`autosave-toggle ${autoSave ? 'on' : ''}`}
-          data-tip={t('ribbonAutoSaveTip')}
-        >
-          <span className="autosave-knob" />
-          <span className="autosave-text">{t('ribbonAutoSave')}</span>
-          <input
-            type="checkbox"
-            checked={autoSave}
-            onChange={(e) => onAutoSaveChange(e.target.checked)}
-          />
-        </label>
         <span className="qa-sep" aria-hidden="true" />
         <div className="ribbon-tab-scroller" ref={tabScrollRef}>
           {TABS.filter((tb) => tb !== 'file').map((tb) => (
@@ -2557,7 +2414,8 @@ export function Ribbon({
         <span className="ribbon-tabs-spacer" />
       </div>
 
-      <div className="ribbon-body" data-ribbon-body="" ref={bodyRef} inert={locked}>
+      <RibbonAiCard rb={tabCtx} locked={locked} />
+      <div className="ribbon-body" data-ribbon-body={tab} ref={bodyRef} inert={locked}>
         {tab === 'home' ? (
           <RibbonHomeTab rb={tabCtx} />
         ) : tab === 'insert' ? (
@@ -2579,68 +2437,77 @@ export function Ribbon({
           />
         ) : tab === 'design' ? (
           <>
+            {/* Design ▸ Themes in the Docs gallery frame:
+                a white frame, the ⌄ at its end opening every theme */}
             <Group
               label={t('ribbonGroupThemes')}
               groupId="designThemes"
-              collapse={picFold('designThemes', <IconTheme size={BIG} />)}
+              icon={<Og name="designThemes" size={BIG} />}
             >
-              <div className="theme-gallery">
-                {THEME_PRESETS.map((tp) => (
-                  <button
-                    key={tp.id}
-                    className="theme-card"
-                    disabled={!hasDoc}
-                    data-tip={t('ribbonApplyThemeTip', { name: themeDisplayName(tp, t) })}
-                    onClick={() => onApplyTheme(tp)}
-                    style={{ background: `#${tp.colors.lt1}`, color: `#${tp.colors.dk1}` }}
-                  >
-                    <span className="theme-card-aa" style={{ fontFamily: tp.majorFont }}>
-                      Aa
-                    </span>
-                    <span className="theme-card-dots">
-                      {['accent1', 'accent2', 'accent3', 'accent4'].map((k) => (
-                        <span
-                          key={k}
-                          className="theme-card-dot"
-                          style={{ background: `#${tp.colors[k]}` }}
-                        />
-                      ))}
-                    </span>
-                    <span className="theme-card-name">{themeDisplayName(tp, t)}</span>
-                  </button>
-                ))}
-              </div>
+              <GalleryFrame
+                className="rb-theme-frame"
+                visible={THEME_STRIP}
+                least={4}
+                cards={THEME_PRESETS.map((tp) => themeCard(tp))}
+                moreLabel={t('ribbonGroupThemes')}
+                moreOpen={insertDrop === 'themesMore'}
+                moreDisabled={!hasDoc}
+                onMoreMouseDown={(e) => {
+                  e.stopPropagation()
+                  closeSiblingPanels(e, closePanels, 'insert')
+                }}
+                onMore={() => setInsertDrop((v) => (v === 'themesMore' ? null : 'themesMore'))}
+                menu={
+                  insertDrop === 'themesMore' && (
+                    <div
+                      className="rb-drop rb-gallery-menu rb-theme-menu"
+                      onMouseDown={(e) => e.stopPropagation()}
+                    >
+                      <div className="rb-drop-title">{t('ribbonGroupThemes')}</div>
+                      <div className="rb-gallery-menu-grid">
+                        {THEME_PRESETS.map((tp) => themeCard(tp, true))}
+                      </div>
+                    </div>
+                  )
+                }
+              />
             </Group>
+            {/* Design ▸ Variants: one big menu button, as PowerPoint 16.118 has it;
+                the menu is our variant swatches. The group stays hidden
+                when the deck has no theme colour scheme. */}
             {variants.length > 0 && (
               <>
                 <div className="ribbon-sep" />
-                <Group
-                  label={t('ribbonGroupVariants')}
-                  groupId="designVariants"
-                  collapse={picFold('designVariants', <IconTheme size={BIG} />)}
-                >
-                  <div className="variant-gallery">
-                    {variants.map((v, i) => (
-                      <button
-                        key={schemeKey(v)}
-                        className={`variant-card ${themeScheme && sameColors(v, themeScheme) ? 'active' : ''}`}
-                        aria-label={t('ribbonVariantTip', { n: i + 1 })}
-                        data-tip={t('ribbonVariantTip', { n: i + 1 })}
-                        onClick={() => onApplyVariant(v)}
-                      >
-                        <VariantSwatch scheme={v} />
-                      </button>
-                    ))}
-                  </div>
+                <Group label={t('ribbonGroupVariants')} groupId="designVariants">
+                  {dropBig(
+                    'variants',
+                    <Sg name="variants" size={BIG} />,
+                    t('ribbonGroupVariants'),
+                    t('ribbonGroupVariants'),
+                    <div className="rb-menu variant-gallery" role="menu">
+                      {variants.map((v, i) => (
+                        <button
+                          key={schemeKey(v)}
+                          role="menuitemradio"
+                          aria-checked={!!themeScheme && sameColors(v, themeScheme)}
+                          className={`variant-card ${themeScheme && sameColors(v, themeScheme) ? 'active' : ''}`}
+                          aria-label={t('ribbonVariantTip', { n: i + 1 })}
+                          data-tip={t('ribbonVariantTip', { n: i + 1 })}
+                          onClick={() => {
+                            setInsertDrop(null)
+                            onApplyVariant(v)
+                          }}
+                        >
+                          <VariantSwatch scheme={v} />
+                        </button>
+                      ))}
+                    </div>,
+                  )}
                 </Group>
               </>
             )}
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupCustomize')}
-              groupId="designCustomize"
-              collapse={picFold('designCustomize', <IconPageSize size={BIG} />)}
-            >
+            <Group label={t('ribbonGroupCustomize')} groupId="designCustomize">
               <div className="rb-drop-wrap">
                 <button
                   className={`rb-big ${slideSizeOpen ? 'active' : ''}`}
@@ -2656,7 +2523,7 @@ export function Ribbon({
                   data-tip={t('ribbonSlideSizeTip')}
                 >
                   <span className="rb-big-icon">
-                    <IconPageSize size={BIG} />
+                    <Sg name="slideSize" size={BIG} />
                     <RbCaret />
                   </span>
                   <span>{t('ribbonSlideSize')}</span>
@@ -2744,7 +2611,7 @@ export function Ribbon({
                 data-tip={t('ribbonFormatBackgroundTip')}
               >
                 <span className="rb-big-icon">
-                  <IconPageColor size={BIG} />
+                  <Og name="designPageColor" size={BIG} />
                 </span>
                 <span>{t('ribbonFormatBackground')}</span>
               </button>
@@ -2760,69 +2627,56 @@ export function Ribbon({
                 data-tip={t('ribbonTransPreviewTip')}
               >
                 <span className="rb-big-icon">
-                  <IconPlayCurrent size={BIG} />
+                  <Sg name="preview" size={BIG} />
                 </span>
                 <span>{t('ribbonPreview')}</span>
               </button>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupTransitionToThis')}
-              groupId="transGallery"
-              collapse={{
-                collapsed: collapsedGroups.includes('transGallery'),
-                open: collapseOpen === 'transGallery',
-                onToggle: () => {
-                  closePanels(['collapse'])
-                  setCollapseOpen((v) => (v === 'transGallery' ? null : 'transGallery'))
-                },
-                icon: (
-                  <span className="rb-trans-glyph">
-                    <IconTransition kind={transition} size={BIG} />
-                  </span>
-                ),
-              }}
-            >
-              {transStrip.map(transButton)}
-              <div className="rb-drop-wrap">
-                <button
-                  className={`rb-gallery-more ${insertDrop === 'transMore' ? 'active' : ''}`}
-                  disabled={!hasDoc}
-                  aria-label={t('ribbonTransMore')}
-                  data-tip={t('ribbonTransMore')}
-                  onMouseDown={(e) => {
-                    e.stopPropagation()
-                    closeSiblingPanels(e, closePanels, 'insert')
-                  }}
-                  onClick={() => setInsertDrop((v) => (v === 'transMore' ? null : 'transMore'))}
-                >
-                  <RbCaret />
-                </button>
-                {insertDrop === 'transMore' && (
-                  <div
-                    className="rb-drop rb-trans-gallery"
-                    onMouseDown={(e) => e.stopPropagation()}
-                  >
-                    {(
-                      Object.keys(TRANSITION_GALLERY) as Array<keyof typeof TRANSITION_GALLERY>
-                    ).map((category) => (
-                      <React.Fragment key={category}>
-                        <div className="rb-drop-title">
-                          {t(TRANSITION_CATEGORY_LABEL[category])}
-                        </div>
-                        <div className="rb-trans-grid">
-                          {TRANSITION_GALLERY[category].map(transButton)}
-                        </div>
-                      </React.Fragment>
-                    ))}
-                  </div>
-                )}
-              </div>
+            {/* the transitions in the Docs gallery frame:
+                PowerPoint's first ones on the row, the ⌄ at its end opening all */}
+            <Group label={t('ribbonGroupTransitionToThis')} groupId="transGallery">
+              <GalleryFrame
+                className="rb-trans-frame"
+                visible={TRANS_STRIP}
+                least={3}
+                pinned={TRANSITION_KINDS.indexOf(transition)}
+                cards={TRANSITION_KINDS.map((kind) => transButton(kind))}
+                moreLabel={t('ribbonTransMore')}
+                moreOpen={insertDrop === 'transMore'}
+                moreDisabled={!hasDoc}
+                onMoreMouseDown={(e) => {
+                  e.stopPropagation()
+                  closeSiblingPanels(e, closePanels, 'insert')
+                }}
+                onMore={() => setInsertDrop((v) => (v === 'transMore' ? null : 'transMore'))}
+                menu={
+                  insertDrop === 'transMore' && (
+                    <div
+                      className="rb-drop rb-trans-gallery"
+                      onMouseDown={(e) => e.stopPropagation()}
+                    >
+                      {(
+                        Object.keys(TRANSITION_GALLERY) as Array<keyof typeof TRANSITION_GALLERY>
+                      ).map((category) => (
+                        <React.Fragment key={category}>
+                          <div className="rb-drop-title">
+                            {t(TRANSITION_CATEGORY_LABEL[category])}
+                          </div>
+                          <div className="rb-trans-grid">
+                            {TRANSITION_GALLERY[category].map(transButton)}
+                          </div>
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  )
+                }
+              />
             </Group>
             <Group label={t('ribbonEffectOptions')}>
               {dropBig(
                 'transEffect',
-                <IconEffectOptions size={BIG} />,
+                <Sg name="effectOptions" size={BIG} />,
                 t('ribbonEffectOptions'),
                 t('ribbonEffectOptions'),
                 <div className="rb-menu">
@@ -2843,8 +2697,29 @@ export function Ribbon({
               )}
             </Group>
             <div className="ribbon-sep" />
-            <Group label={t('ribbonGroupTiming')}>
+            <Group label={t('ribbonGroupTiming')} icon={<Sg name="rehearseTimings" size={BIG} />}>
+              {/* PowerPoint's order: Duration on the first row, Sound under it */}
               <div className="rb-anim-timing rb-trans-timing">
+                <label>
+                  {t('ribbonAnimDuration')}
+                  <input
+                    key={`tdur-${currentSlide}-${transition}-${transitionInfo.durationMs ?? ''}`}
+                    type="number"
+                    min={0}
+                    step={0.25}
+                    disabled={!hasDoc || transitionSeconds == null}
+                    defaultValue={transitionSeconds ?? ''}
+                    onBlur={(e) => {
+                      const ms = Math.round(parseFloat(e.target.value) * 1000)
+                      if (Number.isFinite(ms) && ms >= 0 && ms / 1000 !== Number(transitionSeconds))
+                        onTransitionOptions({ durationMs: ms })
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+                    }}
+                  />
+                  {t('ribbonSecondsUnit')}
+                </label>
                 <label>
                   {t('ribbonTransSound')}
                   <Dropdown
@@ -2868,7 +2743,16 @@ export function Ribbon({
                         ? [
                             {
                               value: 'loop' as const,
-                              label: `${transitionSound.loop ? '✓ ' : ''}${t('ribbonTransSoundLoop')}`,
+                              label: t('ribbonTransSoundLoop'),
+                              // the tick is Docs' IconCheck (MenuCheck), not a "✓" character
+                              render: (
+                                <span className="rb-sound-loop">
+                                  <span className="rb-sound-loop-check" aria-hidden>
+                                    {transitionSound.loop && <MenuCheck size={14} />}
+                                  </span>
+                                  {t('ribbonTransSoundLoop')}
+                                </span>
+                              ),
                             },
                           ]
                         : []),
@@ -2881,26 +2765,6 @@ export function Ribbon({
                       } else if (choice !== 'current') onTransitionSound(choice)
                     }}
                   />
-                </label>
-                <label>
-                  {t('ribbonAnimDuration')}
-                  <input
-                    key={`tdur-${currentSlide}-${transition}-${transitionInfo.durationMs ?? ''}`}
-                    type="number"
-                    min={0}
-                    step={0.25}
-                    disabled={!hasDoc || transitionSeconds == null}
-                    defaultValue={transitionSeconds ?? ''}
-                    onBlur={(e) => {
-                      const ms = Math.round(parseFloat(e.target.value) * 1000)
-                      if (Number.isFinite(ms) && ms >= 0 && ms / 1000 !== Number(transitionSeconds))
-                        onTransitionOptions({ durationMs: ms })
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-                    }}
-                  />
-                  {t('ribbonSecondsUnit')}
                 </label>
               </div>
               <div className="rb-anim-timing rb-trans-timing">
@@ -2955,7 +2819,7 @@ export function Ribbon({
                 data-tip={t('ribbonTransApplyAllTip')}
               >
                 <span className="rb-big-icon">
-                  <IconApplyAll size={BIG} />
+                  <Sg name="applyAll" size={BIG} />
                 </span>
                 <span>{t('ribbonApplyToAll')}</span>
               </button>
@@ -2975,7 +2839,7 @@ export function Ribbon({
                 >
                   <span className="rb-big-icon">
                     <span className="rb-split-main">
-                      <IconPlayCurrent size={BIG} />
+                      <Sg name="previewAnimation" size={BIG} />
                     </span>
                     <span
                       className={`rb-caret-hit${insertDrop === 'animPreview' ? ' active' : ''}`}
@@ -3034,73 +2898,57 @@ export function Ribbon({
             ).map(([cls, groupId], i) => (
               <React.Fragment key={cls}>
                 {i > 0 && <div className="ribbon-sep" />}
-                <Group
-                  label={t(ANIM_CLS_TITLE[cls])}
-                  groupId={groupId}
-                  collapse={{
-                    collapsed: collapsedGroups.includes(groupId),
-                    open: collapseOpen === groupId,
-                    onToggle: () => {
-                      closePanels(['collapse'])
-                      setCollapseOpen((v) => (v === groupId ? null : groupId))
-                    },
-                    icon: (
-                      <span className={`rb-anim-glyph rb-anim-${cls}`}>
-                        <IconAnimStar size={20} />
-                      </span>
-                    ),
-                  }}
-                >
-                  {cls === 'entr' && (
-                    <button
-                      className="rb-big"
-                      disabled={!hasDoc || !hasSelection}
-                      onClick={() => onApplyAnimation('none')}
-                      data-tip={t('ribbonAnimNoneTip')}
-                    >
-                      <span className="rb-big-icon rb-anim-glyph">
-                        <IconAnimNone size={BIG} />
-                      </span>
-                      <span>{t('ribbonNone')}</span>
-                    </button>
-                  )}
-                  {animGalleryStrip(cls, galleryAnimEffect).map((a) => animButton(cls, a))}
-                  {cls !== 'media' && (
-                    <div className="rb-drop-wrap">
-                      <button
-                        className={`rb-gallery-more ${insertDrop === `animMore-${cls}` ? 'active' : ''}`}
-                        disabled={!hasDoc || !hasSelection}
-                        aria-label={t(ANIM_CLS_TITLE[cls])}
-                        data-anim-more={cls}
-                        onMouseDown={(e) => {
-                          e.stopPropagation()
-                          closeSiblingPanels(e, closePanels, 'insert')
-                        }}
-                        onClick={() =>
-                          setInsertDrop((v) => (v === `animMore-${cls}` ? null : `animMore-${cls}`))
-                        }
-                      >
-                        <RbCaret />
-                      </button>
-                      {insertDrop === `animMore-${cls}` && (
-                        <div
-                          className="rb-drop rb-trans-gallery rb-anim-gallery"
-                          data-anim-gallery={cls}
-                          onMouseDown={(e) => e.stopPropagation()}
-                        >
-                          {ANIM_GALLERY[cls].map((section, si) => (
-                            <React.Fragment key={si}>
-                              {section.title && (
-                                <div className="rb-drop-title">{t(section.title)}</div>
-                              )}
-                              <div className="rb-trans-grid">
-                                {section.entries.map((a) => animButton(cls, a, true))}
-                              </div>
-                            </React.Fragment>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                {/* each effect class in the Docs gallery frame:
+                    the row shows the class's first effects, the ⌄ opens all of them; the
+                    effect in use pages into view */}
+                <Group label={t(ANIM_CLS_TITLE[cls])} groupId={groupId}>
+                  {cls === 'media' ? (
+                    animGalleryStrip(cls, galleryAnimEffect, selectionAnimText).map((a) =>
+                      animButton(cls, a),
+                    )
+                  ) : (
+                    <GalleryFrame
+                      className="rb-anim-frame"
+                      visible={ANIM_CARDS}
+                      least={2}
+                      pinned={animGalleryFor(cls, selectionAnimText)
+                        .flatMap((section) => section.entries)
+                        .findIndex((a) => a.kind === galleryAnimEffect)}
+                      cards={animGalleryFor(cls, selectionAnimText)
+                        .flatMap((section) => section.entries)
+                        .map((a) => animButton(cls, a))}
+                      moreLabel={t(ANIM_CLS_TITLE[cls])}
+                      moreData={{ 'data-anim-more': cls }}
+                      moreOpen={insertDrop === `animMore-${cls}`}
+                      moreDisabled={!hasDoc || !canPickAnim}
+                      onMoreMouseDown={(e) => {
+                        e.stopPropagation()
+                        closeSiblingPanels(e, closePanels, 'insert')
+                      }}
+                      onMore={() =>
+                        setInsertDrop((v) => (v === `animMore-${cls}` ? null : `animMore-${cls}`))
+                      }
+                      menu={
+                        insertDrop === `animMore-${cls}` && (
+                          <div
+                            className="rb-drop rb-trans-gallery rb-anim-gallery"
+                            data-anim-gallery={cls}
+                            onMouseDown={(e) => e.stopPropagation()}
+                          >
+                            {animGalleryFor(cls, selectionAnimText).map((section, si) => (
+                              <React.Fragment key={si}>
+                                {section.title && (
+                                  <div className="rb-drop-title">{t(section.title)}</div>
+                                )}
+                                <div className="rb-trans-grid">
+                                  {section.entries.map((a) => animButton(cls, a, true))}
+                                </div>
+                              </React.Fragment>
+                            ))}
+                          </div>
+                        )
+                      }
+                    />
                   )}
                 </Group>
               </React.Fragment>
@@ -3110,7 +2958,7 @@ export function Ribbon({
               <div className="rb-drop-wrap">
                 <button
                   className={`rb-big ${insertDrop === 'animMore-path' ? 'active' : ''}`}
-                  disabled={!hasDoc || !hasSelection}
+                  disabled={!hasDoc || !canPickAnim}
                   data-anim-more="path"
                   data-tip={t('ribbonPathAnimation')}
                   onMouseDown={(e) => {
@@ -3122,7 +2970,7 @@ export function Ribbon({
                   }
                 >
                   <span className="rb-big-icon rb-anim-glyph rb-anim-path">
-                    <IconPathDiagonal size={BIG} />
+                    <Sg name="pathAnimation" size={BIG} />
                     <RbCaret />
                   </span>
                   <span>{t('ribbonPathAnimation')}</span>
@@ -3133,6 +2981,27 @@ export function Ribbon({
                     data-anim-gallery="path"
                     onMouseDown={(e) => e.stopPropagation()}
                   >
+                    <div className="rb-drop-title">{t('ribbonPathCatCustom')}</div>
+                    <div className="rb-trans-grid">
+                      {MOTION_PATH_CUSTOM.map((c) => (
+                        <button
+                          key={c.kind}
+                          className={`rb-big${pathDrawing === c.kind ? ' active' : ''}`}
+                          disabled={!onDrawMotionPath}
+                          data-anim-path-draw={c.kind}
+                          onClick={() => {
+                            onDrawMotionPath?.(c.kind)
+                            setInsertDrop(null)
+                          }}
+                          data-tip={t(c.label)}
+                        >
+                          <span className="rb-big-icon rb-anim-glyph rb-anim-path">
+                            <MotionPathIcon path={c.icon} size={BIG} />
+                          </span>
+                          <span>{t(c.label)}</span>
+                        </button>
+                      ))}
+                    </div>
                     {MOTION_PATH_GALLERY.map((section) => (
                       <React.Fragment key={section.title}>
                         <div className="rb-drop-title">{t(section.title)}</div>
@@ -3144,22 +3013,10 @@ export function Ribbon({
               </div>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupAdvancedAnim')}
-              groupId="animAdvanced"
-              collapse={{
-                collapsed: collapsedGroups.includes('animAdvanced'),
-                open: collapseOpen === 'animAdvanced',
-                onToggle: () => {
-                  closePanels(['collapse'])
-                  setCollapseOpen((v) => (v === 'animAdvanced' ? null : 'animAdvanced'))
-                },
-                icon: <IconSparkle size={20} />,
-              }}
-            >
+            <Group label={t('ribbonGroupAdvancedAnim')} groupId="animAdvanced">
               {dropBig(
                 'addanim',
-                <IconSparkle size={BIG} />,
+                <Sg name="addAnimation" size={BIG} />,
                 t('ribbonAddAnimation'),
                 t('ribbonAddAnimationTip'),
                 <div className="rb-menu rb-anim-menu">
@@ -3173,7 +3030,7 @@ export function Ribbon({
                   ).map((cls) => (
                     <React.Fragment key={cls}>
                       <div className="rb-drop-title">{t(ANIM_CLS_TITLE[cls])}</div>
-                      {ANIM_GALLERY[cls]
+                      {animGalleryFor(cls, selectionAnimText)
                         .flatMap((section) => section.entries)
                         .map((a) => (
                           <button
@@ -3183,13 +3040,9 @@ export function Ribbon({
                               onAddAnimation(a.kind)
                               setInsertDrop(null)
                             }}
-                            onMouseEnter={() => {
-                              if (hasDoc && hasSelection && cls !== 'media') animHoverStart(a.kind)
-                            }}
-                            onMouseLeave={animHoverStop}
                           >
                             <span className={`rb-anim-glyph rb-anim-${cls}`}>
-                              <AnimEffectIcon kind={a.kind} size={15} />
+                              <WordGlyph glyph={animEffectGlyph(a.kind)} size={16} />
                             </span>{' '}
                             {t(a.label)}
                           </button>
@@ -3197,11 +3050,11 @@ export function Ribbon({
                     </React.Fragment>
                   ))}
                 </div>,
-                !hasDoc || !hasSelection,
+                !hasDoc || !canPickAnim,
               )}
               {dropBig(
                 'animEffect',
-                <IconEffectOptions size={BIG} />,
+                <Sg name="effectOptionsAnimation" size={BIG} />,
                 t('ribbonEffectOptions'),
                 t('ribbonEffectOptions'),
                 <div className="rb-menu" data-anim-effect-options>
@@ -3226,6 +3079,21 @@ export function Ribbon({
                   )}
                   {animIsPath && (
                     <>
+                      <div className="rb-drop-title">{t('ribbonPathHeadOrigin')}</div>
+                      {([true, false] as const).map((locked) => (
+                        <button
+                          key={String(locked)}
+                          data-anim-path-origin={locked ? 'locked' : 'unlocked'}
+                          className={!!timingAnim?.pathLocked === locked ? 'active' : ''}
+                          onClick={() => {
+                            onAnimPathLocked(locked)
+                            setInsertDrop(null)
+                          }}
+                        >
+                          {t(locked ? 'ribbonPathLocked' : 'ribbonPathUnlocked')}
+                        </button>
+                      ))}
+                      <div className="rb-menu-sep" />
                       <div className="rb-drop-title">{t('ribbonPathHeadPath')}</div>
                       <button
                         data-anim-path-edit
@@ -3249,26 +3117,27 @@ export function Ribbon({
                       {animHasText && <div className="rb-menu-sep" />}
                     </>
                   )}
-                  {animDirections.length > 0 && (
-                    <>
-                      <div className="rb-drop-title">{t('ribbonEffectDirection')}</div>
-                      {animDirections.map((direction) => (
+                  {animOptions.map((group, i) => (
+                    <React.Fragment key={group.id}>
+                      <div className="rb-drop-title">{t(group.title)}</div>
+                      {group.rows.map((row) => (
                         <button
-                          key={direction}
-                          className={
-                            timingAnim && animDirectionOf(timingAnim) === direction ? 'active' : ''
-                          }
+                          key={row.id}
+                          data-anim-option={`${group.id}:${row.id}`}
+                          className={row.active ? 'active' : ''}
                           onClick={() => {
-                            onAnimTiming({ direction })
+                            onAnimTiming(row.patch)
                             setInsertDrop(null)
                           }}
                         >
-                          {t(ANIM_DIRECTION_LABEL[direction])}
+                          {row.label ? t(row.label) : row.text}
                         </button>
                       ))}
-                      {animHasText && <div className="rb-menu-sep" />}
-                    </>
-                  )}
+                      {(animHasText || i < animOptions.length - 1) && (
+                        <div className="rb-menu-sep" />
+                      )}
+                    </React.Fragment>
+                  ))}
                   {animHasText && (
                     <>
                       <div className="rb-drop-title">{t('ribbonEffectSequence')}</div>
@@ -3293,26 +3162,27 @@ export function Ribbon({
                     </>
                   )}
                 </div>,
-                !hasDoc || (animDirections.length === 0 && !animHasText && !animIsPath),
+                !hasDoc || (animOptions.length === 0 && !animHasText && !animIsPath),
               )}
               <button
                 className={`rb-big ${animPaneOpen ? 'active' : ''}`}
                 disabled={!hasDoc}
                 onClick={onToggleAnimPane}
                 data-tip={t('ribbonAnimPaneTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
-                  <IconNavPane size={BIG} />
+                  <Sg name="animPane" size={BIG} />
                 </span>
                 <span>{t('ribbonAnimPane')}</span>
               </button>
               {dropBig(
                 'animTrigger',
-                <IconCursor size={BIG} />,
+                <Sg name="trigger" size={BIG} />,
                 t('ribbonAnimTrigger'),
                 t('ribbonAnimTrigger'),
                 <TriggerMenu
-                  current={timingAnim?.triggerId ?? null}
+                  current={timingMixed?.triggerId ? null : (timingAnim?.triggerId ?? null)}
                   listObjects={onListObjects}
                   onPick={(id) => {
                     onAnimTrigger(id)
@@ -3320,6 +3190,7 @@ export function Ribbon({
                   }}
                 />,
                 !hasDoc || !timingAnim || animClassOf(timingAnim.effect) === 'media',
+                true,
               )}
               <button
                 className={`rb-big ${animPainterOn ? 'active' : ''}`}
@@ -3327,9 +3198,10 @@ export function Ribbon({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onCommand('animation-painter')}
                 data-tip={t('ribbonAnimPainterTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
-                  <IconFormatPainter size={BIG} />
+                  <Sg name="animPainter" size={BIG} />
                 </span>
                 <span>{t('ribbonAnimPainter')}</span>
               </button>
@@ -3338,14 +3210,14 @@ export function Ribbon({
             <Group
               label={t('ribbonGroupTiming')}
               groupId="animTiming"
-              collapse={picFold('animTiming', <IconClock size={BIG} />)}
+              icon={<Sg name="rehearseTimings" size={BIG} />}
             >
               <div className="rb-anim-timing">
                 <label>
                   {t('ribbonAnimStart')}
                   <Dropdown
                     disabled={!timingAnim}
-                    value={timingAnim?.trigger ?? 'onClick'}
+                    value={timingMixed?.trigger ? '' : (timingAnim?.trigger ?? 'onClick')}
                     tip={t('ribbonAnimTriggerTip')}
                     options={(
                       [
@@ -3354,24 +3226,28 @@ export function Ribbon({
                         ['afterPrev', t('ribbonAnimAfterPrev')],
                       ] as const
                     ).map(([k, label]) => ({ value: k, label }))}
-                    onPick={(trigger) => onAnimTiming({ trigger })}
+                    onPick={(trigger) => trigger && onAnimTiming({ trigger })}
                   />
                 </label>
                 <label>
                   {t('ribbonAnimDuration')}
                   <input
-                    key={`dur-${timingAnim?.sourceId ?? ''}-${timingAnim?.durationMs ?? ''}`}
+                    key={`dur-${timingAnim?.sourceId ?? ''}-${timingMixed?.durationMs ? 'mixed' : (timingAnim?.durationMs ?? '')}`}
                     type="number"
                     min={0}
                     step={0.1}
                     disabled={!timingAnim}
-                    defaultValue={timingAnim ? (timingAnim.durationMs / 1000).toFixed(2) : ''}
+                    defaultValue={
+                      timingAnim && !timingMixed?.durationMs
+                        ? (timingAnim.durationMs / 1000).toFixed(2)
+                        : ''
+                    }
                     onBlur={(e) => {
                       const v = parseFloat(e.target.value)
                       if (
                         timingAnim &&
                         Number.isFinite(v) &&
-                        Math.round(v * 1000) !== timingAnim.durationMs
+                        (timingMixed?.durationMs || Math.round(v * 1000) !== timingAnim.durationMs)
                       )
                         onAnimTiming({ durationMs: Math.max(0, Math.round(v * 1000)) })
                     }}
@@ -3385,18 +3261,22 @@ export function Ribbon({
                 <label>
                   {t('ribbonAnimDelay')}
                   <input
-                    key={`delay-${timingAnim?.sourceId ?? ''}-${timingAnim?.delayMs ?? ''}`}
+                    key={`delay-${timingAnim?.sourceId ?? ''}-${timingMixed?.delayMs ? 'mixed' : (timingAnim?.delayMs ?? '')}`}
                     type="number"
                     min={0}
                     step={0.1}
                     disabled={!timingAnim}
-                    defaultValue={timingAnim ? (timingAnim.delayMs / 1000).toFixed(2) : ''}
+                    defaultValue={
+                      timingAnim && !timingMixed?.delayMs
+                        ? (timingAnim.delayMs / 1000).toFixed(2)
+                        : ''
+                    }
                     onBlur={(e) => {
                       const v = parseFloat(e.target.value)
                       if (
                         timingAnim &&
                         Number.isFinite(v) &&
-                        Math.round(v * 1000) !== timingAnim.delayMs
+                        (timingMixed?.delayMs || Math.round(v * 1000) !== timingAnim.delayMs)
                       )
                         onAnimTiming({ delayMs: Math.max(0, Math.round(v * 1000)) })
                     }}
@@ -3412,7 +3292,7 @@ export function Ribbon({
           </>
         ) : tab === 'slideShow' ? (
           <>
-            <Group label={t('ribbonGroupStartShow')}>
+            <Group label={t('ribbonGroupStartShow')} groupId="showStart">
               <button
                 className="rb-big"
                 disabled={!hasDoc}
@@ -3420,7 +3300,7 @@ export function Ribbon({
                 data-tip={t('ribbonFromBeginningTip')}
               >
                 <span className="rb-big-icon">
-                  <IconPlayFromStart size={BIG} />
+                  <Sg name="playFromStart" size={BIG} />
                 </span>
                 <span>{t('ribbonFromBeginning')}</span>
               </button>
@@ -3431,7 +3311,7 @@ export function Ribbon({
                 data-tip={t('ribbonFromCurrentTip')}
               >
                 <span className="rb-big-icon">
-                  <IconPlayCurrent size={BIG} />
+                  <Sg name="playFromCurrent" size={BIG} />
                 </span>
                 <span>{t('ribbonFromCurrent')}</span>
               </button>
@@ -3442,7 +3322,7 @@ export function Ribbon({
                 data-tip={t('ribbonPresenterViewTip')}
               >
                 <span className="rb-big-icon">
-                  <IconPresenterView size={BIG} />
+                  <Sg name="presenterView" size={BIG} />
                 </span>
                 <span>{t('ribbonPresenterView')}</span>
               </button>
@@ -3451,19 +3331,16 @@ export function Ribbon({
                 disabled={!hasDoc}
                 onClick={onCustomShow}
                 data-tip={t('ribbonCustomShowTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
-                  <IconCustomShow size={BIG} />
+                  <Sg name="customShow" size={BIG} />
                 </span>
                 <span>{t('ribbonCustomShow')}</span>
               </button>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupSetUp')}
-              groupId="showSetUp"
-              collapse={picFold('showSetUp', <IconSetupShow size={BIG} />)}
-            >
+            <Group label={t('ribbonGroupSetUp')} groupId="showSetUp">
               <button
                 className="rb-big"
                 disabled={!hasDoc}
@@ -3471,7 +3348,7 @@ export function Ribbon({
                 data-tip={t('ribbonSetUpShowTip')}
               >
                 <span className="rb-big-icon">
-                  <IconSetupShow size={BIG} />
+                  <Sg name="setUpShow" size={BIG} />
                 </span>
                 <span>{t('ribbonSetUpShow')}</span>
               </button>
@@ -3480,9 +3357,10 @@ export function Ribbon({
                 disabled={!hasDoc}
                 onClick={onToggleHidden}
                 data-tip={currentHidden ? t('ribbonUnhideSlideTip') : t('ribbonHideSlideTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
-                  <IconHideSlide size={BIG} />
+                  <Sg name="hideSlide" size={BIG} />
                 </span>
                 <span>{t('ribbonHideSlide')}</span>
               </button>
@@ -3491,22 +3369,27 @@ export function Ribbon({
                 disabled={!hasDoc}
                 onClick={onRehearse}
                 data-tip={t('ribbonRehearseTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
-                  <IconRehearse size={BIG} />
+                  <Sg name="rehearseTimings" size={BIG} />
                 </span>
                 <span>{t('ribbonRehearse')}</span>
               </button>
-              <div className="rb-drop-wrap">
+              <div className="rb-drop-wrap" data-fit-row>
                 <button
                   className={`rb-big${recordOpen ? ' active' : ''}`}
                   disabled={!hasDoc}
                   onMouseDown={(e) => closeSiblingPanels(e, closePanels, 'record')}
                   onClick={() => setRecordOpen((v) => !v)}
                   data-tip={t('ribbonRecordTip')}
+                  aria-haspopup="menu"
+                  aria-expanded={recordOpen}
                 >
+                  {/* it opens a menu, so it draws the ⌄ like every other menu button */}
                   <span className="rb-big-icon">
-                    <IconRecord size={BIG} />
+                    <Sg name="recordNarration" size={BIG} />
+                    <RbCaret />
                   </span>
                   <span>{t('ribbonRecord')}</span>
                 </button>
@@ -3519,7 +3402,7 @@ export function Ribbon({
                       }}
                     >
                       <span className="rb-menu-glyph">
-                        <IconPlayFromStart size={20} />
+                        <Sg name="recordFromStart" size={STACK_ICON} />
                       </span>
                       {t('ribbonRecordFromBeginning')}
                     </button>
@@ -3530,7 +3413,7 @@ export function Ribbon({
                       }}
                     >
                       <span className="rb-menu-glyph">
-                        <IconPlayCurrent size={20} />
+                        <Sg name="recordFromCurrent" size={STACK_ICON} />
                       </span>
                       {t('ribbonRecordFromCurrent')}
                     </button>
@@ -3565,7 +3448,7 @@ export function Ribbon({
               data-tip={t('ribbonRecordTip')}
             >
               <span className="rb-big-icon">
-                <IconPlayFromStart size={BIG} />
+                <Sg name="recordFromStart" size={BIG} />
               </span>
               <span>{t('ribbonRecFromBeginning')}</span>
             </button>
@@ -3576,13 +3459,13 @@ export function Ribbon({
               data-tip={t('ribbonRecordTip')}
             >
               <span className="rb-big-icon">
-                <IconPlayCurrent size={BIG} />
+                <Sg name="recordFromCurrent" size={BIG} />
               </span>
               <span>{t('ribbonRecFromCurrent')}</span>
             </button>
             {dropBig(
               'clearRecording',
-              <IconEraser size={BIG} />,
+              <Sg name="clearRecording" size={BIG} />,
               t('ribbonClearRecording'),
               t('ribbonClearRecording'),
               <div className="rb-menu">
@@ -3607,7 +3490,7 @@ export function Ribbon({
           </Group>
         ) : tab === 'review' ? (
           <>
-            <Group label={t('ribbonGroupProofing')}>
+            <Group label={t('ribbonGroupProofing')} groupId="reviewProofing">
               <button
                 className="rb-big"
                 disabled={!hasDoc}
@@ -3618,7 +3501,7 @@ export function Ribbon({
               >
                 <span className="rb-big-icon">
                   <span className="ai-feature-icon" aria-hidden="true">
-                    <img src={iconSpelling} width={22} height={22} alt="" />
+                    <IconAiProofread />
                   </span>
                 </span>
                 <span>{t('ribbonSpellCheck')}</span>
@@ -3632,17 +3515,13 @@ export function Ribbon({
                 onClick={() => onCommand('thesaurus')}
               >
                 <span className="rb-big-icon">
-                  <IconBook size={BIG} />
+                  <Og name="reviewThesaurus" size={BIG} />
                 </span>
                 <span>{t('appThesaurusTitle')}</span>
               </button>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('appLangTitle')}
-              groupId="reviewLanguage"
-              collapse={picFold('reviewLanguage', <IconTranslate size={BIG} />)}
-            >
+            <Group label={t('appLangTitle')} groupId="reviewLanguage">
               <div className="rb-drop-wrap">
                 <button
                   className={`rb-big ${translateOpen ? 'active' : ''}`}
@@ -3656,7 +3535,7 @@ export function Ribbon({
                 >
                   <span className="rb-big-icon">
                     <span className="ai-feature-icon" aria-hidden="true">
-                      <img src={iconTranslate} width={22} height={22} alt="" />
+                      <IconAiTranslate />
                     </span>
                     <RbCaret />
                   </span>
@@ -3689,13 +3568,13 @@ export function Ribbon({
                 onClick={() => onCommand('proofing-language')}
               >
                 <span className="rb-big-icon">
-                  <IconTranslate size={BIG} />
+                  <Og name="reviewLanguage" size={BIG} />
                 </span>
                 <span>{t('appLangTitle')}</span>
               </button>
             </Group>
             <div className="ribbon-sep" />
-            <Group label={t('ribbonGroupComments')}>
+            <Group label={t('ribbonGroupComments')} groupId="reviewComments">
               <button
                 className="rb-big"
                 disabled={!hasDoc}
@@ -3703,7 +3582,7 @@ export function Ribbon({
                 data-tip={t('ribbonNewCommentTip')}
               >
                 <span className="rb-big-icon">
-                  <IconComment size={BIG} />
+                  <Og name="comment" size={BIG} />
                 </span>
                 <span>{t('ribbonNewComment')}</span>
               </button>
@@ -3714,7 +3593,7 @@ export function Ribbon({
                 data-tip={t('ribbonCommentsPaneTip')}
               >
                 <span className="rb-big-icon">
-                  <IconNavPane size={BIG} />
+                  <Og name="reviewShowComments" size={BIG} />
                 </span>
                 <span>
                   {t('ribbonCommentsPane')}
@@ -3723,11 +3602,7 @@ export function Ribbon({
               </button>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupProtect')}
-              groupId="reviewProtect"
-              collapse={picFold('reviewProtect', <IconLock size={BIG} />)}
-            >
+            <Group label={t('ribbonGroupProtect')} groupId="reviewProtect">
               <button
                 className={`rb-big ${readOnlyRecommended ? 'active' : ''}`}
                 role="checkbox"
@@ -3737,7 +3612,7 @@ export function Ribbon({
                 onClick={() => onCommand('always-read-only')}
               >
                 <span className="rb-big-icon">
-                  <IconLock size={BIG} />
+                  <Og name="reviewReadOnly" size={BIG} />
                 </span>
                 <span>{t('ribbonAlwaysReadOnly')}</span>
               </button>
@@ -3746,7 +3621,7 @@ export function Ribbon({
             <Group label={t('ribbonGroupInk')}>
               {dropBig(
                 'hideInk',
-                <IconPen size={BIG} />,
+                <Sg name="hideInk" size={BIG} />,
                 t('ribbonHideInk'),
                 t('ribbonHideInkTip'),
                 <div className="rb-menu" role="menu">
@@ -3792,31 +3667,31 @@ export function Ribbon({
                 [
                   [
                     'normal',
-                    <IconPrintLayout key="n" size={BIG} />,
+                    <Sg key="n" name="viewNormal" size={BIG} />,
                     t('ribbonViewNormal'),
                     t('ribbonViewNormalTip'),
                   ],
                   [
                     'outline',
-                    <IconOutlineView key="o" size={BIG} />,
+                    <Og key="o" name="viewOutline32" size={BIG} />,
                     t('ribbonViewOutline'),
                     t('ribbonViewOutlineTip'),
                   ],
                   [
                     'sorter',
-                    <IconArrangeAll key="s" size={BIG} />,
+                    <Sg key="s" name="viewSorter" size={BIG} />,
                     t('ribbonViewSorter'),
                     t('ribbonViewSorterTip'),
                   ],
                   [
                     'notes',
-                    <IconNotesPage key="p" size={BIG} />,
+                    <Sg key="p" name="viewNotesPage" size={BIG} />,
                     t('ribbonViewNotesPage'),
                     t('ribbonViewNotesPageTip'),
                   ],
                   [
                     'reading',
-                    <IconReadMode key="r" size={BIG} />,
+                    <Og key="r" name="viewRead" size={BIG} />,
                     t('ribbonViewReading'),
                     t('ribbonViewReadingTip'),
                   ],
@@ -3835,11 +3710,7 @@ export function Ribbon({
               ))}
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('appMasterThumbMaster')}
-              groupId="viewMaster"
-              collapse={picFold('viewMaster', <IconSlideMaster size={BIG} />)}
-            >
+            <Group label={t('appMasterThumbMaster')} groupId="viewMaster">
               <button
                 className="rb-big"
                 disabled={!hasDoc}
@@ -3847,7 +3718,7 @@ export function Ribbon({
                 data-tip={t('ribbonViewMasterTip')}
               >
                 <span className="rb-big-icon">
-                  <IconSlideMaster size={BIG} />
+                  <Sg name="slideMaster" size={BIG} />
                 </span>
                 <span>{t('ribbonViewMaster')}</span>
               </button>
@@ -3858,7 +3729,7 @@ export function Ribbon({
                 data-tip={t('ribbonViewHandoutMaster')}
               >
                 <span className="rb-big-icon">
-                  <IconHandoutMaster size={BIG} />
+                  <Sg name="handoutMaster" size={BIG} />
                 </span>
                 <span>{t('ribbonViewHandoutMaster')}</span>
               </button>
@@ -3869,7 +3740,7 @@ export function Ribbon({
                 data-tip={t('ribbonViewNotesMaster')}
               >
                 <span className="rb-big-icon">
-                  <IconNotesMaster size={BIG} />
+                  <Sg name="notesMaster" size={BIG} />
                 </span>
                 <span>{t('ribbonViewNotesMaster')}</span>
               </button>
@@ -3878,7 +3749,7 @@ export function Ribbon({
             <Group
               label={t('ribbonGroupShow')}
               groupId="viewShow"
-              collapse={picFold('viewShow', <IconRuler size={BIG} />)}
+              icon={<Og name="viewNavPane" size={BIG} />}
             >
               <div className="rb-check-grid">
                 <RbCheck
@@ -3918,18 +3789,14 @@ export function Ribbon({
               </div>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupZoom')}
-              groupId="viewZoom"
-              collapse={picFold('viewZoom', <IconZoomIn size={BIG} />)}
-            >
+            <Group label={t('ribbonGroupZoom')} groupId="viewZoom">
               <button
                 className="rb-big"
                 disabled={!hasDoc}
                 onClick={() => onCommand('zoom-dialog')}
               >
                 <span className="rb-big-icon">
-                  <IconZoomIn size={BIG} />
+                  <Og name="viewZoom" size={BIG} />
                 </span>
                 <span>{t('ribbonGroupZoom')}</span>
               </button>
@@ -3941,7 +3808,7 @@ export function Ribbon({
                     disabled={!hasDoc}
                     onClick={() => onZoom(nextPreset)}
                   >
-                    <IconZoomIn size={18} />
+                    <Og name="viewZoomIn" size={GLYPH_ROW} />
                     <span>{t('ribbonZoomIn')}</span>
                   </button>
                   <button
@@ -3949,11 +3816,11 @@ export function Ribbon({
                     disabled={!hasDoc}
                     onClick={() => onZoom(prevPreset)}
                   >
-                    <IconZoomOut size={18} />
+                    <Og name="viewZoomOut" size={GLYPH_ROW} />
                     <span>{t('ribbonZoomOut')}</span>
                   </button>
                   <button className="rb-small" disabled={!hasDoc} onClick={() => onZoom(1)}>
-                    <IconZoom100 size={18} />
+                    <Og name="viewZoom100" size={GLYPH_ROW} />
                     <span>100%</span>
                   </button>
                 </div>
@@ -3965,7 +3832,7 @@ export function Ribbon({
                 data-tip={t('ribbonFitWindowTip')}
               >
                 <span className="rb-big-icon">
-                  <IconFitWindow size={BIG} />
+                  <Sg name="fitWindow" size={BIG} />
                 </span>
                 <span>{t('ribbonFitWindow')}</span>
               </button>
@@ -3973,11 +3840,7 @@ export function Ribbon({
           </>
         ) : tab === 'tableDesign' ? (
           <>
-            <Group
-              label={t('ribbonGroupTableStyles')}
-              groupId="tblStyles"
-              collapse={picFold('tblStyles', <IconTable size={BIG} />)}
-            >
+            <Group label={t('ribbonGroupTableStyles')} groupId="tblStyles">
               {TABLE_STYLE_PRESETS_UI.map((p) => (
                 <button
                   key={p.key}
@@ -4051,16 +3914,12 @@ export function Ribbon({
                     })
                   }
                 >
-                  <IconNoneX size={12} />
+                  <WordGlyph glyph={GALLERY_SMALL_GLYPHS.noColor} size={14} />
                 </button>
               </div>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupBorders')}
-              groupId="tblBorders"
-              collapse={picFold('tblBorders', <IconPageBorders size={BIG} />)}
-            >
+            <Group label={t('ribbonGroupBorders')} groupId="tblBorders">
               <div className="rb-table-border-row">
                 <button
                   className="rb-icon"
@@ -4075,7 +3934,7 @@ export function Ribbon({
                     })
                   }
                 >
-                  ⊞
+                  <Fl name="bordersAll" size={FL_SMALL} />
                 </button>
                 <button
                   className="rb-icon"
@@ -4084,7 +3943,7 @@ export function Ribbon({
                   disabled={!onEditTableStyle}
                   onClick={() => onEditTableStyle?.({ borderPreset: 'none' })}
                 >
-                  ⊟
+                  <Fl name="bordersNone" size={FL_SMALL} />
                 </button>
               </div>
               <div className="rb-table-border-row">
@@ -4111,7 +3970,7 @@ export function Ribbon({
             <Group label={t('ribbonTblSelect')}>
               {dropBig(
                 'tableSelect',
-                <IconCursor size={BIG} />,
+                <Sg name="tableSelect" size={BIG} />,
                 t('ribbonTblSelect'),
                 t('ribbonTblSelect'),
                 <div className="rb-menu">
@@ -4146,11 +4005,7 @@ export function Ribbon({
               </div>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupRowsCols')}
-              groupId="tblRows"
-              collapse={picFold('tblRows', <IconRowBelow size={BIG} />)}
-            >
+            <Group label={t('ribbonGroupRowsCols')} groupId="tblRows">
               <div className="rb-drop-wrap">
                 <button
                   className={`rb-big ${insertDrop === 'tableDelete' ? 'active' : ''}`}
@@ -4164,7 +4019,7 @@ export function Ribbon({
                   onClick={() => setInsertDrop((v) => (v === 'tableDelete' ? null : 'tableDelete'))}
                 >
                   <span className="rb-big-icon">
-                    <IconTrash size={BIG} />
+                    <Sg name="tableDelete" size={BIG} />
                     <RbCaret />
                   </span>
                   <span>{t('appCtxDelete')}</span>
@@ -4215,7 +4070,7 @@ export function Ribbon({
                 data-tip={t('appCtxInsertRowAbove')}
               >
                 <span className="rb-big-icon">
-                  <IconRowAbove size={BIG} />
+                  <Sg name="insertRowAbove" size={BIG} />
                 </span>
                 <span>{t('appCtxInsertRowAbove')}</span>
               </button>
@@ -4227,7 +4082,7 @@ export function Ribbon({
                 data-tip={t('appCtxInsertRowBelow')}
               >
                 <span className="rb-big-icon">
-                  <IconRowBelow size={BIG} />
+                  <Sg name="insertRowBelow" size={BIG} />
                 </span>
                 <span>{t('appCtxInsertRowBelow')}</span>
               </button>
@@ -4239,7 +4094,7 @@ export function Ribbon({
                 data-tip={t('ribbonTblInsertColLeft')}
               >
                 <span className="rb-big-icon">
-                  <IconColLeft size={BIG} />
+                  <Sg name="insertColLeft" size={BIG} />
                 </span>
                 <span>{t('ribbonTblInsertColLeft')}</span>
               </button>
@@ -4251,25 +4106,13 @@ export function Ribbon({
                 data-tip={t('ribbonTblInsertColRight')}
               >
                 <span className="rb-big-icon">
-                  <IconColRight size={BIG} />
+                  <Sg name="insertColRight" size={BIG} />
                 </span>
                 <span>{t('ribbonTblInsertColRight')}</span>
               </button>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupMerge')}
-              groupId="tblMerge"
-              collapse={{
-                collapsed: collapsedGroups.includes('tblMerge'),
-                open: collapseOpen === 'tblMerge',
-                onToggle: () => {
-                  closePanels(['collapse'])
-                  setCollapseOpen((v) => (v === 'tblMerge' ? null : 'tblMerge'))
-                },
-                icon: <IconMergeRight size={BIG} />,
-              }}
-            >
+            <Group label={t('ribbonGroupMerge')} groupId="tblMerge">
               <button
                 className="rb-big"
                 disabled={!tableInfo?.canMerge}
@@ -4278,7 +4121,7 @@ export function Ribbon({
                 data-tip={t('ribbonTblMergeCells')}
               >
                 <span className="rb-big-icon">
-                  <IconMergeRight size={BIG} />
+                  <Sg name="mergeCells" size={BIG} />
                 </span>
                 <span>{t('ribbonTblMergeCells')}</span>
               </button>
@@ -4290,36 +4133,24 @@ export function Ribbon({
                 data-tip={t('ribbonTblSplitCells')}
               >
                 <span className="rb-big-icon">
-                  <IconSplit size={BIG} />
+                  <Sg name="splitCells" size={BIG} />
                 </span>
                 <span>{t('ribbonTblSplitCells')}</span>
               </button>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupTblCellSize')}
-              groupId="tblCellSize"
-              collapse={{
-                collapsed: collapsedGroups.includes('tblCellSize'),
-                open: collapseOpen === 'tblCellSize',
-                onToggle: () => {
-                  closePanels(['collapse'])
-                  setCollapseOpen((v) => (v === 'tblCellSize' ? null : 'tblCellSize'))
-                },
-                icon: <IconObjDistributeV size={BIG} />,
-              }}
-            >
+            <Group label={t('ribbonGroupTblCellSize')} groupId="tblCellSize">
               <div className="rb-col">
                 <TableSizeField
                   label={t('ribbonTblRowSize')}
-                  icon={<IconRowHeight size={STACK_ICON} />}
+                  icon={<Fl name="rowHeight" size={STACK_ICON} />}
                   px={tableInfo?.rowHeightPx ?? null}
                   viewScale={viewScale}
                   onCommit={(px) => onTableSize?.('rows', px)}
                 />
                 <TableSizeField
                   label={t('ribbonTblColSize')}
-                  icon={<IconColWidth size={STACK_ICON} />}
+                  icon={<Fl name="colWidth" size={STACK_ICON} />}
                   px={tableInfo?.colWidthPx ?? null}
                   viewScale={viewScale}
                   onCommit={(px) => onTableSize?.('cols', px)}
@@ -4334,7 +4165,7 @@ export function Ribbon({
                   data-tip={t('ribbonTblDistributeRows')}
                   aria-label={t('ribbonTblDistributeRows')}
                 >
-                  <IconObjDistributeV size={STACK_ICON} />
+                  <Fl name="distributeV" size={STACK_ICON} />
                   <span>{t('ribbonTblDistributeRows')}</span>
                 </button>
                 <button
@@ -4345,25 +4176,13 @@ export function Ribbon({
                   data-tip={t('ribbonTblDistributeCols')}
                   aria-label={t('ribbonTblDistributeCols')}
                 >
-                  <IconObjDistributeH size={STACK_ICON} />
+                  <Fl name="distributeH" size={STACK_ICON} />
                   <span>{t('ribbonTblDistributeCols')}</span>
                 </button>
               </div>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupAlignment')}
-              groupId="tblAlign"
-              collapse={{
-                collapsed: collapsedGroups.includes('tblAlign'),
-                open: collapseOpen === 'tblAlign',
-                onToggle: () => {
-                  closePanels(['collapse'])
-                  setCollapseOpen((v) => (v === 'tblAlign' ? null : 'tblAlign'))
-                },
-                icon: <IconAlignCenter size={BIG} />,
-              }}
-            >
+            <Group label={t('ribbonGroupAlignment')} groupId="tblAlign">
               <div className="rb-col rb-stack3">
                 <button
                   className="rb-small"
@@ -4373,7 +4192,7 @@ export function Ribbon({
                   data-tip={t('ribbonAlignLeft')}
                   aria-label={t('ribbonAlignLeft')}
                 >
-                  <IconAlignLeft size={STACK_ICON} />
+                  <Og name="alignLeft" size={STACK_ICON} />
                   <span>{t('ribbonAlignLeft')}</span>
                 </button>
                 <button
@@ -4384,7 +4203,7 @@ export function Ribbon({
                   data-tip={t('ribbonAlignCenter')}
                   aria-label={t('ribbonAlignCenter')}
                 >
-                  <IconAlignCenter size={STACK_ICON} />
+                  <Og name="alignCenter" size={STACK_ICON} />
                   <span>{t('ribbonAlignCenter')}</span>
                 </button>
                 <button
@@ -4395,7 +4214,7 @@ export function Ribbon({
                   data-tip={t('ribbonAlignRight')}
                   aria-label={t('ribbonAlignRight')}
                 >
-                  <IconAlignRight size={STACK_ICON} />
+                  <Og name="alignRight" size={STACK_ICON} />
                   <span>{t('ribbonAlignRight')}</span>
                 </button>
               </div>
@@ -4408,7 +4227,7 @@ export function Ribbon({
                   data-tip={t('ribbonAlignTop')}
                   aria-label={t('ribbonAlignTop')}
                 >
-                  <IconObjAlignTop size={STACK_ICON} />
+                  <Fl name="textAlignTop" size={STACK_ICON} />
                   <span>{t('ribbonAlignTop')}</span>
                 </button>
                 <button
@@ -4419,7 +4238,7 @@ export function Ribbon({
                   data-tip={t('ribbonTblCenterVertically')}
                   aria-label={t('ribbonTblCenterVertically')}
                 >
-                  <IconObjAlignMiddle size={STACK_ICON} />
+                  <Fl name="textAlignMiddle" size={STACK_ICON} />
                   <span>{t('ribbonTblCenterVertically')}</span>
                 </button>
                 <button
@@ -4430,14 +4249,14 @@ export function Ribbon({
                   data-tip={t('ribbonAlignBottom')}
                   aria-label={t('ribbonAlignBottom')}
                 >
-                  <IconObjAlignBottom size={STACK_ICON} />
+                  <Fl name="textAlignBottom" size={STACK_ICON} />
                   <span>{t('ribbonAlignBottom')}</span>
                 </button>
               </div>
               {keyDrop(
                 'textDirection',
                 false,
-                <IconTextDirection size={BIG} />,
+                <Og name="layoutTextDirection" size={BIG} />,
                 t('ribbonTextDirection'),
                 !tableInfo,
                 <TextDirectionMenu
@@ -4451,7 +4270,7 @@ export function Ribbon({
               {keyDrop(
                 'cellMargins',
                 false,
-                <IconMargins size={BIG} />,
+                <Sg name="cellMargins" size={BIG} />,
                 t('ribbonCellMargins'),
                 !tableInfo,
                 <div className="rb-menu" role="menu">
@@ -4514,8 +4333,9 @@ export function Ribbon({
                   }}
                   onClick={() => setChartDrop((v) => (v === 'elements' ? null : 'elements'))}
                 >
-                  <span className="rb-big-icon" style={{ fontSize: 20 }}>
-                    ➕<RbCaret />
+                  <span className="rb-big-icon">
+                    <Sg name="addChartElement" size={BIG} />
+                    <RbCaret />
                   </span>
                   <span>{t('ribbonAddChartElement')}</span>
                 </button>
@@ -4629,7 +4449,7 @@ export function Ribbon({
                   onClick={() => setChartDrop((v) => (v === 'layouts' ? null : 'layouts'))}
                 >
                   <span className="rb-big-icon">
-                    <IconChangeChartType size={BIG} />
+                    <Sg name="quickLayout" size={BIG} />
                     <RbCaret />
                   </span>
                   <span>{t('ribbonQuickLayout')}</span>
@@ -4650,7 +4470,9 @@ export function Ribbon({
                         }}
                       >
                         <span className="rb-menu-glyph">
-                          {quickLayoutActive(layout, contextChartStyle ?? null) ? '✓' : ''}
+                          {quickLayoutActive(layout, contextChartStyle ?? null) ? (
+                            <MenuCheck />
+                          ) : null}
                         </span>
                         {t('ribbonQuickLayoutN', { n: layout.n })}
                       </button>
@@ -4660,11 +4482,7 @@ export function Ribbon({
               </div>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupChartStyles')}
-              groupId="chartStyles"
-              collapse={picFold('chartStyles', <IconPalette size={BIG} />)}
-            >
+            <Group label={t('ribbonGroupChartStyles')} groupId="chartStyles">
               <div className="rb-drop-wrap">
                 <button
                   className={`rb-big ${chartDrop === 'colors' ? 'active' : ''}`}
@@ -4676,8 +4494,8 @@ export function Ribbon({
                   }}
                   onClick={() => setChartDrop((v) => (v === 'colors' ? null : 'colors'))}
                 >
-                  <span className="rb-big-icon" style={{ fontSize: 20 }}>
-                    🎨
+                  <span className="rb-big-icon">
+                    <Sg name="changeColors" size={BIG} />
                     <RbCaret />
                   </span>
                   <span>{t('ribbonChangeColors')}</span>
@@ -4739,7 +4557,7 @@ export function Ribbon({
                 onClick={() => onEditChart?.({ switchRowCol: true })}
               >
                 <span className="rb-big-icon">
-                  <IconSwitchRowCol size={BIG} />
+                  <Og name="switchRowCol" size={BIG} />
                 </span>
                 <span>{t('ribbonSwitchRowCol')}</span>
               </button>
@@ -4750,7 +4568,7 @@ export function Ribbon({
                 onClick={onOpenChartDataDialog}
               >
                 <span className="rb-big-icon">
-                  <IconEditChartData size={BIG} />
+                  <Sg name="editData" size={BIG} />
                 </span>
                 <span>{t('ribbonEditData')}</span>
               </button>
@@ -4764,7 +4582,7 @@ export function Ribbon({
                 onClick={() => setChartTypeDlgOpen(true)}
               >
                 <span className="rb-big-icon">
-                  <IconChangeChartType size={BIG} />
+                  <Sg name="changeChartType" size={BIG} />
                 </span>
                 <span>{t('ribbonChangeChartType')}</span>
               </button>
@@ -4782,11 +4600,7 @@ export function Ribbon({
           </>
         ) : tab === 'pictureFormat' ? (
           <>
-            <Group
-              label={t('ribbonGroupAdjust')}
-              groupId="picAdjust"
-              collapse={picFold('picAdjust', <IconBrightness size={20} />)}
-            >
+            <Group label={t('ribbonGroupAdjust')} groupId="picAdjust">
               <button
                 className="rb-big"
                 data-tip={
@@ -4798,14 +4612,14 @@ export function Ribbon({
                 <span className="rb-big-icon">
                   {/* BIG, not BIG+2: the shared 28px glyph size keeps this button's
                       icon-row height (and label line) identical to its neighbors */}
-                  <IconRemoveBg size={BIG} />
+                  <Sg name="removeBackground" size={BIG} />
                 </span>
                 <span>{t('ribbonRemoveBg')}</span>
               </button>
               {picDrop(
                 'picCorrections',
                 false,
-                <IconBrightness size={BIG} />,
+                <Sg name="corrections" size={BIG} />,
                 t('ribbonPicCorrections'),
                 <CorrectionsMenu
                   url={contextPicture?.url}
@@ -4816,7 +4630,7 @@ export function Ribbon({
               {picDrop(
                 'picColor',
                 false,
-                <IconPalette size={BIG} />,
+                <Sg name="changeColors" size={BIG} />,
                 t('ribbonPicColor'),
                 pictureEffectHost && (
                   <ColorMenu
@@ -4847,7 +4661,7 @@ export function Ribbon({
               {picDrop(
                 'picArtistic',
                 false,
-                <IconPictureEffects size={BIG} />,
+                <Sg name="artisticEffects" size={BIG} />,
                 t('ribbonPicArtistic'),
                 pictureEffectHost && (
                   <ArtisticEffectsMenu
@@ -4878,10 +4692,7 @@ export function Ribbon({
                   aria-label={t('ribbonTransparency')}
                 >
                   <span className="rb-big-icon">
-                    {/* 28px box around the 22px art so the icon row matches the SVG glyphs' height */}
-                    <span className="ai-feature-icon" aria-hidden="true">
-                      <img src={iconTransparency} width={22} height={22} alt="" />
-                    </span>
+                    <Sg name="transparency" size={BIG} />
                     <RbCaret />
                   </span>
                   <span>{t('ribbonTransparency')}</span>
@@ -4904,20 +4715,23 @@ export function Ribbon({
                 )}
               </div>
               <div className="rb-col rb-stack3">
-                <button
-                  className="rb-small"
-                  data-tip={t('ribbonPicQuality')}
-                  aria-label={t('ribbonPicQuality')}
-                  disabled={!onPictureCompress}
-                  onClick={onPictureCompress}
-                >
-                  <IconPageSize size={STACK_ICON} />
-                  <span>{t('ribbonPicQuality')}</span>
-                </button>
+                {keyDrop(
+                  'picQuality',
+                  true,
+                  <Sg name="compressPictures" size={STACK_ICON} />,
+                  t('ribbonPicQuality'),
+                  !onPictureCompress,
+                  <PictureQualityMenu
+                    onCompress={() => {
+                      setInsertDrop(null)
+                      onPictureCompress?.()
+                    }}
+                  />,
+                )}
                 {keyDrop(
                   'picChange',
                   true,
-                  <IconReplacePicture size={STACK_ICON} />,
+                  <Fl name="changePicture" size={STACK_ICON} />,
                   t('ribbonReplacePicture'),
                   !onPictureReplace || !contextPicture?.single,
                   <ChangePictureMenu
@@ -4930,7 +4744,7 @@ export function Ribbon({
                 {picDrop(
                   'picReset',
                   true,
-                  <IconRefresh size={STACK_ICON} />,
+                  <Fl name="reset" size={STACK_ICON} />,
                   t('ribbonPicReset'),
                   <div className="rb-menu">
                     <button onClick={() => pickPicture({ reset: true })}>
@@ -4950,15 +4764,11 @@ export function Ribbon({
               </div>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonPicStyles')}
-              groupId="picStyles"
-              collapse={picFold('picStyles', <IconShapeStyle size={20} />)}
-            >
+            <Group label={t('ribbonPicStyles')} groupId="picStyles">
               {picDrop(
                 'picStyles',
                 false,
-                <IconShapeStyle size={BIG} />,
+                <Sg name="quickStyles" size={BIG} />,
                 t('ribbonQuickStyles'),
                 <PictureStylesMenu
                   url={contextPicture?.url}
@@ -4976,7 +4786,7 @@ export function Ribbon({
                       pictureBorderDraft.current = null
                       setPictureBorderOpen((v) => !v)
                     },
-                    icon: <IconPageBorders size={STACK_ICON} />,
+                    icon: <Fl name="shapeOutline" size={STACK_ICON} />,
                     label: t('ribbonPicBorder'),
                     tip: t('ribbonPicBorder'),
                   })}
@@ -5066,7 +4876,7 @@ export function Ribbon({
                 {keyDrop(
                   'picEffects',
                   true,
-                  <IconPictureEffects size={STACK_ICON} />,
+                  <Fl name="pictureEffects" size={STACK_ICON} />,
                   t('ribbonPicEffects'),
                   !onPictureEffects || !hasEffectTargets,
                   <EffectsMenu
@@ -5088,32 +4898,37 @@ export function Ribbon({
                 onClick={onPictureAltText}
               >
                 <span className="rb-big-icon">
-                  <IconAltText size={BIG} />
+                  <Og name="altText" size={BIG} />
                 </span>
                 <span>{t('ribbonPicAltText')}</span>
               </button>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupArrange')}
-              groupId="picArrange"
-              collapse={picFold('picArrange', <IconArrange size={20} />)}
-            >
+            <Group label={t('ribbonGroupArrange')} groupId="picArrange">
               <button
                 className="rb-big"
                 disabled={!hasDoc}
                 onClick={() => onCommand('selection-pane')}
               >
                 <span className="rb-big-icon">
-                  <IconSelectionPane size={BIG} />
+                  <Og name="arrangeSelectionPane" size={BIG} />
                 </span>
                 <span>{t('paneSelTitle')}</span>
               </button>
               <div className="rb-col">
                 {(
                   [
-                    [90, 'ribbonRotateRight', IconRotateRight],
-                    [-90, 'ribbonRotateLeft', IconRotateLeft],
+                    // Rotate Right 90° shares the Rotate menu's glyph (one action, its menu)
+                    [
+                      90,
+                      'ribbonRotateRight',
+                      <Og key="r" name="arrangeRotate" size={STACK_ICON} />,
+                    ],
+                    [
+                      -90,
+                      'ribbonRotateLeft',
+                      <Sg key="l" name="arrangeRotateLeft" size={STACK_ICON} />,
+                    ],
                   ] as const
                 ).map(([delta, key, Icon]) => (
                   <button
@@ -5122,7 +4937,7 @@ export function Ribbon({
                     disabled={!onPictureRotate || contextElementType !== 'picture'}
                     onClick={() => onPictureRotate?.(delta)}
                   >
-                    <Icon size={18} />
+                    {Icon}
                     <span>{t(key)}</span>
                   </button>
                 ))}
@@ -5130,8 +4945,8 @@ export function Ribbon({
               <div className="rb-col">
                 {(
                   [
-                    ['h', 'ribbonFlipH', IconObjFlipH],
-                    ['v', 'ribbonFlipV', IconObjFlipV],
+                    ['h', 'ribbonFlipH', 'flipHorizontal'],
+                    ['v', 'ribbonFlipV', 'flipVertical'],
                   ] as const
                 ).map(([axis, key, Icon]) => (
                   <button
@@ -5140,7 +4955,7 @@ export function Ribbon({
                     disabled={!onFlip || contextElementType !== 'picture'}
                     onClick={() => onFlip?.(axis)}
                   >
-                    <Icon size={18} />
+                    <Fl name={Icon} size={STACK_ICON} />
                     <span>{t(key)}</span>
                   </button>
                 ))}
@@ -5151,9 +4966,7 @@ export function Ribbon({
               {keyDrop(
                 'picCrop',
                 false,
-                <span className="ai-feature-icon" aria-hidden="true">
-                  <img src={iconCrop} width={22} height={22} alt="" />
-                </span>,
+                <Og name="crop" size={BIG} />,
                 t('ribbonCrop'),
                 !onPictureCropCommand || !pictureOnly,
                 <CropMenu
@@ -5186,7 +4999,7 @@ export function Ribbon({
                 onClick={onToggleFormat}
               >
                 <span className="rb-big-icon">
-                  <IconPosition size={BIG} />
+                  <Sg name="formatPane" size={BIG} />
                 </span>
                 <span>{t('ribbonFormatPane')}</span>
               </button>
@@ -5200,7 +5013,7 @@ export function Ribbon({
               onClick={() => onModel3dView?.(NO_ROTATION)}
             >
               <span className="rb-big-icon">
-                <Icon3d size={BIG} />
+                <Sg name="model3dReset" size={BIG} />
               </span>
               <span>{t('ribbonModel3dReset')}</span>
             </button>
@@ -5213,7 +5026,8 @@ export function Ribbon({
                     disabled={!onModel3dView}
                     onClick={() => onModel3dView?.(rot)}
                   >
-                    <Icon3d size={18} />
+                    {/* each view its own cube, the face it turns to the camera lit */}
+                    <Sg name={MODEL3D_VIEW_GLYPH[label] ?? 'model3dFront'} size={STACK_ICON} />
                     <span>{t(label)}</span>
                   </button>
                 ))}
@@ -5222,14 +5036,14 @@ export function Ribbon({
           </Group>
         ) : tab === 'shapeFormat' ? (
           <>
-            <Group label={t('ribbonShapes')}>
+            <Group label={t('ribbonShapes')} groupId="shpInsert">
               <div className="rb-col rb-stack3">
                 <button
                   className="rb-small"
                   disabled={!hasDoc}
                   onClick={() => onPickShape('textbox')}
                 >
-                  <IconTextBox size={STACK_ICON} />
+                  <Og name="textBox" size={STACK_ICON} />
                   <span>{t('ribbonTextBox')}</span>
                 </button>
                 <div
@@ -5248,7 +5062,7 @@ export function Ribbon({
                         v === 'shpEdit' || galleryWasOpen.current ? null : 'shpEdit',
                       )
                     },
-                    icon: <IconShapes size={STACK_ICON} />,
+                    icon: <Sg name="editShape" size={STACK_ICON} />,
                     label: t('ribbonEditShape'),
                     tip: t('ribbonEditShape'),
                   })}
@@ -5289,6 +5103,7 @@ export function Ribbon({
                   {changeShapeOpen && (
                     <div className="rb-drop" onMouseDown={(e) => e.stopPropagation()}>
                       <ShapeGalleryContent
+                        ribbon
                         onPick={(prst) => {
                           setChangeShapeOpen(false)
                           onChangeShape?.(prst)
@@ -5300,7 +5115,7 @@ export function Ribbon({
                 {keyDrop(
                   'mergeShapes',
                   true,
-                  <IconMergeShapes size={STACK_ICON} />,
+                  <Fl name="mergeShapes" size={STACK_ICON} />,
                   t('ribbonMergeShapes'),
                   !onMergeShapes,
                   <div className="rb-menu">
@@ -5321,11 +5136,7 @@ export function Ribbon({
               </div>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupShapeStyle')}
-              groupId="shpStyles"
-              collapse={picFold('shpStyles', <IconShapeStyle size={20} />)}
-            >
+            <Group label={t('ribbonGroupShapeStyle')} groupId="shpStyles">
               {shapeStyleControl(false, !!onShapeStyle, t('ribbonQuickStyles'))}
               <div className="rb-col rb-stack3">
                 {shapeFillControl(true, !!onShapeFill, t('ribbonShapeFill'))}
@@ -5333,7 +5144,7 @@ export function Ribbon({
                 {keyDrop(
                   'shapeEffects',
                   true,
-                  <IconPictureEffects size={STACK_ICON} />,
+                  <Fl name="pictureEffects" size={STACK_ICON} />,
                   t('ribbonShapeEffects'),
                   !onShapeEffects || !hasEffectTargets,
                   <EffectsMenu
@@ -5348,26 +5159,22 @@ export function Ribbon({
               </div>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupWordArt')}
-              groupId="shpWordArt"
-              collapse={picFold('shpWordArt', <IconWordArt size={20} />)}
-            >
+            <Group label={t('ribbonGroupWordArt')} groupId="shpWordArt">
               <div className="rb-col rb-stack3">
                 {keyDrop(
                   'textFill',
                   true,
-                  <IconTextFill size={STACK_ICON} />,
+                  <Og name="fontColor" size={STACK_ICON} />,
                   t('ribbonTextFill'),
                   !shapeTextTarget,
                   <ColorPicker
                     value={null}
                     strings={colorStrings}
-                    onPick={(hex) => {
+                    onPick={(hex, theme) => {
                       if (!hex) return
                       setInsertDrop(null)
-                      if (editing) onTextColor(hex)
-                      else onElementTextColor(hex)
+                      if (editing) onTextColor(hex, theme)
+                      else onElementTextColor(hex, theme)
                     }}
                   />,
                   true,
@@ -5375,7 +5182,7 @@ export function Ribbon({
                 {keyDrop(
                   'textOutline',
                   true,
-                  <IconWordArt size={STACK_ICON} />,
+                  <Sg name="textOutline" size={STACK_ICON} />,
                   t('ribbonTextOutline'),
                   !onTextOutline || !shapeTextTarget,
                   <div className="rb-menu">
@@ -5416,7 +5223,7 @@ export function Ribbon({
                 {keyDrop(
                   'textEffects',
                   true,
-                  <IconTextEffects size={STACK_ICON} />,
+                  <Og name="textEffects" size={STACK_ICON} />,
                   t('ribbonTextEffects'),
                   !onTextEffects || !shapeTextTarget,
                   <EffectsMenu
@@ -5446,22 +5253,18 @@ export function Ribbon({
                 onClick={onObjectAltText}
               >
                 <span className="rb-big-icon">
-                  <IconAltText size={BIG} />
+                  <Og name="altText" size={BIG} />
                 </span>
                 <span>{t('ribbonPicAltText')}</span>
               </button>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupArrange')}
-              groupId="shpArrange"
-              collapse={picFold('shpArrange', <IconArrange size={20} />)}
-            >
+            <Group label={t('ribbonGroupArrange')} groupId="shpArrange">
               <div className="rb-col rb-stack3">
                 {keyDrop(
                   'shpForward',
                   true,
-                  <IconBringForward size={STACK_ICON} />,
+                  <Og name="arrangeForward" size={STACK_ICON} />,
                   t('appCtxBringForward'),
                   !hasDoc,
                   arrangeRows([arrangeRow('bring-forward'), arrangeRow('bring-to-front')]),
@@ -5469,7 +5272,7 @@ export function Ribbon({
                 {keyDrop(
                   'shpBackward',
                   true,
-                  <IconSendBackward size={STACK_ICON} />,
+                  <Og name="arrangeBackward" size={STACK_ICON} />,
                   t('appCtxSendBackward'),
                   !hasDoc,
                   arrangeRows([arrangeRow('send-backward'), arrangeRow('send-to-back')]),
@@ -5480,7 +5283,7 @@ export function Ribbon({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onCommand('selection-pane')}
                 >
-                  <IconSelectionPane size={STACK_ICON} />
+                  <Og name="arrangeSelectionPane" size={STACK_ICON} />
                   <span>{t('paneSelTitle')}</span>
                 </button>
               </div>
@@ -5488,7 +5291,7 @@ export function Ribbon({
                 {keyDrop(
                   'shpReorder',
                   true,
-                  <IconArrange size={STACK_ICON} />,
+                  <Fl name="reorderObjects" size={STACK_ICON} />,
                   t('ribbonReorderObjects'),
                   !hasDoc,
                   arrangeRows(REORDER_ROWS),
@@ -5496,7 +5299,7 @@ export function Ribbon({
                 {keyDrop(
                   'shpAlign',
                   true,
-                  <IconObjAlignLeft size={STACK_ICON} />,
+                  <Og name="arrangeAlign" size={STACK_ICON} />,
                   t('ribbonAlignMenu'),
                   !hasDoc,
                   <div className="rb-menu rb-menu-wide" data-rb-menu="" onKeyDown={onMenuArrowKeys}>
@@ -5519,7 +5322,7 @@ export function Ribbon({
                 {keyDrop(
                   'shpGroup',
                   true,
-                  <IconObjGroup size={STACK_ICON} />,
+                  <Og name="arrangeGroup" size={STACK_ICON} />,
                   t('appCtxGroup'),
                   !hasDoc,
                   arrangeRows([arrangeRow('group'), arrangeRow('regroup'), arrangeRow('ungroup')]),
@@ -5529,7 +5332,7 @@ export function Ribbon({
                 {keyDrop(
                   'shpRotate',
                   true,
-                  <IconRotateRight size={STACK_ICON} />,
+                  <Og name="arrangeRotate" size={STACK_ICON} />,
                   t('appCtxRotate'),
                   !hasDoc,
                   arrangeRows(ROTATE_ROWS),
@@ -5537,11 +5340,7 @@ export function Ribbon({
               </div>
             </Group>
             <div className="ribbon-sep" />
-            <Group
-              label={t('ribbonGroupSize')}
-              groupId="shpSize"
-              collapse={picFold('shpSize', <IconPosition size={20} />)}
-            >
+            <Group label={t('ribbonGroupSize')} groupId="shpSize">
               <PictureSizeFields
                 box={contextObject?.box ?? null}
                 scale={contextObject?.scale ?? 1}
@@ -5561,7 +5360,7 @@ export function Ribbon({
                 onClick={onToggleFormat}
               >
                 <span className="rb-big-icon">
-                  <IconPosition size={BIG} />
+                  <Sg name="formatPane" size={BIG} />
                 </span>
                 <span>{t('ribbonFormatPane')}</span>
               </button>
@@ -5569,6 +5368,7 @@ export function Ribbon({
           </>
         ) : null}
       </div>
+      <RibbonEdgeScroll />
     </div>
   )
 }

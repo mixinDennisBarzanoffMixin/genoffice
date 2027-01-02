@@ -18,11 +18,12 @@ test.describe('html editor', () => {
       await expect(editorTab).toHaveClass(/active/)
 
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       await expect(editorPage.locator('.preview-frame')).toBeVisible()
       // blank document: the AI panel offers the design / write intent cards and swaps its starters
       const copilot = editorPage.locator('.copilot')
-      if (!(await copilot.isVisible())) await editorPage.locator('.ai-rail').click()
+      // collapsed, the panel leaves no rail: the ribbon's Genspark AI button opens it
+      if (!(await copilot.isVisible())) await editorPage.locator('.ribbon .ai-entry').click()
       const cards = copilot.getByRole('radio')
       await expect(cards).toHaveCount(2)
       await expect(cards.first()).toHaveAttribute('aria-checked', 'true')
@@ -59,7 +60,7 @@ test.describe('html editor', () => {
       await expect(editorTab).toContainText('page.html')
 
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       // preview is the default view; the source pane is shown on demand
       await expect(editorPage.locator('.pane-source')).toBeHidden()
       await editorPage.locator('.rb-view', { hasText: /Split/ }).click()
@@ -173,11 +174,51 @@ test.describe('html editor', () => {
     const { app } = launched
     try {
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       await editorPage.locator('.rb-view', { hasText: /Source/ }).click()
       await editorPage.locator('.source-editor .cm-content').click()
+      // what the page saw of the save, for a failure: this case fails now and then on Linux
+      // runners only, with no save status at all
+      const pageErrors: string[] = []
+      editorPage.on('pageerror', (err) => pageErrors.push(err.message))
+      editorPage.on('console', (msg) => {
+        if (msg.type() === 'error') pageErrors.push(msg.text())
+      })
+      await editorPage.evaluate(() => {
+        const seen: string[] = []
+        ;(window as unknown as { __saveSeen: string[] }).__saveSeen = seen
+        const at = () => `${Math.round(performance.now())}ms`
+        window.addEventListener(
+          'keydown',
+          (e) =>
+            seen.push(`${at()} key ${e.ctrlKey ? 'Ctrl+' : ''}${e.metaKey ? 'Meta+' : ''}${e.key}`),
+          true,
+        )
+        const bar = document.querySelector('.status-right')
+        const read = () => seen.push(`${at()} status "${bar?.textContent ?? ''}"`)
+        if (bar)
+          new MutationObserver(read).observe(bar, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+          })
+        read()
+      })
       await editorPage.keyboard.press('ControlOrMeta+s')
-      await expect(editorPage.locator('.status-save')).toHaveText(/Saved/)
+      const saved = expect(editorPage.locator('.status-save')).toHaveText(/Saved/)
+      await saved.catch(async (err: Error) => {
+        const state = await editorPage.evaluate(() => ({
+          seen: (window as unknown as { __saveSeen: string[] }).__saveSeen,
+          focused: document.hasFocus(),
+          active: `${document.activeElement?.tagName}.${document.activeElement?.className}`,
+          bars: [...document.querySelectorAll('.status-bar, [class*="notice"]')].map(
+            (el) => `${el.className}: ${el.textContent}`,
+          ),
+        }))
+        const onDisk = (await readFile(htmlPath, 'utf8')) === source ? 'unchanged' : 'changed'
+        err.message += `\nfile ${onDisk}; page errors ${JSON.stringify(pageErrors)}; ${JSON.stringify(state)}`
+        throw err
+      })
       expect(await readFile(htmlPath, 'utf8')).toBe(source)
     } finally {
       await closeAndSaveVideo(launched, 'html-identity-save')
@@ -197,12 +238,25 @@ test.describe('html editor', () => {
     const { app } = launched
     try {
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       const toggle = editorPage.locator('.ribbon .ai-entry').first()
       // the panel state is remembered; normalize to closed first
       if (await editorPage.locator('.copilot').isVisible()) await toggle.click()
       await expect(editorPage.locator('.copilot')).toBeHidden()
-      await editorPage.locator('.ai-rail').click()
+      // collapsed, the panel leaves no rail behind (its dock takes no width);
+      // the ribbon entry brings it back
+      await expect
+        .poll(async () => (await editorPage.locator('.ai-dock').boundingBox())?.width ?? 0)
+        .toBe(0)
+      await toggle.click()
+      await expect(editorPage.locator('.copilot')).toBeVisible()
+      // with the ⌄ menu open, the glyph half still toggles the panel and takes the menu with it
+      await editorPage.locator('.rb-ai-split .rb-big-split-caret').click()
+      await expect(editorPage.locator('.rb-ai-menu')).toBeVisible()
+      await toggle.click()
+      await expect(editorPage.locator('.rb-ai-menu')).toHaveCount(0)
+      await expect(editorPage.locator('.copilot')).toBeHidden()
+      await toggle.click()
       await expect(editorPage.locator('.copilot')).toBeVisible()
       // the panel's right border is the divider to the canvas: it must not be clipped by the dock
       await expect
@@ -245,24 +299,23 @@ test.describe('html editor', () => {
       await toggle.click()
       await expect(editorPage.locator('.ai-msg-user')).toContainText('Rename the heading')
 
-      // page-wide AI entries: Theme opens a direction menu, a pick sends the instruction
-      // (or parks it in the composer while a run is still busy); Summarize sends right away
-      await editorPage
-        .locator('.ribbon')
-        .getByRole('button', { name: /^Theme$/ })
-        .click()
-      const themeMenu = editorPage.locator('.rb-menu')
+      // page-wide AI actions sit under the Genspark AI split's ⌄ (as on the Docs ribbon):
+      // Theme flies out its directions, a pick sends the instruction (or parks it in the
+      // composer while a run is still busy); Summarize sends right away
+      const aiCaret = editorPage.locator('.rb-ai-split .rb-big-split-caret')
+      await aiCaret.click()
+      const aiMenu = editorPage.locator('.rb-ai-menu')
+      await aiMenu.getByRole('menuitem', { name: /^Theme$/ }).hover()
+      const themeMenu = editorPage.locator('.rb-submenu')
       await expect(themeMenu.getByRole('menuitem')).toHaveCount(5)
       await themeMenu.getByRole('menuitem', { name: /Minimal/ }).click()
-      await expect(themeMenu).toBeHidden()
+      await expect(aiMenu).toBeHidden()
       const instructionText = async () =>
         (await editorPage.locator('.ai-msg-user').last().textContent()) +
         (await editorPage.locator('.copilot textarea').inputValue())
       await expect.poll(instructionText).toMatch(/Minimal/)
-      await editorPage
-        .locator('.ribbon')
-        .getByRole('button', { name: /^AI Summarize$/ })
-        .click()
+      await aiCaret.click()
+      await aiMenu.getByRole('menuitem', { name: /^AI Summarize$/ }).click()
       await expect.poll(instructionText).toMatch(/Summarize/)
     } finally {
       await closeAndSaveVideo(launched, 'html-ai-panel')
@@ -284,7 +337,7 @@ test.describe('html editor', () => {
     const { app } = launched
     try {
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       const frame = editorPage.frameLocator('.preview-frame')
       // the breadcrumb is a source-side affordance: it only renders in the split and source views
       await expect(editorPage.locator('.crumbs')).toHaveCount(0)
@@ -418,17 +471,17 @@ test.describe('html editor', () => {
 
       // Present → In this tab hides the editing chrome and links work; Exit returns to Edit
       await editorPage
-        .locator('.ribbon-body')
+        .locator('[data-ribbon-body]')
         .getByRole('button', { name: /Present/ })
         .click()
       await editorPage
         .locator('.rb-menu')
         .getByRole('menuitem', { name: /In this tab/ })
         .click()
-      await expect(editorPage.locator('.ribbon-body')).toBeHidden()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeHidden()
       await expect(editorPage.locator('.present-exit')).toBeVisible()
       await editorPage.locator('.present-exit').click()
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
 
       await editorPage.keyboard.press('ControlOrMeta+s')
       await expect(editorPage.locator('.status-save')).toHaveText(/Saved/)
@@ -456,14 +509,20 @@ test.describe('html editor', () => {
     const { app } = launched
     try {
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       const frame = editorPage.frameLocator('.preview-frame')
       const undoBtn = editorPage.locator('.ribbon').getByRole('button', { name: /^Undo$/ })
       await expect(frame.locator('p.note')).toHaveText('Beta')
       await expect(undoBtn).toBeDisabled()
 
-      // Delete inside the frame removes the element; the frame reloads without it
-      await frame.locator('p.note').click()
+      // Delete inside the frame removes the element; the frame reloads without it.
+      // The host drops a key from the frame until it holds the selection. Right after
+      // the frame has loaded, a click on it can still go to the page around it, so
+      // click until the element is selected.
+      await expect(async () => {
+        await frame.locator('p.note').click()
+        await expect(editorPage.locator('.hx-float')).toBeVisible({ timeout: 2_000 })
+      }).toPass({ timeout: 15_000 })
       await frame.locator('body').press('Delete')
       await expect(frame.locator('p.note')).toHaveCount(0)
       await expect(undoBtn).toBeEnabled()

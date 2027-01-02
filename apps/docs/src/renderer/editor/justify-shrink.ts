@@ -3,10 +3,26 @@ import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { rangeSlot } from '../dom-range'
-import { DeferredMeasure, SettledParagraphCache, noteFloatTransaction } from './settled-measure'
+import {
+  DeferredMeasure,
+  SettledParagraphCache,
+  ViewMemories,
+  domAtWithin,
+  noteFloatTransaction,
+} from './settled-measure'
 import { applyDecorations, planDecorations } from './shrink-decorations'
-import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
-import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './cjk-punct-shrink'
+import {
+  PHASED_CONTENT_LANDED_EVENT,
+  PHASED_CONTENT_SETTLED_EVENT,
+  isPhasedContentPending,
+  isPhasedMeasureHeld,
+  phasedStream,
+} from '../phased-content'
+import {
+  DOC_CSS_COMMITTED_EVENT,
+  WRAP_WIDTHS_COMMITTED_EVENT,
+  wrapWidthBlocksOf,
+} from './cjk-punct-shrink'
 
 /**
  * Word 2013+ (settings compatibilityMode >= 15) justified line breaking pulls
@@ -253,6 +269,18 @@ export function sameLine(
   return overlap > Math.min(a.bottom - a.top, b.bottom - b.top) / 2
 }
 
+interface ViewMemory {
+  results: SettledParagraphCache<MeasuredShrink[]>
+  domWidth: number
+}
+const memories = new ViewMemories<ViewMemory>(() => ({
+  results: new SettledParagraphCache<MeasuredShrink[]>(
+    (r, d) => r.map((s) => ({ ...s, from: s.from + d, to: s.to + d })),
+    (r) => r.length === 0,
+  ),
+  domWidth: -1,
+}))
+
 class JustifyShrinkView {
   private lastSig = ''
   private seenSigs = new Set<string>()
@@ -263,11 +291,7 @@ class JustifyShrinkView {
   private retryRaf = 0
   private retries = 0
   private resizeObserver?: ResizeObserver
-  private lastDomWidth = -1
-  private results = new SettledParagraphCache<MeasuredShrink[]>(
-    (r, d) => r.map((s) => ({ ...s, from: s.from + d, to: s.to + d })),
-    (r) => r.length === 0,
-  )
+  private mem: ViewMemory
   private onFontsLoaded = () => {
     this.invalidate()
     this.measure()
@@ -277,8 +301,31 @@ class JustifyShrinkView {
     this.invalidate()
     this.measure()
   }
-  private onPhasedSettled = () => {
-    this.invalidate()
+  /** a pass over the streaming tail ran; how many of them a layout input then
+   *  threw away. Twice and the widths are still landing with every pagination
+   *  pass (columns): the rest waits for the settled event */
+  private streamMeasured = false
+  private streamWasted = 0
+  private stream = -1
+  // the paragraphs measured while the tail streamed keep their results
+  private onPhasedContent = (event: Event) => {
+    const landed = event.type === PHASED_CONTENT_LANDED_EVENT
+    if (this.stream !== phasedStream()) this.streamWasted = 0
+    this.stream = phasedStream()
+    if (landed && this.streamWasted >= 2) return
+    this.streamMeasured = landed
+    if (!landed) this.mem.results.restartRounds()
+    if (!landed) this.mem.results.forgetLateRewrapped(this.view.state.doc)
+    this.afterTyping = false
+    this.restartConvergence()
+    this.measure()
+  }
+  private onWrapWidths = (event: Event) => {
+    const blocks = wrapWidthBlocksOf(event)
+    if (!blocks) return this.onDocCss()
+    this.mem.results.forgetWithin(blocks)
+    this.afterTyping = false
+    this.restartConvergence()
     this.measure()
   }
 
@@ -286,16 +333,18 @@ class JustifyShrinkView {
     private view: EditorView,
     private storage: JustifyShrinkStorage,
   ) {
+    this.mem = memories.claim(view, this)
     this.measure()
     document.fonts?.addEventListener('loadingdone', this.onFontsLoaded)
     document.addEventListener(DOC_CSS_COMMITTED_EVENT, this.onDocCss)
-    document.addEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onDocCss)
-    document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
+    document.addEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onWrapWidths)
+    document.addEventListener(PHASED_CONTENT_LANDED_EVENT, this.onPhasedContent)
+    document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedContent)
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
         const w = this.view.dom.offsetWidth
-        if (w === this.lastDomWidth) return
-        this.lastDomWidth = w
+        if (w === this.mem.domWidth) return
+        this.mem.domWidth = w
         this.invalidate()
         this.measure()
       })
@@ -305,8 +354,12 @@ class JustifyShrinkView {
 
   /** layout input changed (resize, fonts): every paragraph re-measures */
   private invalidate() {
+    if (this.streamMeasured && isPhasedContentPending()) {
+      this.streamMeasured = false
+      this.streamWasted++
+    }
     this.afterTyping = false
-    this.results.clear()
+    this.mem.results.clear()
     this.restartConvergence()
   }
 
@@ -337,11 +390,13 @@ class JustifyShrinkView {
   destroy() {
     document.fonts?.removeEventListener('loadingdone', this.onFontsLoaded)
     document.removeEventListener(DOC_CSS_COMMITTED_EVENT, this.onDocCss)
-    document.removeEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onDocCss)
-    document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
+    document.removeEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onWrapWidths)
+    document.removeEventListener(PHASED_CONTENT_LANDED_EVENT, this.onPhasedContent)
+    document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedContent)
     this.resizeObserver?.disconnect()
     if (this.retryRaf) cancelAnimationFrame(this.retryRaf)
     this.afterEdit.cancel()
+    memories.release(this.view, this)
   }
 
   private scheduleRetry() {
@@ -360,8 +415,8 @@ class JustifyShrinkView {
       this.retryRaf = 0
     }
     const { view } = this
-    // a streamed tail is still landing: measured once, when it has (settled event)
-    if (isPhasedContentPending()) return
+    // a streamed tail is still landing: measured when the landed and settled events ask
+    if (isPhasedMeasureHeld()) return
     // PDF export parks the editor subtree (.app.pv-exporting); any layout
     // read here would force the parked document to re-lay out per print chunk
     if (view.dom.closest('.app.pv-exporting')) {
@@ -391,7 +446,7 @@ class JustifyShrinkView {
 
     const shrinks: MeasuredShrink[] = []
     let measurable = paras.length === 0
-    const measuredAll = this.results.measureAll(
+    const measuredAll = this.mem.results.measureAll(
       view,
       paras,
       (para, el) => this.measureParagraph(para.node, para.pos, el),
@@ -502,9 +557,10 @@ class JustifyShrinkView {
     const styleCache = new Map<Element, number>()
     // a space starts where the previous word ended: the DOM is static within a pass
     const domCache = new Map<number, { node: Node; offset: number }>()
+    const resolve = domAtWithin(view, node, pos, el)
     const domAt = (p: number) => {
       let d = domCache.get(p)
-      if (!d) domCache.set(p, (d = view.domAtPos(p)))
+      if (!d) domCache.set(p, (d = resolve(p)))
       return d
     }
     const spaceGap = (t: Extract<Token, { kind: 'space' }>): ShrinkGap => {

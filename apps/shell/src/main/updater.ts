@@ -533,11 +533,25 @@ function manualDownloadUrlFor(info: UpdateInfo): string | null {
 }
 
 let started = false
-// version the user declined this session — don't nag again until next launch
+// version the user declined; not offered again by a background check until the snooze runs out
 let dismissedVersion: string | null = null
+
+/** A declined version stays quiet this long, across restarts (genoffice#3324). */
+export const DISMISS_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000
+
+export interface DismissedUpdate {
+  version: string
+  at: number
+}
+
+/** Where the declined version is kept between runs. */
+export interface DismissedUpdateStore {
+  read: () => DismissedUpdate | null
+  write: (dismissed: DismissedUpdate | null) => void
+}
 // re-shows the GENOFFICE_FAKE_UPDATE window so the manual check is
 // exercisable in dev runs too
-let fakeShowAgain: (() => void) | null = null
+let fakeShowAgain: ((userAsked?: boolean) => void) | null = null
 let manualCheckInFlight = false
 // set by initAutoUpdater; drops the download state of the channel being left
 let resetDownloadFlow: (() => void) | null = null
@@ -615,7 +629,7 @@ export async function checkForUpdatesNow(): Promise<void> {
   try {
     const lang = getUiLang()
     if (fakeShowAgain) {
-      fakeShowAgain()
+      fakeShowAgain(true)
       return
     }
     if (!updaterActive) {
@@ -673,9 +687,14 @@ export function initAutoUpdater(
   /** Settings › "Install updates silently" (off by default): a background check
    *  downloads the package quietly and installs it on quit instead of opening the card */
   silentInstallEnabled: () => boolean = () => false,
+  dismissedStore: DismissedUpdateStore | null = null,
 ): void {
   if (started) return
   started = true
+  const saved = dismissedStore?.read() ?? null
+  const savedAge = saved ? Date.now() - saved.at : 0
+  // a clock set back must not snooze forever
+  if (saved && savedAge >= 0 && savedAge < DISMISS_SNOOZE_MS) dismissedVersion = saved.version
   setUpdateParentWindow(getWindow)
 
   // dev preview of the update window with a simulated download
@@ -799,6 +818,9 @@ export function initAutoUpdater(
     },
     onLater: () => {
       dismissedVersion = latestSeenVersion
+      if (latestSeenVersion !== null) {
+        dismissedStore?.write({ version: latestSeenVersion, at: Date.now() })
+      }
       closeUpdateWindow()
     },
     onOpenDownload: () => {
@@ -826,7 +848,9 @@ export function initAutoUpdater(
       // (a background recheck stays quiet)
       if (manualCheckInFlight && !isUpdateWindowOpen()) {
         const version = latestSeenVersion ?? info.version
-        showUpdateWindow(getWindow(), { ...initialState(version), phase, percent }, actions)
+        showUpdateWindow(getWindow(), { ...initialState(version), phase, percent }, actions, {
+          userAsked: true,
+        })
       }
       return
     }
@@ -852,7 +876,9 @@ export function initAutoUpdater(
     // in-progress download or a terminal 'manual' fallback back to the
     // "Update Now" offer
     if (sameVersionRecheck && isUpdateWindowOpen()) return
-    showUpdateWindow(getWindow(), { ...initialState(info.version), phase, percent }, actions)
+    showUpdateWindow(getWindow(), { ...initialState(info.version), phase, percent }, actions, {
+      userAsked: manualCheckInFlight,
+    })
   })
 
   autoUpdater.on('download-progress', (progress) => {
@@ -915,6 +941,7 @@ function initFakeUpdate(getWindow: () => BrowserWindow | null, version: string):
       log('[fake] open download page requested')
     },
   }
-  fakeShowAgain = () => showUpdateWindow(getWindow(), initialState(version), actions)
+  fakeShowAgain = (userAsked = false) =>
+    showUpdateWindow(getWindow(), initialState(version), actions, { userAsked })
   setTimeout(() => fakeShowAgain?.(), 1500)
 }

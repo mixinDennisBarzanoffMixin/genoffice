@@ -3,9 +3,9 @@
  * small layout components, and the RibbonTabCtx bundle handed to the
  * extracted tab components.
  */
+import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import type { Dispatch, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react'
 import type {
-  AnimDirection,
   AnimEffectKind,
   AnimTrigger,
   AnimationItem,
@@ -13,6 +13,7 @@ import type {
   EditTableStyleOp,
   GetLayoutsResult,
   GradientFillSpec,
+  SchemeFillSpec,
   InsertKind,
   TransitionInfo,
   PictureFormatPatch,
@@ -26,7 +27,7 @@ import type {
 import type { InkTool } from '../ink'
 import type { EraserKind } from '../ink-erase'
 import type { InkPreset } from '../ink-presets'
-import type { WordArtPreset } from '@genoffice/ui'
+import type { ThemeColorPick, WordArtPreset } from '@genoffice/ui'
 import type { EffectPaneSection } from '../effect-presets'
 import type { ChartPresetDef, IconDef, SmartArtDef } from '../insert-presets'
 import type { ZoomMode } from '../zoom-actions'
@@ -40,9 +41,14 @@ import type { DiagramNode, SmartArtPick } from '../smartart-design'
 import type { CommandId } from '../../shared/commands'
 import type { ArrangeState } from '../commands/arrange-menu'
 import type { AnimSequence } from '../animation-actions'
+import type { AnimSelectionText } from '../anim-gallery'
+import type { AnimOptionPatch } from '../anim-effect-options'
+import type { PathDrawKind } from '../motion-path-edit'
 import type { CropCommand } from '../picture-format-actions'
 import type { PictureEffectHost } from './RibbonPictureMenus'
+import { FL_BIG, FL_STACK } from '@genoffice/ui/ribbon-metrics'
 import { useI18n } from '../i18n/locale'
+import type { TextFmtState } from '../text-fmt-state'
 import { layoutLabel } from '../layout-names'
 import { TEXT_DIRECTIONS } from '../text-direction'
 
@@ -65,6 +71,7 @@ export type InsertDropKey =
   | 'copy'
   | 'columns'
   | 'saAddShape'
+  | 'saBranch'
   | 'saLayouts'
   | 'saColors'
   | 'saStyles'
@@ -82,6 +89,7 @@ export type InsertDropKey =
   | 'picColor'
   | 'picArtistic'
   | 'picChange'
+  | 'picQuality'
   | 'picCrop'
   | 'picReset'
   | 'picStyles'
@@ -102,10 +110,16 @@ export type InsertDropKey =
   | 'textDirection'
   | 'alignText'
   | 'convertSmartArt'
+  | 'aiActions'
+  | 'variants'
+  | 'bulletLib'
+  | 'numberLib'
+  | 'themesMore'
 
-export const BIG = 28
-/** glyph size of a stacked small row: what `.rb-small svg` paints */
-export const STACK_ICON = 14
+/** big buttons: Office's 32px glyph (@genoffice/ui ribbon-metrics FL_BIG) */
+export const BIG = FL_BIG
+/** glyph size of a stacked small row and of a menu row: 16px (FL_STACK) */
+export const STACK_ICON = FL_STACK
 
 export type FormatCmd =
   | 'bold'
@@ -182,21 +196,26 @@ export const RIBBON_SHAPE_STYLES: ShapeStylePreset[] = [
   ...STYLE_ACCENTS.map((c) => ({ fill: '#FFFFFF', stroke: c, dash: 'dash' })),
 ]
 
-/** Thin dropdown chevron (replaces the ▾ text glyph) */
+/**
+ * The ribbon's ⌄, as on the Docs band: Word for Mac's 6 x 4px
+ * chevron on a ~1.5px line (CARET_WIDTH / CARET_HEIGHT in
+ * @genoffice/ui/ribbon-metrics) — a 10.1 x 6 unit chevron on a 3.2 unit line
+ * in an 11px box. Its darker caret ink is the stylesheet's.
+ */
 export function RbCaret() {
   return (
     <svg
       className="rb-caret"
-      width="10"
-      height="10"
+      width="11"
+      height="11"
       viewBox="0 0 24 24"
       fill="none"
       aria-hidden="true"
     >
       <path
-        d="M5.5 9.25 12 15.75l6.5-6.5"
+        d="M6.94 8.98 12 15.02 17.06 8.98"
         stroke="currentColor"
-        strokeWidth="2.6"
+        strokeWidth="3.2"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -304,74 +323,41 @@ export type RibbonPanelKey =
   | 'arrange'
   | 'insert'
   | 'chart'
-  | 'collapse'
   | 'pen'
   | 'slideShow'
   | 'record'
 
 /** Ribbon popups are mutually exclusive: a trigger closes every sibling popup
  *  on mousedown, before its own click-toggle runs. A trigger rendered inside
- *  another popup (collapse flyout, paragraph panel) keeps its anchor open —
- *  closing it would unmount the popup being opened. */
+ *  another popup (the paragraph panel) keeps its anchor open: closing it would
+ *  unmount the popup being opened. */
 export function closeSiblingPanels(
   e: ReactMouseEvent<HTMLElement>,
   closePanels: (keep: RibbonPanelKey[]) => void,
   own: RibbonPanelKey,
 ): void {
   const nested = e.currentTarget.closest('.rb-drop') != null
-  closePanels(nested ? [own, 'collapse', 'para'] : [own])
+  closePanels(nested ? [own, 'para'] : [own])
 }
 
 export function Group({
   label,
   children,
   groupId,
-  collapse,
+  icon,
 }: {
+  /** what the group is called once it folds into one button */
   label: string
   children: ReactNode
-  /** identity for width measurement + collapse bookkeeping */
+  /** identity for the tab's fit order (ribbon-fit.ts) */
   groupId?: string
-  /** present on collapsible groups; `collapsed` switches to the dropdown form */
-  collapse?: { collapsed: boolean; open: boolean; onToggle: () => void; icon: ReactNode }
+  /** the folded button's glyph; by default the group's first one */
+  icon?: ReactNode
 }) {
-  if (collapse?.collapsed) {
-    return (
-      <div className="ribbon-group" data-rbgroup={groupId}>
-        <div className="ribbon-group-items">
-          <div className="rb-drop-wrap">
-            <button
-              className={`rb-big ${collapse.open ? 'active' : ''}`}
-              data-tip={label}
-              onMouseDown={(e) => {
-                // opening the folded group leaves the caret in the text being edited
-                e.preventDefault()
-                e.stopPropagation()
-              }}
-              onClick={collapse.onToggle}
-            >
-              <span className="rb-big-icon">
-                {collapse.icon}
-                <RbCaret />
-              </span>
-              <span>{label}</span>
-            </button>
-            {collapse.open && (
-              <div className="rb-drop rb-collapse-panel" onMouseDown={(e) => e.stopPropagation()}>
-                {children}
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="ribbon-group-label">{label}</div>
-      </div>
-    )
-  }
   return (
-    <div className="ribbon-group" data-rbgroup={groupId}>
-      <div className="ribbon-group-items">{children}</div>
-      <div className="ribbon-group-label">{label}</div>
-    </div>
+    <RibbonGroup id={groupId ?? label} label={label} icon={icon}>
+      {children}
+    </RibbonGroup>
   )
 }
 
@@ -459,7 +445,7 @@ export interface Props {
   /** Format painter button double click (enters continuous mode) */
   onFormatBrushDoubleClick: () => void
   /** Editing: selection font color (execCommand) */
-  onTextColor: (hex: string) => void
+  onTextColor: (hex: string, theme?: ThemeColorPick) => void
   /** Font group display: font/size of the current selection (editing) or aggregated from selected elements' text (null with no document) */
   curFontFamily: string | null
   curFontSizePt: number | null
@@ -471,6 +457,10 @@ export interface Props {
   curAlign: 'left' | 'center' | 'right' | 'justify' | null
   /** Effective base direction of the selection's paragraphs (null = mixed/no text, nothing highlighted) */
   curRtl: boolean | null
+  /** Bold / Italic / Underline / Strikethrough / Super- / Subscript in force (pressed plates); null = nothing pressed */
+  curTextFmt?: TextFmtState | null
+  /** a Font-row toggle ran while editing: re-read the pressed states */
+  onTextFmtChanged?: () => void
   /** Editing: change the selection's font / set size (pt) */
   onFontFamily: (family: string) => void
   onFontSize: (pt: number) => void
@@ -483,7 +473,7 @@ export interface Props {
   /** B/I/U element-level toggle (when selected but not editing) */
   onTextToggle: (kind: 'bold' | 'italic' | 'underline') => void
   /** Element-level font color (selected but not editing; editing goes through onTextColor) */
-  onElementTextColor: (hex: string) => void
+  onElementTextColor: (hex: string, theme?: ThemeColorPick) => void
   /** Open the find/replace panel (⌘F) */
   onFindReplace: () => void
   /** Animation "by paragraph" toggle (entrance effects split into one per paragraph) */
@@ -537,15 +527,19 @@ export interface Props {
   // ── Animations tab ─────────────────────────────────────────────────────
   /** Selected shape's current animation effect (gallery highlight; null when no selection/no animation) */
   selectedAnimEffect: AnimEffectKind | null
+  /** Effects are selected in the Animation Pane: a gallery pick replaces them, with or without a shape selected */
+  animRowsSelected?: boolean
   /** Selection is a single video/audio shape (enables the Media effects, PowerPoint shows them only then) */
   selectionIsMedia: boolean
+  /** The selection's text as the effect galleries see it: text-only effects are listed by it */
+  selectionAnimText: AnimSelectionText
   /** Animation bound to the timing controls (animation pane selection first, else the selected shape's last one) */
   timingAnim: AnimationItem | null
-  /** Apply an animation to the selected shape (replacing its existing ones); 'none' removes all its animations */
-  onApplyAnimation: (effect: AnimEffectKind | 'none') => void
+  /** Several pane rows are selected and differ in these: the control is shown empty */
+  timingMixed?: { trigger: boolean; durationMs: boolean; delayMs: boolean; triggerId?: boolean }
+  /** A gallery effect for the selected shape: added to its own, or replacing them when an effect is selected in the pane */
+  onApplyAnimation: (effect: AnimEffectKind) => void
   /** Hover preview: play the effect on the selection without applying it; null path = plain effect */
-  onAnimHoverPreview: (effect: AnimEffectKind, motionPath?: string) => void
-  onAnimHoverEnd: () => void
   /** Append one animation to the selected shape (stacking on existing ones, PowerPoint "Add Animation") */
   onAddAnimation: (effect: AnimEffectKind) => void
   /** Append one motion-path animation to the selected shape (moves along a preset path) */
@@ -553,18 +547,25 @@ export interface Props {
   /** Effect Options: timingAnim, a path effect, takes another path */
   onAnimMotionPath: (path: string) => void
   onAnimReversePath: () => void
+  /** Effect Options > Origin: timingAnim's path stays on the slide (Locked) or goes with its object */
+  onAnimPathLocked: (locked: boolean) => void
+  /** Path Animation > Custom: draw a path on the slide for the one selected object */
+  onDrawMotionPath?: (kind: PathDrawKind) => void
+  /** the custom path being drawn */
+  pathDrawing: PathDrawKind | null
   /** Effect Options > Path > Edit Points: timingAnim's path shows its points on the slide */
   animPathEditing: boolean
   onAnimEditPath: () => void
   /** Told which tab is showing, each time it changes */
   onActiveTab?: (tab: string) => void
-  /** Change timingAnim's trigger/duration/delay */
-  onAnimTiming: (patch: {
-    trigger?: AnimTrigger
-    durationMs?: number
-    delayMs?: number
-    direction?: AnimDirection
-  }) => void
+  /** Change timingAnim's trigger/duration/delay, or one of its Effect Options */
+  onAnimTiming: (
+    patch: {
+      trigger?: AnimTrigger
+      durationMs?: number
+      delayMs?: number
+    } & AnimOptionPatch,
+  ) => void
   /** Trigger > On Click of: the object whose click plays timingAnim; null puts it back in the slide's order */
   onAnimTrigger: (triggerId: string | null) => void
   /** The slide's objects by their Selection Pane names */
@@ -700,8 +701,10 @@ export interface Props {
   onPictureTransparentColor?: () => void
   /** the Format pane on the picture's colour, transparency and artistic effect */
   onPictureOptions?: () => void
-  /** Picture Quality: the Compress Pictures dialog */
+  /** Picture Quality ▾ > Compress Pictures…: the dialog */
   onPictureCompress?: () => void
+  /** a selected shape is filled with a picture: Picture Format is offered beside Shape Format */
+  pictureFillSelected?: boolean
   /** Color Saturation, Color Tone and Artistic Effects on the selected pictures */
   pictureEffectHost?: PictureEffectHost
   /** Crop mode is live — the Crop button shows its selected state */
@@ -744,7 +747,7 @@ export interface Props {
   onEditPoints?: () => void
   /** Reroute Connectors; absent when no selected connector is joined to a shape */
   onRerouteConnectors?: () => void
-  /** Merge Shapes; absent unless two or more shapes with an outline are selected */
+  /** Merge Shapes; absent unless two or more shapes or pictures with an outline are selected */
   onMergeShapes?: (mode: MergeShapesMode) => void
   /** Text Effects on the text of the selected shapes */
   onTextEffects?: (effects: TextEffectsPatch) => void
@@ -777,7 +780,7 @@ export interface Props {
   /** Shape style preset: fill + outline applied together (dash absent = solid) */
   onShapeStyle?: (style: ShapeStylePreset) => void
   /** Shape fill: color ('none' clears the fill) or gradient */
-  onShapeFill?: (fill: string | GradientFillSpec) => void
+  onShapeFill?: (fill: string | GradientFillSpec | SchemeFillSpec) => void
   /** Shape picture/texture fill: stretch or tile onto the selection; source = bundled
       texture preset bytes (base64), absent = system picker */
   onShapeFillImage?: (mode: 'stretch' | 'tile', source?: { base64: string; ext: string }) => void
@@ -849,6 +852,8 @@ export interface RibbonTabCtx extends Pick<
   | 'curBulletChar'
   | 'curAlign'
   | 'curRtl'
+  | 'curTextFmt'
+  | 'onTextFmtChanged'
   | 'textBody'
   | 'canConvertSmartArt'
   | 'curFontFamily'
@@ -921,8 +926,6 @@ export interface RibbonTabCtx extends Pick<
   /** Quick Styles / Shape Fill / Shape Outline in their stacked Home form */
   homeShapeControls: ReactNode
   closePanels: (keep: RibbonPanelKey[]) => void
-  collapseOpen: string | null
-  collapsedGroups: string[]
   colorOpen: boolean
   commitFontDraft: () => void
   commitSizeDraft: () => void
@@ -935,8 +938,16 @@ export interface RibbonTabCtx extends Pick<
     title: string,
     content: ReactNode,
     disabled?: boolean,
+    /** lays out as a small row at the ribbon's `rows` step (ribbon-fit.ts) */
+    fitRow?: boolean,
   ) => ReactNode
-  fmtBtn: (cmd: FormatCmd, label: ReactNode, title: string, className?: string) => ReactNode
+  fmtBtn: (
+    cmd: FormatCmd,
+    label: ReactNode,
+    title: string,
+    className?: string,
+    pressed?: boolean,
+  ) => ReactNode
   fontOpen: boolean
   iconColor: string
   insertDrop: InsertDropKey | null
@@ -949,7 +960,6 @@ export interface RibbonTabCtx extends Pick<
   onCustomTextColor: (value: string) => void
   paraOpen: boolean
   setArrangeOpen: Dispatch<SetStateAction<boolean>>
-  setCollapseOpen: Dispatch<SetStateAction<string | null>>
   setColorOpen: Dispatch<SetStateAction<boolean>>
   setFontOpen: Dispatch<SetStateAction<boolean>>
   setIconColor: Dispatch<SetStateAction<string>>

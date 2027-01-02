@@ -1,12 +1,29 @@
+export {
+  GensparkPanel,
+  GensparkChat,
+  GensparkEmptyState,
+  GensparkComposer,
+  GensparkLoginButton,
+  GensparkRetryIcon,
+  GensparkMark,
+  IconSidebarCollapse,
+  IconNewChat,
+} from './GensparkPanel'
 export { shortFileError } from './file-error'
-export { AiPanelSideButton } from './AiPanelSideButton'
 export { AiComposer } from './AiComposer'
 export { AiQueueStrip } from './AiQueueStrip'
 export { useChatRunQueue, type ChatRunQueue, type QueuedChatMessage } from './chat-run-queue'
+export { useAiStreamScroll } from './ai-stream-scroll'
 export { AI_QUEUE_LABELS, type AiQueueStripLabels } from './strings-ai-queue'
 export { AI_SKILLS_LABELS, type AiSkillsLabels } from './strings-ai-skills'
 export { AiSkillsMenu, AiSkillChips, type AiSkillsMenuEntry } from './AiSkillsMenu'
-export { AiUsageChip, addTokenUsage, formatTokenCount, type AiTokenUsageView } from './AiUsageChip'
+export {
+  AiUsageChip,
+  addTokenUsage,
+  formatTokenCount,
+  usageTipLines,
+  type AiTokenUsageView,
+} from './AiUsageChip'
 export { AI_USAGE_LABELS, type AiUsageLabels } from './strings-ai-usage'
 export { AiScopeQuote, type AiScopeQuoteData } from './AiScopeQuote'
 export {
@@ -33,14 +50,18 @@ export {
 } from './ai-panel-prefs-store'
 export {
   ColorPicker,
+  ColorPickerThemeContext,
   THEME_COLORS,
   THEME_COLOR_SHADES,
   STANDARD_COLORS,
   type ColorPickerProps,
   type ColorPickerStrings,
   type ColorSwatch,
+  type ThemeColorPick,
+  type ThemePaletteCell,
 } from './color-picker'
 export { installScreenTips } from './screentip'
+export { installDialogDrag } from './dialog-drag'
 export {
   SentAttachments,
   truncateCardName,
@@ -63,7 +84,9 @@ export {
 } from './ai-panel-width'
 export {
   installPopoverDismiss,
+  pushEscapeLayer,
   useDismissablePopover,
+  useEscapeLayer,
   useEscapeToClose,
   type PopoverDismissOptions,
 } from './popover-dismiss'
@@ -89,6 +112,8 @@ export {
   type RibbonCollapseLabels,
   type RibbonDensity,
 } from './ribbon-collapse'
+export { RibbonEdgeScroll, ribbonEdges, type RibbonEdges } from './ribbon-edge-scroll'
+export { ribbonMotionRunning, withRibbonMotion, type RibbonMotionSpec } from './ribbon-fit-motion'
 export { AiTypingIndicator } from './AiTypingIndicator'
 export {
   hostAi,
@@ -102,9 +127,39 @@ export {
   type HostToolResult,
   type HostSkill,
 } from './host-ai'
-export { IconSend, IconStop, type IconProps } from './icons'
+export { AiRollbackButton, AiRolledBackNote } from './AiRollbackButton'
+export {
+  boundRollbackPoints,
+  markRolledBack,
+  settleRolledBack,
+  unmarkRolledBack,
+  type RollbackEntry,
+} from './ai-rollback-points'
+export {
+  AiWorkSession,
+  formatWorkDuration,
+  planWorkSessions,
+  type AiWorkSessionPlan,
+  type AiWorkStep,
+} from './AiWorkSession'
+export {
+  IconAiSpark,
+  IconComposerEnter,
+  IconComposerStop,
+  IconSend,
+  IconStop,
+  type IconProps,
+} from './icons'
+export { InkPenGlyph, type InkPenGlyphKind } from './ink-pen-glyph'
+export { InkPenBarrel } from './ink-pen-barrel'
 export { Markdown, type MarkdownNav } from './Markdown'
-export { FILE_NAV_SCHEME, createFileNav, fileNavHref, parseFileNavHref } from './file-nav'
+export {
+  FILE_NAV_SCHEME,
+  createFileNav,
+  fileNavHref,
+  parseFileNavHref,
+  type FileNavTarget,
+} from './file-nav'
 export { isSymbolFontFamily } from './symbol-fonts'
 export { suggestFileName, type SuggestFileNameOptions } from './ai-naming-client'
 export {
@@ -183,3 +238,4 @@ export { useRedactLabelField } from './use-redact-label'
 export type { RedactLabelField } from './use-redact-label'
 export { useScrollWindow } from './scroll-window'
 export { createImeEnterGuard, useImeEnterGuard, type ImeEnterGuard } from './ime-enter'
+export { IS_MAC_PLATFORM, isCommandKey } from './command-key'

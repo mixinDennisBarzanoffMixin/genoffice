@@ -1,5 +1,6 @@
 // Renderer code imports './layout-audit' by its own subpath: this entry pulls in pptx-engine (Node only).
 export * from './page-spec'
+export * from './page-draft'
 export * from './deck-spec'
 export * from './layout-containers'
 export * from './audit-deck'
@@ -11,3 +12,4 @@ export * from './outline'
 export * from './stage-check'
 export * from './prompts'
 export * from './deck-style'
+export * from './font-resolve'

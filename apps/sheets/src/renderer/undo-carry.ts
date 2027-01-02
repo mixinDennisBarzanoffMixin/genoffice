@@ -42,6 +42,10 @@ import type { UniverRuntime } from './univer-state'
 /// visual edit steps; its params are registry tokens resolving to closures.
 export const VISUAL_UNDO_COMMAND_ID = 'sheets.mutation.visual-edit-step'
 
+/// Clears or restores pictures in cells (cell-image-clear.ts); its params
+/// name pictures of the pre-save file, so it cannot be carried either.
+export const CELL_IMAGE_CLEAR_MUTATION = 'sheets.mutation.cell-image-clear'
+
 interface CarriedMutation {
   id: string
   params?: unknown
@@ -71,10 +75,14 @@ export function carriableSuffix<T extends CarriedUndoItem>(
   return items.slice(items.map(ends).lastIndexOf(true) + 1)
 }
 
-const drawn = (item: CarriedUndoItem) =>
-  [...item.undoMutations, ...item.redoMutations].some(
-    (mutation) => mutation.id === VISUAL_UNDO_COMMAND_ID,
-  )
+const holds = (id: string) => (item: CarriedUndoItem) =>
+  [...item.undoMutations, ...item.redoMutations].some((mutation) => mutation.id === id)
+
+/// The step takes a picture out of its cell, or puts it back.
+export const clearedPicture = holds(CELL_IMAGE_CLEAR_MUTATION)
+
+const redrew = holds(VISUAL_UNDO_COMMAND_ID)
+const drawn = (item: CarriedUndoItem) => redrew(item) || clearedPicture(item)
 
 /// Deep plain-data clone that (a) rewrites every string equal to the old
 /// unitId, and (b) inlines cell style references: a property named `s`
@@ -147,14 +155,24 @@ function undoRedoService(runtime: UniverRuntime): UndoRedoServiceInternals {
   return runtime.univer.__getInjector().get<UndoRedoServiceInternals>(IUndoRedoService)
 }
 
-export function undoStackDepth(runtime: UniverRuntime | null): number {
-  if (!runtime) return 0
+export interface UndoRedoStacks {
+  readonly undo: readonly object[]
+  readonly redo: readonly object[]
+}
+
+/// The active workbook's two stacks as they stand, oldest entry first.
+export function undoRedoStacks(runtime: UniverRuntime | null): UndoRedoStacks {
+  if (!runtime) return { undo: [], redo: [] }
   try {
     const unitId = runtime.univerAPI.getActiveWorkbook()?.getId()
-    if (!unitId) return 0
-    return undoRedoService(runtime)._undoStacks?.get(unitId)?.length ?? 0
+    if (!unitId) return { undo: [], redo: [] }
+    const service = undoRedoService(runtime)
+    return {
+      undo: [...(service._undoStacks?.get(unitId) ?? [])],
+      redo: [...(service._redoStacks?.get(unitId) ?? [])],
+    }
   } catch {
-    return 0
+    return { undo: [], redo: [] }
   }
 }
 
@@ -191,6 +209,13 @@ export function dropUndo(runtime: UniverRuntime | null): void {
   undoRedoService(runtime).clearUndoRedo(unitId)
 }
 
+/// A carried entry is a rewritten copy: holders of the old object follow it here.
+const carriedTo = new WeakMap<object, object>()
+
+export function carriedUndoItem(item: object): object | undefined {
+  return carriedTo.get(item)
+}
+
 /// Snapshot the active unit's undo stack, rewritten against the saved file's
 /// unitId. Must run while the pre-save unit is still alive (style pool).
 /// Returns null when there is nothing carriable; never throws.
@@ -205,8 +230,11 @@ export function captureUndoCarry(runtime: UniverRuntime | null, newSha: string):
     const redoable = carriableSuffix(service._redoStacks?.get(oldUnitId) ?? [])
     if (undoable.length === 0 && redoable.length === 0) return null
     const styles = (workbook.getSnapshot().styles ?? {}) as Record<string, unknown>
-    const rewrite = (item: CarriedUndoItem): unknown =>
-      rewriteCarriedValue(item, oldUnitId, newUnitId, styles)
+    const rewrite = (item: CarriedUndoItem): unknown => {
+      const carried = rewriteCarriedValue(item, oldUnitId, newUnitId, styles)
+      carriedTo.set(item, carried as object)
+      return carried
+    }
     return {
       unitId: newUnitId,
       items: undoable.map(rewrite),

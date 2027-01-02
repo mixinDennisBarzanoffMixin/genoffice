@@ -386,11 +386,7 @@ export function PrintDialog({
   ]
 
   return (
-    <div
-      className="modal-backdrop"
-      style={covered ? { display: 'none' } : undefined}
-      onClick={onClose}
-    >
+    <div className="modal-backdrop" style={covered ? { display: 'none' } : undefined}>
       <div
         ref={dialogRef}
         className="modal print-dialog"

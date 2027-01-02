@@ -1,8 +1,10 @@
 import ReactDOM from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@genoffice/i18n'
-import { applyAiPanelPrefs, installScreenTips } from '@genoffice/ui'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@genoffice/ui'
 
 import '@genoffice/ui/tokens.css'
+// the drawn ribbon glyphs' colour classes (read the --wd-ico-* tokens above)
+import '@genoffice/ui/word-glyph.css'
 import '@genoffice/ui/screentip.css'
 import '@genoffice/ui/ai-model-picker.css'
 import '@genoffice/ui/ai-queue-strip.css'
@@ -11,9 +13,13 @@ import '@genoffice/ui/ai-skills.css'
 import '@genoffice/ui/color-picker.css'
 import '@genoffice/ui/dropdown.css'
 import '@genoffice/ui/ribbon-collapse.css'
+import '@genoffice/ui/ribbon-edge-scroll.css'
 import '@genoffice/ui/markdown.css'
+import 'katex/dist/katex.min.css'
 import '@genoffice/ui/ai-panel-prefs.css'
 import '@genoffice/ui/ai-scope-quote.css'
+import '@genoffice/ui/ai-panel-look.css'
+import '@genoffice/ui/ai-composer.css'
 import '@genoffice/ui/image-viewer.css'
 import '@univerjs/preset-sheets-core/lib/index.css'
 
@@ -24,8 +30,9 @@ import {
   untilCellFontsLoaded,
 } from './cell-font-fallback'
 import { connectMeasurementUnit } from '@genoffice/ui/use-measurement-unit'
-import { LocaleProvider, setModuleLang } from './i18n/locale'
+import { DATE_LOCALES, LocaleProvider, setModuleLang } from './i18n/locale'
 import { separatorsForLocale, setNumberSeparators } from './number-separators'
+import { setRegionalFormat } from './regional-format'
 import type { DocTheme, UiTheme } from '../shared/desktop-api'
 import './styles.css'
 
@@ -42,6 +49,7 @@ const root = document.getElementById('root')
 if (!root) throw new Error('Missing application root.')
 
 installScreenTips()
+installDialogDrag()
 installCanvasFontFallback()
 
 function applyTheme(theme: UiTheme): void {
@@ -73,21 +81,29 @@ async function bootstrap(): Promise<void> {
   let lang: Lang = 'zh'
   let theme: UiTheme = 'system'
   let docTheme: DocTheme = 'follow'
+  let numberLocale: string | undefined
+  let headless: boolean | undefined
   try {
     // per-promise catch: standalone runs have no app:get-theme handler, and
     // that rejection must not drop a resolved language
-    let numberLocale: string | undefined
-    ;[lang, theme, docTheme, numberLocale] = await Promise.all([
+    ;[lang, theme, docTheme, numberLocale, headless] = await Promise.all([
       window.desktopApi.getLanguage().catch(() => 'zh' as const),
       window.desktopApi.getTheme().catch(() => 'system' as const),
       window.desktopApi.getDocumentTheme?.().catch(() => 'follow' as const),
       window.desktopApi.getNumberLocale?.().catch(() => undefined),
+      window.desktopApi.isHeadlessExport?.().catch(() => false),
     ])
     setNumberSeparators(separatorsForLocale(numberLocale))
   } catch {
     /* dev renderer without the preload bridge */
   }
   setModuleLang(lang)
+  if (!headless) {
+    setRegionalFormat(DATE_LOCALES[lang], numberLocale)
+    window.desktopApi?.onLanguageChanged((next) =>
+      setRegionalFormat(DATE_LOCALES[next], numberLocale),
+    )
+  }
   document.documentElement.lang = htmlLang(lang)
   document.documentElement.dir = htmlDir(lang)
   applyTheme(theme)

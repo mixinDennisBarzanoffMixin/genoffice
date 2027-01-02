@@ -11,6 +11,8 @@ import {
   rememberAiPanelOpen,
   useAutoSavePref,
   useAiSidebarEnabled,
+  IS_MAC_PLATFORM,
+  isCommandKey,
 } from '@genoffice/ui'
 import {
   pollUntilReady,
@@ -18,6 +20,7 @@ import {
 } from '@genoffice/electron-utils/headless-export'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { FindPanel, type FindFocusRequest, type FindPanelStrings } from '@genoffice/ui'
+import { viewError, viewFlow, type ViewRequest } from '@genoffice/ui/view-control'
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { exportImages } from './export/imageExport'
@@ -42,14 +45,21 @@ import { tiptapFindTarget } from './editor/findTarget'
 import { collectOutline, type OutlineItem } from './editor/outline'
 import { buildSlashItems } from './editor/slashCommand'
 import type { SlashController, SlashMenuState } from './editor/slashCommand'
-import { wikiFragmentPosition, wikiTargetOf } from './editor/wikilink'
+import { linkFragmentPosition } from './editor/linkFollow'
+import { wikiTargetOf } from './editor/wikilink'
 import type { WikiSuggestController, WikiSuggestState } from './editor/wikiSuggest'
 import { invalidateWikiHeads } from './editor/wikiSuggest'
 import { dirOf, setImageBaseDir, VIEW_IMAGE_EVENT } from './editor/localImage'
 import { Ribbon } from './components/Ribbon'
 import { deriveAutoFileName } from './auto-file-name'
 import { modelSaveAsName, proposedSaveName } from './file-naming'
-import type { MarkdownTheme } from '../shared/markdown-theme'
+import {
+  isUserMarkdownTheme,
+  type MarkdownTheme,
+  type UserMarkdownThemeInfo,
+} from '../shared/markdown-theme'
+import { applyMarkdownTheme } from './user-theme'
+import { pageSizeInches, pageViewWidthPx, type MarkdownPageSize } from '../shared/markdown-page'
 import { ImageHostDialog } from './components/ImageHostDialog'
 import { RedactMenu } from './components/RedactMenu'
 import { OutlinePane } from './components/OutlinePane'
@@ -64,7 +74,8 @@ import { showToast } from './components/toast-bus'
 import { TableMenu } from './components/TableMenu'
 import { FrontmatterPanel } from './components/FrontmatterPanel'
 import { AiAskPopover } from './components/AiAskPopover'
-import { AiPanel, GensparkMark, type AiPreset, type MarkdownAiDeps } from './ai/AiPanel'
+import { MdFluentIcon } from './components/md-ribbon-icons'
+import { AiPanel, type AiPreset, type MarkdownAiDeps } from './ai/AiPanel'
 import { EDIT_QUEUE_MAX, selectionForAnchor, type EditQueueItem } from './ai/edit-queue'
 import { addQueueAnchor, clearQueueAnchors, removeQueueAnchors } from './editor/aiQueueAnchors'
 import { DOCX_MAX_IMAGE_PX, exportDocxBytes } from './export/docxExport'
@@ -74,6 +85,7 @@ import { diagramSvgToPng, renderDiagram } from './editor/diagrams'
 import type { DiagramLanguage } from './editor/diagrams'
 import type { ExportFormat, SaveMode } from '../shared/ipc'
 import { uiOp } from './editor/ops'
+import { serializeCurrentDocument } from './current-file-text'
 
 type LoadStatus = 'loading' | 'ready' | 'error'
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed'
@@ -82,6 +94,12 @@ const MIN_ZOOM = 50
 const MAX_ZOOM = 200
 const ZOOM_STEP = 10
 const SOURCE_APPLY_DEBOUNCE_MS = 150
+const LINK_UNFOLLOWED_KEY = {
+  unsaved: 'linkNeedsSave',
+  fragment: 'linkFragmentMissing',
+  missing: 'wikiLinkUnresolved',
+  refused: 'linkNotOpened',
+} as const
 
 const EMPTY_ENVELOPE: DocEnvelope = {
   frontmatter: '',
@@ -140,6 +158,7 @@ export default function App() {
   // a .txt/.json has no block document behind it: it is edited as source so
   // that saving cannot reinterpret it as markdown
   const [textMode, setTextMode] = useState<TextMode>('markdown')
+  const textModeRef = useRef<TextMode>('markdown')
   const sourceRef = useRef<PlainTextEditorHandle | null>(null)
   const sourceTextRef = useRef('')
   const sourceFormatRef = useRef<SourceTextFormat>({ bom: false, eol: '\n', trailingNewline: true })
@@ -161,7 +180,8 @@ export default function App() {
   // Persisted so a closed AI panel stays closed on next launch (docs/slides parity)
   const [aiOpen, setAiOpen] = useState(() => aiPanelInitiallyOpen('mdapp.showAi'))
   // the sidebar switch is a soft hide; it closes the panel when it turns off
-  const aiSidebarEnabled = useAiSidebarEnabled(setAiOpen)
+  // the setting still closes the panel when turned off; collapsed, it leaves no rail either way
+  useAiSidebarEnabled(setAiOpen)
   const [aiPreset, setAiPreset] = useState<AiPreset | null>(null)
   const [editQueue, setEditQueue] = useState<EditQueueItem[]>([])
   const editQueueRef = useRef(editQueue)
@@ -188,6 +208,10 @@ export default function App() {
   )
   // paper theme (markdown-themes.css scopes the palette on data-markdown-theme)
   const [mdTheme, setMdTheme] = useState<MarkdownTheme>('default')
+  const mdThemeRef = useRef(mdTheme)
+  mdThemeRef.current = mdTheme
+  /** themes the user added as CSS files (genoffice#3170), listed after the built-in ones */
+  const [userThemes, setUserThemes] = useState<UserMarkdownThemeInfo[]>([])
   useEffect(() => {
     window.markdownApi
       .getMarkdownTheme?.()
@@ -196,11 +220,45 @@ export default function App() {
   }, [])
   const pickMarkdownTheme = (theme: MarkdownTheme): void => {
     setMdTheme(theme)
-    // the boot path sets this once; live picks re-scope it here
-    if (theme === 'default') document.documentElement.removeAttribute('data-markdown-theme')
-    else document.documentElement.setAttribute('data-markdown-theme', theme)
+    // the boot path applies the saved theme once; live picks apply here
+    void applyMarkdownTheme(theme).then((ok) => {
+      // the theme's file vanished between listing and picking: back to the default paper
+      if (!ok && mdThemeRef.current === theme) pickMarkdownTheme('default')
+    })
     window.markdownApi.setMarkdownTheme(theme).catch(() => {})
   }
+  const pickMarkdownThemeRef = useRef(pickMarkdownTheme)
+  pickMarkdownThemeRef.current = pickMarkdownTheme
+  // the themes folder changed: re-list, and re-read the picked user theme so an edit shows at once
+  useEffect(() => {
+    const refresh = (): void => {
+      void window.markdownApi
+        .listUserThemes?.()
+        .then((themes) => {
+          setUserThemes(themes)
+          const current = mdThemeRef.current
+          if (!isUserMarkdownTheme(current)) return
+          if (themes.some((theme) => theme.id === current)) void applyMarkdownTheme(current)
+          else pickMarkdownThemeRef.current('default')
+        })
+        .catch(() => {})
+    }
+    refresh()
+    return window.markdownApi.onUserThemesChanged?.(refresh)
+  }, [])
+  // page geometry (genoffice#2950): the view shows the picked sheet, the PDF exports on it
+  const [mdPageSize, setMdPageSize] = useState<MarkdownPageSize>('auto')
+  useEffect(() => {
+    window.markdownApi
+      .getMarkdownPageSize?.()
+      .then(setMdPageSize)
+      .catch(() => {})
+  }, [])
+  const pickMarkdownPageSize = (size: MarkdownPageSize): void => {
+    setMdPageSize(size)
+    window.markdownApi.setMarkdownPageSize(size).catch(() => {})
+  }
+  const mdPageWidthPx = pageViewWidthPx(mdPageSize)
   // off by default: it takes over the editor's right-click menu, and a reader
   // should opt into that rather than discover it
   const [redactEnabled, setRedactEnabled] = useState(
@@ -230,10 +288,10 @@ export default function App() {
   // file is loaded or saved, and whenever the pairing could not be established
   const sourceMapRef = useRef<SourceMap | null>(null)
   /** the body a save writes: unchanged blocks verbatim from disk, edited runs re-serialized */
-  const bodyMarkdown = (current: Editor): string => {
+  const bodyMarkdown = useCallback((current: Editor): string => {
     const map = sourceMapRef.current
     return map ? spliceMarkdown(current, current.state.doc, map) : current.getMarkdown()
-  }
+  }, [])
   const filePathRef = useRef<string | null>(null)
   /** text last read from or written to disk; a watcher tick that reads the same text is a touch, not an edit */
   const diskTextRef = useRef<string | null>(null)
@@ -289,7 +347,7 @@ export default function App() {
     if (typeof window.markdownApi.takeWikiFragment !== 'function') return
     void window.markdownApi.takeWikiFragment(path).then((fragment) => {
       if (!fragment || filePathRef.current !== path) return
-      const pos = wikiFragmentPosition(current.state.doc, fragment)
+      const pos = linkFragmentPosition(current.state.doc, fragment)
       if (pos === null) return
       const selection = TextSelection.near(current.state.doc.resolve(pos))
       current.view.dispatch(current.state.tr.setSelection(selection).scrollIntoView())
@@ -345,9 +403,10 @@ export default function App() {
         getDocumentPath: () => filePathRef.current ?? '',
         onOpen: (path, fragment) => {
           void window.markdownApi.rememberWikiFragment(path, fragment)
-          void window.markdownApi.openSourcePath(path)
+          const opening = window.markdownApi.openSourcePath(path)
           // a link into the note already on screen opens no tab; jump here
           if (filePathRef.current === path) jumpToWikiFragment(path)
+          return opening
         },
         // the module-level `t`, not the hook's: this memo holds the closure for
         // the life of the editor, and the hook's `t` is a new function each render
@@ -361,6 +420,8 @@ export default function App() {
           createWikiNoteAndOpen(wikiTargetOf(target))
         },
       },
+      onLinkUnfollowed: (reason, href) =>
+        showToast(translate(LINK_UNFOLLOWED_KEY[reason], { href, target: href }), 'error'),
       blockLink: {
         getDocumentPath: () => filePathRef.current ?? '',
         onCopied: (link) => showToast(translate('blockLinkCopied', { link })),
@@ -422,6 +483,7 @@ export default function App() {
       overwriteRef.current = false
       setDiskNotice(null)
       const mode = textModeForPath(path)
+      textModeRef.current = mode
       setTextMode(mode)
       if (sourceApplyTimerRef.current) clearTimeout(sourceApplyTimerRef.current)
       sourceApplyTimerRef.current = null
@@ -559,27 +621,6 @@ export default function App() {
     }
   }, [])
 
-  /** The exact text a save would write right now; null before the document is ready. */
-  const currentFileText = useCallback((): string | null => {
-    const current = editorRef.current
-    if (!current || statusRef.current !== 'ready') return null
-    return serializeMarkdown(
-      envelopeRef.current,
-      current.state.doc,
-      () => bodyMarkdown(current),
-      originalSourceRef.current,
-    )
-  }, [])
-
-  const openSource = useCallback(() => {
-    const text = currentFileText()
-    if (text === null) return
-    setSourceText(text)
-    // the Find panel drives a selection in the canvas the user can no longer see
-    setShowFind(false)
-    setSourceViewOpen(true)
-  }, [currentFileText])
-
   /** Push the pane's pending text into the editor now (the keystroke path is debounced). */
   const flushSource = useCallback(() => {
     if (sourceApplyTimerRef.current) clearTimeout(sourceApplyTimerRef.current)
@@ -599,6 +640,33 @@ export default function App() {
     // user closed on purpose closed
     if (inner && !hadFrontmatter) setFmOpen(true)
   }, [])
+
+  /** The exact text a save would write right now; null before the document is ready. */
+  const currentFileText = useCallback(
+    (options?: { flushSource?: boolean }): string | null =>
+      serializeCurrentDocument({
+        status: statusRef.current,
+        textMode: textModeRef.current,
+        sourceText: sourceTextRef.current,
+        sourceFormat: sourceFormatRef.current,
+        editor: editorRef.current,
+        getEnvelope: () => envelopeRef.current,
+        bodyMarkdown,
+        getOriginalSource: () => originalSourceRef.current,
+        flushPendingSource: options?.flushSource ? flushSource : undefined,
+      }),
+    [bodyMarkdown, flushSource],
+  )
+
+  const openSource = useCallback(() => {
+    if (isSourceMode(textModeRef.current)) return
+    const text = currentFileText()
+    if (text === null) return
+    setSourceText(text)
+    // the Find panel drives a selection in the canvas the user can no longer see
+    setShowFind(false)
+    setSourceViewOpen(true)
+  }, [currentFileText])
 
   const closeSource = useCallback(() => {
     flushSource()
@@ -649,7 +717,7 @@ export default function App() {
   /** Serialize and write to disk; false when canceled/failed (caller keeps the tab open) */
   const doSave = useCallback(
     async (mode: SaveMode, suggestedName?: string, proposedName?: string): Promise<boolean> => {
-      if (sourceMode) return doSaveSource(mode)
+      if (isSourceMode(textModeRef.current)) return doSaveSource(mode)
       flushSource()
       const current = editorRef.current
       if (!current || statusRef.current !== 'ready' || savingRef.current) return false
@@ -763,7 +831,7 @@ export default function App() {
         savingRef.current = false
       }
     },
-    [flushSource, sourceMode, doSaveSource],
+    [bodyMarkdown, flushSource, doSaveSource],
   )
 
   /** another program wrote the file: swap the text in, keep caret and scroll, leave undo history alone */
@@ -840,6 +908,15 @@ export default function App() {
     await doSave('saveAs', undefined, stem)
   }, [doSave])
 
+  // File menu ▸ Name with AI: off over source text, where there is no live document to read
+  useEffect(
+    () =>
+      window.markdownApi.onNameWithAiRequest(() => {
+        if (!sourceMode && !sourceViewOpenRef.current) void nameWithAi()
+      }),
+    [nameWithAi, sourceMode],
+  )
+
   /** `outPath` (headless export only) skips the save dialog; resolves true when a file was written. */
   const runExport = useCallback(
     async (format: ExportFormat, outPath?: string) => {
@@ -892,10 +969,12 @@ export default function App() {
       try {
         if (format === 'pdf') {
           const html = buildPrintHtml(current.view.dom, suggestedName)
+          const sheet = pageSizeInches(mdPageSize)
           const result = await window.markdownApi.exportPdf({
             html,
             suggestedName,
             ...(outPath ? { outPath } : {}),
+            ...(sheet ? { pageSize: sheet } : {}),
           })
           if (!result.ok) console.error('[markdown] pdf export failed:', result.error)
           return result.ok && !('canceled' in result)
@@ -921,7 +1000,7 @@ export default function App() {
         return false
       }
     },
-    [sourceMode],
+    [sourceMode, mdPageSize],
   )
 
   // Headless export mode (--headless-export): this renderer lives in a hidden
@@ -1052,15 +1131,9 @@ export default function App() {
     // editor is still loading keeps the main process retrying its request
     // instead of failing on a document that is merely not ready yet.
     const offReadText = window.markdownApi.onReadTextRequest(() => {
-      const current = editorRef.current
-      if (!current || statusRef.current !== 'ready') return
       try {
-        const text = serializeMarkdown(
-          envelopeRef.current,
-          current.state.doc,
-          () => bodyMarkdown(current),
-          originalSourceRef.current,
-        )
+        const text = currentFileText({ flushSource: true })
+        if (text === null) return
         window.markdownApi.sendReadTextResult({ text })
       } catch (err) {
         window.markdownApi.sendReadTextResult({
@@ -1137,8 +1210,11 @@ export default function App() {
       })()
     })
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
       const key = event.key.toLowerCase()
+      // ⌘ on the Mac, Ctrl elsewhere; on the Mac, Word's ⌃H Replace is the one
+      // Control chord (⌘H is the system Hide role)
+      const macReplace = IS_MAC_PLATFORM && event.ctrlKey && !event.metaKey && key === 'h'
+      if (event.altKey || !(isCommandKey(event) || macReplace)) return
       if (key === 's') {
         event.preventDefault()
         void doSave(event.shiftKey ? 'saveAs' : 'save')
@@ -1177,7 +1253,18 @@ export default function App() {
       offRenamed()
       window.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [doSave, printDoc, zoomIn, zoomOut, openFind, toggleSource, loadFromPath, reloadFromDisk, t])
+  }, [
+    currentFileText,
+    doSave,
+    printDoc,
+    zoomIn,
+    zoomOut,
+    openFind,
+    toggleSource,
+    loadFromPath,
+    reloadFromDisk,
+    t,
+  ])
 
   // Chromium reports trackpad pinch as ctrl+wheel. Also support Cmd/Ctrl+scroll
   // while the pointer is over the document canvas.
@@ -1272,6 +1359,38 @@ export default function App() {
     setAiPreset((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }))
   }, [])
 
+  // experimental voice control hands a request to the panel from the main process
+  useEffect(() => {
+    const ask = (event: Event): void => {
+      const text = (event as CustomEvent<unknown>).detail
+      if (typeof text === 'string' && text.trim()) askSendNow(text)
+    }
+    window.addEventListener('genoffice:ask-assistant', ask)
+    return () => window.removeEventListener('genoffice:ask-assistant', ask)
+  }, [askSendNow])
+
+  // voice control ("scroll down", "zoom in"): the shell evaluates this hook
+  useEffect(() => {
+    ;(window as unknown as Record<string, unknown>).__genofficeControl = (req: {
+      cmd: string
+      view?: ViewRequest
+    }) =>
+      req.cmd !== 'view' || !req.view
+        ? viewError('unsupported', 'a Markdown tab only moves its view')
+        : status !== 'ready'
+          ? { status: 'not_ready' }
+          : viewFlow(req.view, {
+              // whichever of the three panes is showing: plain text, Markdown source, the page
+              scroller: () =>
+                sourceMode
+                  ? document.querySelector<HTMLElement>('.source-editor .cm-scroller')
+                  : sourceViewOpen
+                    ? document.querySelector<HTMLElement>('.source-textarea')
+                    : scrollRef.current,
+              zoom: { now: zoom, min: MIN_ZOOM, max: MAX_ZOOM, step: ZOOM_STEP, set: setZoom },
+            })
+  })
+
   const aiDeps: MarkdownAiDeps = {
     getEditor: () => editorRef.current,
     // envelopeRef, not fmText state: a write-then-read within one AI run must
@@ -1347,14 +1466,16 @@ export default function App() {
         disabled={status !== 'ready'}
         dirty={dirty}
         onSave={() => void doSave('save')}
-        onSaveAs={() => void doSave('saveAs')}
-        onNameWithAi={() => void nameWithAi()}
         onFind={() => openFind(false)}
         autoSave={autoSave}
         onToggleAutoSave={setAutoSave}
         imageEnabled={Boolean(filePath)}
         mdTheme={mdTheme}
         onMarkdownTheme={pickMarkdownTheme}
+        userThemes={userThemes}
+        onOpenThemesFolder={() => void window.markdownApi.openUserThemesFolder?.()}
+        mdPageSize={mdPageSize}
+        onMarkdownPageSize={pickMarkdownPageSize}
         onInsertImage={insertImage}
         onImageHost={() => setImageHostOpen(true)}
         frontmatterOpen={fmOpen}
@@ -1388,21 +1509,9 @@ export default function App() {
       />
       {status === 'loading' && <div className="center-note">{t('loading')}</div>}
       <div className="app-main" style={status === 'ready' ? undefined : { display: 'none' }}>
-        <div
-          className={`ai-dock${aiOpen ? '' : ' collapsed'}${
-            !aiSidebarEnabled && !aiOpen ? ' ai-dock-off' : ''
-          }`}
-        >
-          {!aiOpen && aiSidebarEnabled && (
-            <button
-              className="ai-rail"
-              data-tip={t('aiOpenAssistant')}
-              aria-label={t('aiOpenAssistant')}
-              onClick={() => setAiOpen(true)}
-            >
-              <GensparkMark size={22} />
-            </button>
-          )}
+        {/* collapsed, the panel leaves no rail behind (as in Docs): the ribbon's
+            Genspark AI button reopens it */}
+        <div className={`ai-dock${aiOpen ? '' : ' collapsed ai-dock-off'}`}>
           {/* mounted only after the file is loaded so chat history resolves against the real path */}
           {status === 'ready' && (
             <AiPanel
@@ -1482,7 +1591,13 @@ export default function App() {
                 className={`editor-scroll${sourceViewOpen ? ' source-off' : ''}`}
                 ref={scrollRef}
               >
-                <div className="doc-page" style={{ zoom: zoom / 100 }}>
+                <div
+                  className="doc-page"
+                  style={{
+                    zoom: zoom / 100,
+                    ...(mdPageWidthPx ? { '--md-page-width': `${mdPageWidthPx}px` } : {}),
+                  }}
+                >
                   {fmOpen && <FrontmatterPanel value={fmText} onChange={onFrontmatterChange} />}
                   <EditorContent editor={editor} />
                 </div>
@@ -1524,7 +1639,7 @@ export default function App() {
                 onClick={zoomOut}
                 disabled={zoom <= MIN_ZOOM}
               >
-                −
+                <MdFluentIcon name="zoomOut" size={12} />
               </button>
               <input
                 className="zoom-slider"
@@ -1543,7 +1658,7 @@ export default function App() {
                 onClick={zoomIn}
                 disabled={zoom >= MAX_ZOOM}
               >
-                +
+                <MdFluentIcon name="zoomIn" size={12} />
               </button>
               <span className="zoom-value">{Math.round(zoom)}%</span>
             </div>

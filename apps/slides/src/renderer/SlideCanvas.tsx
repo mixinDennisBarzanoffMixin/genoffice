@@ -41,7 +41,11 @@ import {
   tableLocalPointFromStage,
 } from './table-hit'
 import { CANVAS_COLORS } from './canvas-colors'
+import { textMirrorsBack } from '../shared/text-flip'
+import { rotationUnderFlips } from './flip-transform'
+import { MotionPathDraw } from './MotionPathDraw'
 import { MotionPathHandles } from './MotionPathHandles'
+import { motionPathFromPx, type PathDrawKind, type PathPointMenuRow } from './motion-path-edit'
 import { drawPendingLayers } from './konva-hit'
 import {
   chartPickAt,
@@ -91,10 +95,11 @@ import {
 } from './platform-modifiers'
 import { constrainAxis } from './drag-axis-lock'
 import { dblClickActionFor } from './dblclick-action'
+import { findOnSlide, isEnterable, memberAt, memberOnSlide, pickFor } from './group-members'
 import type { ContextTab } from './components/context-tabs'
 import {
   diagramOf,
-  emptySmartArtFirstLines,
+  emptySmartArtLines,
   emptySmartArtNodes,
   samePath,
   smartArtNodeAt,
@@ -433,7 +438,7 @@ interface Props {
   /** caret = viewport coordinates of the double-click (editor places the caret/selects the word there; defaults to caret at end) */
   onEditText: (sourceId: string, caret?: EditCaret) => void
   /** preview=true: live preview commit during drag (not added to undo history, see EditTransformOp.preview);
-   * groupId: geometry commit for a child while editing inside a group (box is in group-local coordinates) */
+   * groupId: geometry commit for a member while editing inside that top-level group (box is in the px of the group the member sits in) */
   onTransform: (
     sourceId: string,
     box: { x: number; y: number; w: number; h: number; rotationDeg: number },
@@ -463,7 +468,7 @@ interface Props {
   /** a click on the icon of an empty picture place of the selected diagram */
   onSmartArtPicture?: (sourceId: string, path?: number[]) => void
   /** Double-click a non-text object: activate its contextual ribbon tab */
-  onOpenContextTab?: (tab: ContextTab) => void
+  onOpenContextTab?: (tab: ContextTab, formatPane?: boolean, sourceId?: string) => void
   /** Right-click: hit element gives sourceId, blank area gives null; table hits include cell model coordinates */
   onContextMenu: (
     sourceId: string | null,
@@ -490,17 +495,19 @@ interface Props {
     startBox: { x: number; y: number; w: number; h: number; rotationDeg: number },
     groupId?: string,
   ) => void
-  /** Multi-selection mouse gesture (drag/resize/rotate) commits every element in one undo step */
+  /** Multi-selection mouse gesture (drag/resize/rotate) commits every element in one undo step;
+   * preview=true is a frame of the selection being sized (as onTransform's) */
   onTransformMulti?: (
     items: Array<{
       sourceId: string
       groupId?: string
       box: { x: number; y: number; w: number; h: number; rotationDeg: number }
     }>,
+    preview?: boolean,
   ) => void
   /** Group being edited from inside after double-click-into-group (its children are selectable/editable) */
   enteredGroupId?: string | null
-  /** Double-click a group to enter in-group editing (childId is the child hit by the double-click, may be empty) */
+  /** Enter in-group editing of a top-level group (childId is the member to select, at any depth; may be empty) */
   onEnterGroup?: (groupId: string, childId: string | null) => void
   /** Connector endpoint drag committed: new endpoints in slide px; start/end = attachment change for that end (undefined keep, null detach, object attach) */
   onEditConnectorEndpoints?: (
@@ -534,6 +541,21 @@ interface Props {
   /** The motion path of the effect picked on the Animations tab, drawn from its object; `editing` shows its points */
   motionPath?: { sourceId: string; path: string; editing: boolean } | null
   onMotionPath?: (path: string) => void
+  /** Edit Points on a motion path: a right-click on one of its points or on its line */
+  onMotionPathMenu?: (rows: PathPointMenuRow[], x: number, y: number) => void
+  /** Path Animation > Custom: the path being drawn for these objects; null from onPathDraw gives it up */
+  pathDraw?: {
+    sourceIds: string[]
+    rows: number[] | null
+    kind: PathDrawKind
+    fromCentre: boolean
+  } | null
+  /**
+   * The drawn path for each of those objects, as PowerPoint for Mac keeps it: for selected
+   * objects it starts at the object's centre when `fromCentre`; otherwise, and for effects
+   * selected in the pane, it stays where it was drawn.
+   */
+  onPathDraw?: (paths: Record<string, string> | null) => void
   /** Grid and Guides: what a drag or a resize snaps to */
   snap?: SnapOptions
 }
@@ -945,6 +967,9 @@ export function SlideCanvas({
   onEditPointsDragging,
   motionPath,
   onMotionPath,
+  onMotionPathMenu,
+  pathDraw,
+  onPathDraw,
   snap,
   ref,
 }: Props) {
@@ -1285,11 +1310,47 @@ export function SlideCanvas({
       else for (const it of items) onTransform(it.sourceId, it.box, undefined, it.groupId)
     })
   }
+  // Resize frames of one pointer move go out as one request, at most one per
+  // PREVIEW_THROTTLE_MS; the last one is never dropped, so a still pointer shows the real layout.
+  const previewBatchRef = useRef({
+    items: new Map<string, GestureItem>(),
+    scheduled: false,
+    sentAt: 0,
+    timer: undefined as ReturnType<typeof setTimeout> | undefined,
+  })
+  const sendPreviewRef = useRef(() => {})
+  sendPreviewRef.current = () => {
+    const b = previewBatchRef.current
+    const items = [...b.items.values()]
+    b.items.clear()
+    if (!items.length) return
+    b.sentAt = performance.now()
+    if (items.length > 1 && onTransformMulti) onTransformMulti(items, true)
+    else for (const it of items) onTransform(it.sourceId, it.box, true, it.groupId)
+  }
+  const dropPreviews = () => {
+    const b = previewBatchRef.current
+    clearTimeout(b.timer)
+    b.items.clear()
+  }
+  useEffect(() => dropPreviews, [])
   const commitGesture: Props['onTransform'] = (sourceId, box, preview, groupId) => {
     if (preview) {
-      onTransform(sourceId, box, preview, groupId)
+      const b = previewBatchRef.current
+      b.items.set(sourceId, { sourceId, box, ...(groupId ? { groupId } : {}) })
+      if (b.scheduled) return
+      b.scheduled = true
+      queueMicrotask(() => {
+        b.scheduled = false
+        clearTimeout(b.timer)
+        const wait = PREVIEW_THROTTLE_MS - (performance.now() - b.sentAt)
+        if (wait <= 0) sendPreviewRef.current()
+        else b.timer = setTimeout(() => sendPreviewRef.current(), wait)
+      })
       return
     }
+    // a frame sent after the commit would open a new preview gesture
+    dropPreviews()
     gestureBatchRef.current.items.push({ sourceId, box, ...(groupId ? { groupId } : {}) })
     scheduleGestureFlush()
   }
@@ -1574,7 +1635,7 @@ export function SlideCanvas({
             onEditTableCell={onEditTableCell}
             tableRange={tableRange?.sourceId === n.sourceId ? tableRange : null}
             onTableRange={onTableRange}
-            chartPick={chartPick?.sourceId === n.sourceId ? chartPick : null}
+            chartPick={pickFor(n, chartPick)}
             onChartPick={onChartPick}
             smartArtPick={smartArtPick?.sourceId === n.sourceId ? smartArtPick : null}
             onSmartArtPick={onSmartArtPick}
@@ -1591,7 +1652,7 @@ export function SlideCanvas({
             snapTargets={snapTargets}
             images={images}
             editingText={editingText}
-            livePreview={selectedIds.length === 1}
+            livePreview
             zoom={zoom}
             multiDrag={selectedIds.length > 1 && selectedIds.includes(n.sourceId)}
             onDuplicateTo={onDuplicateTo ? requestDuplicate : undefined}
@@ -1937,6 +1998,8 @@ export function SlideCanvas({
             return snapResizeEdges(old, out, { w: w != null, h: h != null })
           }}
           onTransformEnd={() => {
+            // Escape ends the gesture without a commit: no frame may follow the roll-back
+            dropPreviews()
             sizeMatchKeyRef.current = ''
             setSizeMatch(null)
             resizeGuideKeyRef.current = ''
@@ -1967,8 +2030,10 @@ export function SlideCanvas({
           onMotionPath &&
           !editingText &&
           (() => {
-            const n = slide.nodes.find((x) => x.sourceId === motionPath.sourceId && !x.decoration)
-            if (!n) return null
+            const at = findOnSlide(slide.nodes, motionPath.sourceId)
+            if (!at) return null
+            // a member's path starts from where it stands on the slide
+            const n = memberOnSlide(at.node, at.groups)
             return (
               <MotionPathHandles
                 path={motionPath.path}
@@ -1979,6 +2044,7 @@ export function SlideCanvas({
                 chromeScale={chromeScale}
                 editing={motionPath.editing}
                 onChange={onMotionPath}
+                onMenu={onMotionPathMenu}
               />
             )
           })()}
@@ -1998,6 +2064,39 @@ export function SlideCanvas({
                 zoom={zoom}
                 chromeScale={chromeScale}
                 onAdjust={(adjust, preview) => onAdjust(id, adjust, preview)}
+              />
+            )
+          })()}
+        {pathDraw &&
+          onPathDraw &&
+          !editingText &&
+          (() => {
+            const frames = pathDraw.sourceIds.flatMap((id) => {
+              const at = findOnSlide(slide.nodes, id)
+              if (!at) return []
+              const { box } = memberOnSlide(at.node, at.groups)
+              const frame = { w: slide.widthPx, h: slide.heightPx }
+              return [{ id, x: box.x + box.w / 2, y: box.y + box.h / 2, ...frame }]
+            })
+            if (!frames.length) return null
+            return (
+              <MotionPathDraw
+                // another tool starts from nothing
+                key={pathDraw.kind}
+                kind={pathDraw.kind}
+                slideW={slide.widthPx}
+                slideH={slide.heightPx}
+                zoom={zoom}
+                chromeScale={chromeScale}
+                onDone={(cmds) => {
+                  const [x, y] = cmds[0]!.pts as [number, number]
+                  const from = (f: (typeof frames)[number]) =>
+                    pathDraw.rows || !pathDraw.fromCentre ? f : { ...f, x, y }
+                  onPathDraw(
+                    Object.fromEntries(frames.map((f) => [f.id, motionPathFromPx(cmds, from(f))])),
+                  )
+                }}
+                onCancel={() => onPathDraw(null)}
               />
             )
           })()}
@@ -2142,7 +2241,7 @@ function ConnectorEndpointHandles({
               x={a.x}
               y={a.y}
               radius={(active ? 4 : 2.5) / z}
-              fill={active ? '#4ea72e' : '#8e8e93'}
+              fill={active ? CANVAS_COLORS.connectorAnchor.snap : CANVAS_COLORS.connectorAnchor.dot}
               listening={false}
             />
           )
@@ -2206,9 +2305,9 @@ interface NodeProps {
   /** This group is in in-group editing mode: children are interactive, whole-group hit area is off */
   entered?: boolean
   onEnterGroup?: Props['onEnterGroup']
-  /** In-group editing: this node is a direct child of the group (geometry commits carry groupId; snapping/preview disabled) */
+  /** In-group editing: this node is a member, at any depth, of this top-level group (geometry commits carry it as groupId; snapping/preview disabled) */
   insideGroupId?: string
-  /** Children may double-click into text editing (only when the group is unrotated/unflipped/unscaled — the overlay can't be positioned otherwise) */
+  /** Members may be typed in: no group above them is flipped (the overlay follows a turn, not a flip) */
   allowChildTextEdit?: boolean
   /** Used by multiDrag computation for in-group-editing children */
   selectedIds?: string[]
@@ -2281,7 +2380,6 @@ function NodeView({
   /** Most recently rendered model width/height (preview responses update it; during a gesture, scale is always relative to it) */
   const boxRef = useRef({ w: box.w, h: box.h })
   const transformingRef = useRef(false)
-  const lastPreviewRef = useRef(0)
   const previewSentRef = useRef(false)
   /** Model box at transformstart: live preview rewrites `box` mid-gesture, a cancel needs the original */
   const startBoxRef = useRef(box)
@@ -2340,7 +2438,8 @@ function NodeView({
       const minY = Math.min(...ys)
       return { x: minX, y: minY, width: Math.max(...xs) - minX, height: Math.max(...ys) - minY }
     }
-  }, [])
+    // a group drawn open has no node of its own; it gets a new one when it is closed again
+  }, [entered])
 
   // Resize-preview response arrived (children already rendered at the new box): rebase the gesture's
   // temporary scale onto the new box so visual size (box × scale) stays continuous — frame follows the hand, content doesn't stretch or flicker.
@@ -2482,11 +2581,17 @@ function NodeView({
           onEditTableCell(node.sourceId, again.row, again.col)
         return
       }
-      // a chart from another application is not edited from the canvas: nothing to pick in it
-      if (node.type === 'chart' && node.appCreated && onChartPick && !additive) {
+      // a pick only selects: the first edit of a chart from another file still asks before it rebuilds it
+      if (node.type === 'chart' && onChartPick && !additive) {
         // the first click selects the chart; from then on a click on a data mark picks inside it
         const pos = e.target.getStage()?.getPointerPosition()
-        const local = pos ? tableLocalPointFromStage(pos, box, CANVAS_BLEED) : null
+        // a chart in a group is under its groups' frames, turns and flips: its own px come
+        // from the canvas transform
+        const local = !pos
+          ? null
+          : insideGroupId
+            ? (groupRef.current?.getAbsoluteTransform().copy().invert().point(pos) ?? null)
+            : tableLocalPointFromStage(pos, box, CANVAS_BLEED)
         const alone = selected && selectedIds?.length === 1
         const hit = alone && local ? chartPickAt(node, local.x, local.y) : null
         const next = nextChartSelection(chartPick ?? null, node.sourceId, hit)
@@ -2503,6 +2608,14 @@ function NodeView({
         const slot = alone ? smartArtSlotAt(e) : null
         if (slot) onSmartArtPicture?.(node.sourceId, slot.path)
       }
+      // a click on a member of the group that is the selection picks that member (PowerPoint)
+      if (isEnterable(node) && onEnterGroup && !additive && selected && selectedIds?.length === 1) {
+        const member = memberUnderPointer(e)
+        if (member) {
+          onEnterGroup(insideGroupId ?? node.sourceId, member)
+          return
+        }
+      }
       onSelect(node.sourceId, additive)
       // Single left click on the text itself starts editing with the caret at the click
       // (PowerPoint/WPS); the frame around the text only selects, so it stays the drag grip.
@@ -2514,7 +2627,7 @@ function NodeView({
       dragPosRef.current = null
       // Konva stops routing mousemove to shapes while dragging: pin the move cursor here
       setStageCursor(e, 'move')
-      if (!(onDuplicateTo && !insideGroupId)) return
+      if (!onDuplicateTo) return
       const onKey = (ev: KeyboardEvent) => setDupDrag(isDuplicateDragModifier(ev))
       window.addEventListener('keydown', onKey)
       window.addEventListener('keyup', onKey)
@@ -2526,7 +2639,7 @@ function NodeView({
     },
     onDragMove: (e: Konva.KonvaEventObject<DragEvent>) => {
       // Duplicate modifier held mid-drag shows the ghost (it can be pressed/released at any time during the drag)
-      setDupDrag(!!(e.evt && isDuplicateDragModifier(e.evt) && onDuplicateTo && !insideGroupId))
+      setDupDrag(!!(e.evt && isDuplicateDragModifier(e.evt) && onDuplicateTo))
       const t = e.target
       const free = { x: t.x() - box.w / 2, y: t.y() - box.h / 2 }
       // Shift = axis lock. Every selected node measures its own delta from its own model box, so a
@@ -2613,8 +2726,8 @@ function NodeView({
       }
       // Ctrl+drag (Option+drag on mac) = duplicate at the drop point; the original snaps back
       // (model unchanged, so the Konva position is restored by hand). A multi-selection collects
-      // into one duplicate call; in-group children are not supported yet.
-      if (e.evt && isDuplicateDragModifier(e.evt) && onDuplicateTo && !insideGroupId) {
+      // into one duplicate call; a member's copy joins its group.
+      if (e.evt && isDuplicateDragModifier(e.evt) && onDuplicateTo) {
         e.target.position({ x: box.x + box.w / 2, y: box.y + box.h / 2 })
         onDuplicateTo(node.sourceId, dropX - box.x, dropY - box.y)
         return
@@ -2634,7 +2747,6 @@ function NodeView({
     },
     onTransformStart: () => {
       transformingRef.current = true
-      lastPreviewRef.current = 0
       previewSentRef.current = false
       startBoxRef.current = box
       gesturePosRef.current = null
@@ -2645,15 +2757,11 @@ function NodeView({
       gesturePosRef.current = { x: e.target.x(), y: e.target.y() }
       // Live preview during drag: re-lay out text at the new box size (font size unchanged).
       // Commit width/height only (x/y are managed by the Konva gesture and land in the model with the final commit on release).
-      // Offset conversion for flipped elements relies on a one-shot back-calculation at gesture end; preview stays disabled for them.
-      if (!livePreview || box.flipH || box.flipV) return
+      if (!livePreview) return
       const t = e.target
       const sx = Math.abs(t.scaleX())
       const sy = Math.abs(t.scaleY())
       if (Math.abs(sx - 1) < 1e-3 && Math.abs(sy - 1) < 1e-3) return // Pure rotation / not scaled
-      const now = performance.now()
-      if (now - lastPreviewRef.current < PREVIEW_THROTTLE_MS) return
-      lastPreviewRef.current = now
       previewSentRef.current = true
       onTransform(
         node.sourceId,
@@ -2677,12 +2785,19 @@ function NodeView({
         const start = startBoxRef.current
         if (previewSentRef.current) onTransformCancel?.(node.sourceId, start, insideGroupId)
         previewSentRef.current = false
-        t.setAttrs({ ...boxPivotProps(start), scaleX: 1, scaleY: 1 })
+        t.setAttrs(boxPivotProps(start))
         t.getLayer()?.batchDraw()
         return
       }
       const sx = Math.abs(t.scaleX())
       const sy = Math.abs(t.scaleY())
+      const rotationDeg = rotationUnderFlips(
+        t.rotation(),
+        t.scaleX(),
+        t.scaleY(),
+        !!box.flipH,
+        !!box.flipV,
+      )
       onTransform(
         node.sourceId,
         {
@@ -2692,33 +2807,36 @@ function NodeView({
           y: t.y() - (box.h * sy) / 2,
           w: box.w * sx,
           h: box.h * sy,
-          rotationDeg: t.rotation(),
+          rotationDeg,
         },
         undefined,
         insideGroupId,
       )
-      t.scaleX(t.scaleX() < 0 ? -1 : 1)
-      t.scaleY(t.scaleY() < 0 ? -1 : 1)
+      // the flips stay the model's: unchanged props are not applied again on the next render
+      t.setAttrs({ rotation: rotationDeg, scaleX: box.flipH ? -1 : 1, scaleY: box.flipV ? -1 : 1 })
     },
   }
 
-  // Group in in-group editing mode: whole-group hit area off, children become interactive NodeViews (geometry commits carry groupId)
+  // Group in in-group editing mode: whole-group hit area off, members become interactive NodeViews
+  // (geometry commits carry the top-level group's id). A group among the members is open the same
+  // way, so a click reaches the object under it, unless that group is itself the selection.
   if (node.type === 'group' && entered) {
     const g = node as GroupRenderNode
-    // The DOM text overlay doesn't follow group rotation/flip; in those cases children can't double-click into text editing.
-    // ext/chExt scaling is already baked into child geometry (including text layout), so it no longer affects overlay alignment.
-    const plain = !box.rotationDeg && !box.flipH && !box.flipV
+    // The DOM text overlay follows a turn but not a flip; ext/chExt scaling is already baked
+    // into member geometry (including text layout), so it does not affect overlay alignment.
+    const upright = (allowChildTextEdit ?? true) && !box.flipH && !box.flipV
     return (
       <Group id={`node_${node.sourceId}`} {...boxPivotProps(box)}>
-        {/* In-group boundary indicator (dashed frame while editing a group) */}
-        <Rect
-          width={box.w}
-          height={box.h}
-          stroke="#8e8e93"
-          strokeWidth={1 / Math.max(zoom, 0.1)}
-          dash={[3, 3]}
-          listening={false}
-        />
+        {!insideGroupId && (
+          <Rect
+            width={box.w}
+            height={box.h}
+            stroke={CANVAS_COLORS.groupFrame.stroke}
+            strokeWidth={1 / Math.max(zoom, 0.1)}
+            dash={[3, 3]}
+            listening={false}
+          />
+        )}
         <Group>
           {g.children.map((c) => (
             <NodeView
@@ -2728,6 +2846,8 @@ function NodeView({
               onEditText={onEditText}
               onTransform={onTransform}
               onEditTableCell={onEditTableCell}
+              chartPick={pickFor(c, chartPick)}
+              onChartPick={onChartPick}
               onPlayMedia={onPlayMedia}
               onOpenObject={onOpenObject}
               onEditSmartArt={onEditSmartArt}
@@ -2742,11 +2862,14 @@ function NodeView({
               zoom={zoom}
               multiDrag={(selectedIds?.length ?? 0) > 1 && !!selectedIds?.includes(c.sourceId)}
               selectedIds={selectedIds}
-              insideGroupId={node.sourceId}
-              allowChildTextEdit={plain}
+              entered={isEnterable(c) && !selectedIds?.includes(c.sourceId)}
+              onEnterGroup={onEnterGroup}
+              insideGroupId={insideGroupId ?? node.sourceId}
+              allowChildTextEdit={upright}
               suppressClickRef={suppressClickRef}
               selStroke={selStroke}
               selHairline={selHairline}
+              selectionLocked={selectionLocked}
             />
           ))}
         </Group>
@@ -2760,31 +2883,24 @@ function NodeView({
     const pos = g?.getStage()?.getPointerPosition()
     if (!g || !pos) return false
     const local = g.getAbsoluteTransform().copy().invert().point(pos)
-    // NodeBody counter-flips the text, so mirror the point back into text coordinates
-    const p = { x: box.flipH ? box.w - local.x : local.x, y: box.flipV ? box.h - local.y : local.y }
+    // NodeBody mirrors the text back, so the point goes the same way into text coordinates
+    const p = {
+      x: textMirrorsBack(!!box.flipH, !!box.flipV) ? box.w - local.x : local.x,
+      y: local.y,
+    }
     const z = Math.max(zoom, 0.1)
     return textHitAtPoint(node as ShapeRenderNode, box, p, 4 / z, EDGE_GRIP_PX / z)
   }
-  // Double-click a group = enter in-group editing and select the child hit by the double-click (pointer converted to group-local coordinates, bounding-box hit)
-  const onGroupDblClick = (e: Konva.KonvaEventObject<Event>) => {
-    if (!onEnterGroup) return
-    const g = node as GroupRenderNode
+  // The member under the pointer, through the groups inside this one (pointer converted to this group's own px)
+  const memberUnderPointer = (e: Konva.KonvaEventObject<Event>): string | null => {
     const p = e.target.getStage()?.getPointerPosition()
-    let childId: string | null = null
-    if (p && groupRef.current) {
-      // children box already includes ext/chExt scaling (group-local px); compare directly after converting the pointer
-      const local = groupRef.current.getAbsoluteTransform().copy().invert().point(p)
-      const lx = local.x
-      const ly = local.y
-      const hit = [...g.children]
-        .reverse()
-        .find(
-          (c) =>
-            lx >= c.box.x && lx <= c.box.x + c.box.w && ly >= c.box.y && ly <= c.box.y + c.box.h,
-        )
-      childId = hit?.sourceId ?? null
-    }
-    onEnterGroup(node.sourceId, childId)
+    if (!p || !groupRef.current) return null
+    const local = groupRef.current.getAbsoluteTransform().copy().invert().point(p)
+    return memberAt(node as GroupRenderNode, local.x, local.y)?.sourceId ?? null
+  }
+  // Double-click a group = enter in-group editing and select the member hit by the double-click
+  const onGroupDblClick = (e: Konva.KonvaEventObject<Event>) => {
+    onEnterGroup?.(insideGroupId ?? node.sourceId, memberUnderPointer(e))
   }
   // Table: the hit cell is resolved in table-local coordinates, regardless of rotation/flip.
   const tableCellHit = (e: Konva.KonvaEventObject<Event>) => {
@@ -2829,7 +2945,7 @@ function NodeView({
         smartArtPathAt(e) ?? undefined,
         pos ? tableLocalPointFromStage(pos, box, CANVAS_BLEED) : undefined,
       )
-    } else onOpenContextTab?.(action.tab)
+    } else onOpenContextTab?.(action.tab, action.formatPane, node.sourceId)
   }
   // Empty placeholder: canvas draws a gray click hint (edit canvas only, not in thumbnails/export)
   const phPrompt = (() => {
@@ -2921,7 +3037,7 @@ function NodeView({
             listening={false}
           />
         ))}
-        {emptySmartArtFirstLines(hidePhPrompts ? null : diagramOf(node)).map((line, i) => (
+        {emptySmartArtLines(hidePhPrompts ? null : diagramOf(node)).map((line, i) => (
           <Text
             key={`smartartfirstline_${i}`}
             text={t('ribbonSmartArtTextPlaceholder')}
@@ -3030,7 +3146,7 @@ function NodeView({
                 align={sh.placeholder === 'body' ? 'left' : 'center'}
                 verticalAlign={sh.text?.anchor ?? (sh.placeholder === 'body' ? 'top' : 'middle')}
                 fontSize={Math.min(28, Math.max(14, box.h * 0.22))}
-                fill="#8e8e93"
+                fill={CANVAS_COLORS.placeholderPrompt.fill}
               />
             )
           })()}

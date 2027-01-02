@@ -1,9 +1,29 @@
 import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
-import { pictureCropOf, runPictureAltOf } from '@genoffice/docx-engine'
+import {
+  NEW_PICTURE_TOKEN_PREFIX,
+  pictureCropOf,
+  runPictureAltOf,
+  setPictureCrop,
+} from '@genoffice/docx-engine'
+import { runPictureTakesPreset, runPictureToPresetTr } from './arrange-target'
 import { autoCropDataUrl, type CropWindow } from './auto-crop'
 import { heldPictureToken } from './convert'
 import { replaceSelectedPictureBytes } from './picture-bytes'
+import {
+  NO_FRAME_ORIGINS,
+  honouredWrapDistSides,
+  isOfferedFrameH,
+  isOfferedFrameV,
+  measureFrameOrigins,
+  pictureLayoutFacts,
+  relAttrOf,
+  restatableAxes,
+  shownWrapDistPx,
+  wrapDistAttr,
+  type FrameOrigins,
+  type WrapDistSide,
+} from './picture-layout'
 import type { PictureVector } from './picture-vectors'
 
 const EMU_PER_PX = 9525
@@ -14,16 +34,21 @@ export interface PictureGeometry {
   heightPx: number
   /** degrees clockwise, 0-359 */
   rotDeg: number
-  /** a picture in a line of text keeps the turn its file gives it */
+  /** a picture drawn from several of a group has no one turn to set */
   canRotate: boolean
   /** a floating picture placed by offsets: where it is, px from what its anchor measures from */
   offsetPx: { x: number; y: number } | null
-  /** a picture alone in its paragraph can stand at a preset place of the text area */
+  /** it can stand at a preset place of the text area; one in a line of text leaves the line for it */
   canPreset: boolean
   /** the preset place it stands at; in the result, the one to move it to */
   preset: PicturePreset | null
   /** it floats: text wraps around it, or it lies over or under the text */
   floating: boolean
+  /** px, for the sides the page keeps clear under this wrap */
+  wrapDistPx: Partial<Record<WrapDistSide, number>>
+  /** a frame the page does not lay out is named as the file spells it */
+  frame: { h: string; v: string }
+  frameOrigins: FrameOrigins
   /** the picture's bytes, for the size it was made at */
   dataUrl: string
   /** the share of those bytes the file's crop shows, each way: Word counts that part as the picture's own size */
@@ -61,6 +86,12 @@ function selectedPicture(editor: Editor): Selected | null {
   return null
 }
 
+// the turn is written on the one a:xfrm of a DrawingML picture
+const turnsInLine = (attrs: Record<string, unknown>): boolean => {
+  const xml = String(attrs.xml ?? '')
+  return !attrs.rule && !attrs.layers && (!xml || /<wp:(?:inline|anchor)[\s>]/.test(xml))
+}
+
 export function selectedPictureGeometry(editor: Editor): PictureGeometry | null {
   const picked = selectedPicture(editor)
   if (!picked) return null
@@ -73,21 +104,53 @@ export function selectedPictureGeometry(editor: Editor): PictureGeometry | null 
   const wrap = picked.inline ? a.wrap : a.imageWrap
   const presetH = PRESET_H.find((k) => k === a.imagePosH)
   const presetV = PRESET_V.find((k) => k === a.imagePosV)
+  const facts = pictureLayoutFacts(picked.inline, a)
+  const placed = !!wrap && x != null && y != null
   return {
     widthPx,
     heightPx,
     rotDeg: Number(picked.inline ? a.rotDeg : a.imageRotDeg) || 0,
-    canRotate: !picked.inline,
-    offsetPx:
-      wrap && x != null && y != null
-        ? { x: Number(x) / EMU_PER_PX, y: Number(y) / EMU_PER_PX }
-        : null,
-    canPreset: !picked.inline,
+    canRotate: !picked.inline || turnsInLine(a),
+    offsetPx: placed ? { x: Number(x) / EMU_PER_PX, y: Number(y) / EMU_PER_PX } : null,
+    wrapDistPx: shownWrapDistPx(facts, a),
+    frame: facts.frame,
+    // a picture block put in this session is saved with one frame for both axes
+    frameOrigins:
+      placed && (picked.inline || a.docxIndex != null)
+        ? measureFrameOrigins(editor.view, picked.pos)
+        : NO_FRAME_ORIGINS,
+    canPreset: !picked.inline || runPictureTakesPreset(editor),
     preset: !picked.inline && presetH && presetV ? { h: presetH, v: presetV } : null,
     floating: !!wrap,
     dataUrl: String((picked.inline ? a.dataUrl : a.imageDataUrl) ?? ''),
     shownShare: picked.inline ? runPictureShownShare(a) : { w: 1, h: 1 },
   }
+}
+
+/** A value left as the dialog showed it keeps its attr: a distance the file does not name stays unnamed. */
+function layoutAttrs(
+  picked: Selected,
+  next: PictureGeometry,
+  placed: boolean,
+): Record<string, unknown> {
+  const facts = pictureLayoutFacts(picked.inline, picked.attrs)
+  const shown = shownWrapDistPx(facts, picked.attrs)
+  const out: Record<string, unknown> = {}
+  for (const side of honouredWrapDistSides(facts)) {
+    const px = next.wrapDistPx[side]
+    if (px === undefined || !Number.isFinite(px)) continue
+    const emu = Math.max(0, Math.round(px * EMU_PER_PX))
+    if (emu !== Math.round((shown[side] ?? 0) * EMU_PER_PX))
+      out[wrapDistAttr(picked.inline, side)] = emu
+  }
+  if (!placed) return out
+  const [relH, relV] = picked.inline ? ['relH', 'relV'] : ['imageRelH', 'imageRelV']
+  const axes = restatableAxes(facts)
+  if (axes.h && next.frame.h !== facts.frame.h && isOfferedFrameH(next.frame.h))
+    out[relH] = relAttrOf(next.frame.h)
+  if (axes.v && next.frame.v !== facts.frame.v && isOfferedFrameV(next.frame.v))
+    out[relV] = relAttrOf(next.frame.v)
+  return out
 }
 
 /** Size and Position's OK: the picture takes the size, turn and place in one undo step. */
@@ -103,16 +166,20 @@ export function applyPictureGeometry(editor: Editor, next: PictureGeometry): boo
         y: Math.round(next.offsetPx.y * EMU_PER_PX),
       }
     : null
-  const preset = picked.inline ? null : next.preset
+  const preset = picked.inline && !runPictureTakesPreset(editor) ? null : next.preset
+  const layout = preset ? {} : layoutAttrs(picked, next, !!offset)
   const attrs = picked.inline
     ? {
         ...picked.attrs,
+        ...layout,
         widthPx,
         heightPx,
-        ...(offset ? { offsetXEmu: offset.x, offsetYEmu: offset.y } : {}),
+        ...(turnsInLine(picked.attrs) ? { rotDeg: rot } : {}),
+        ...(offset && !preset ? { offsetXEmu: offset.x, offsetYEmu: offset.y } : {}),
       }
     : {
         ...picked.attrs,
+        ...layout,
         imageWidthPx: widthPx,
         imageHeightPx: heightPx,
         imageRotDeg: rot,
@@ -133,6 +200,10 @@ export function applyPictureGeometry(editor: Editor, next: PictureGeometry): boo
             : {}),
       }
   const { state, view } = editor
+  if (picked.inline && preset) {
+    view.dispatch(runPictureToPresetTr(editor, { pos: picked.pos, attrs }, preset.h, preset.v))
+    return true
+  }
   const tr = state.tr.setNodeMarkup(picked.pos, undefined, attrs)
   view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, picked.pos)))
   return true
@@ -178,7 +249,8 @@ export async function autoCropSelectedPicture(editor: Editor): Promise<boolean> 
   const srcOf = (p: Selected) => String((p.inline ? p.attrs.dataUrl : p.attrs.imageDataUrl) ?? '')
   const src = srcOf(picked)
   if (!src) return false
-  const drawing = picked.inline ? inlineDrawingForNewBytes(picked.attrs) : ''
+  const keepsPart = keepsVectorPart(picked)
+  const drawing = picked.inline && !keepsPart ? inlineDrawingForNewBytes(picked.attrs) : ''
   if (drawing === null) return false
   // a picture the file crops shows a part of its bytes: the border is looked for in that part
   const fileCrop: CropWindow | null = picked.inline
@@ -200,14 +272,16 @@ export async function autoCropSelectedPicture(editor: Editor): Promise<boolean> 
     widthPx: ((shownW || cropped.width) * cropped.box.w) / cropped.width,
     heightPx: ((shownH || cropped.height) * cropped.box.h) / cropped.height,
   }
-  if (keepsVectorPart(picked)) {
+  const widthPx = Math.max(1, Math.round(shown.widthPx))
+  const heightPx = Math.max(1, Math.round(shown.heightPx))
+  if (keepsPart && !picked.inline) {
     editor
       .chain()
       .focus()
       .updateAttributes('docProtected', {
         imageCrop: cropped.window,
-        imageWidthPx: Math.max(1, Math.round(shown.widthPx)),
-        imageHeightPx: Math.max(1, Math.round(shown.heightPx)),
+        imageWidthPx: widthPx,
+        imageHeightPx: heightPx,
       })
       .run()
     return true
@@ -217,31 +291,61 @@ export async function autoCropSelectedPicture(editor: Editor): Promise<boolean> 
     return true
   }
   const { state, view } = editor
-  const tr = state.tr.setNodeMarkup(picked.pos, undefined, {
-    ...now.attrs,
-    dataUrl: cropped.dataUrl,
-    vector: null,
-    xml: drawing,
-    widthPx: Math.max(1, Math.round(shown.widthPx)),
-    heightPx: Math.max(1, Math.round(shown.heightPx)),
-  })
+  const tr = state.tr.setNodeMarkup(
+    picked.pos,
+    undefined,
+    keepsPart
+      ? {
+          ...now.attrs,
+          // a picture in a line of text carries its crop in its drawing
+          xml: setPictureCrop(String(now.attrs.xml), cropped.window),
+          widthPx,
+          heightPx,
+        }
+      : {
+          ...now.attrs,
+          dataUrl: cropped.dataUrl,
+          vector: null,
+          metafile: false,
+          fillRect: null,
+          xml: drawing,
+          widthPx,
+          heightPx,
+        },
+  )
   view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, picked.pos)))
   return true
 }
 
 /**
- * A picture block of the file drawn from a vector part (an SVG beside its
- * bitmap, an EMF or a WMF): cropping it leaves the part alone and writes the
- * crop, where new bytes would put a bitmap in the vector's place.
+ * A picture of the file drawn from a vector part (an SVG beside its bitmap,
+ * an EMF or a WMF): cropping it leaves the part alone and writes the crop,
+ * where new bytes would put a bitmap in the vector's place.
  */
 function keepsVectorPart(picked: Selected): boolean {
   const a = picked.attrs
-  if (picked.inline || a.docxIndex == null || a.imageReplace || a.imageFillRect) return false
+  if (picked.inline) {
+    const xml = String(a.xml ?? '')
+    if (a.rule || a.layers || a.fillRect || !isOnePictureOfTheFile(xml)) return false
+    const vector = a.vector as PictureVector | null
+    return !!a.metafile || (!!vector?.url && vector.for === a.dataUrl)
+  }
+  if (a.docxIndex == null || a.imageReplace || a.imageFillRect) return false
   const vector = a.imageVector as PictureVector | null
   return !!a.imageMetafile || (!!vector?.url && vector.for === a.imageDataUrl)
 }
 
 const BLIP_EMBED = /(<a:blip\b[^>]*\br:embed=")[^"]*(")/
+
+/** the drawing holds one picture whose bytes are still the file's own */
+function isOnePictureOfTheFile(xml: string): boolean {
+  return (
+    (xml.match(/<pic:pic[\s>]/g) ?? []).length === 1 &&
+    /<pic:blipFill\b/.test(xml) &&
+    BLIP_EMBED.test(xml) &&
+    !xml.includes(NEW_PICTURE_TOKEN_PREFIX)
+  )
+}
 
 /**
  * The drawing a picture in a line of text saves once its bytes are others:
@@ -256,7 +360,11 @@ export function inlineDrawingForNewBytes(attrs: Record<string, unknown>): string
   if ((xml.match(/<pic:pic[\s>]/g) ?? []).length !== 1 || !BLIP_EMBED.test(xml)) return null
   if (/svgBlip\b/.test(xml)) return null
   // the new bytes are the part the file's crop showed: the crop goes with the old ones
-  return xml
-    .replace(BLIP_EMBED, `$1${heldPictureToken()}$2`)
-    .replace(/<a:srcRect\b[^>]*?(?:\/>|>\s*<\/a:srcRect>)/, '')
+  return (
+    xml
+      .replace(BLIP_EMBED, `$1${heldPictureToken()}$2`)
+      .replace(/<a:srcRect\b[^>]*?(?:\/>|>\s*<\/a:srcRect>)/, '')
+      // a fill window would clip the new bytes as the crop would
+      .replace(/<a:fillRect\b[^>]+\/>/, '<a:fillRect/>')
+  )
 }

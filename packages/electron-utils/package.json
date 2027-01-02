@@ -9,8 +9,10 @@
     ".": "./src/index.ts",
     "./atomic-write": "./src/atomic-write.ts",
     "./copy-file": "./src/copy-file.ts",
+    "./default-save-dir": "./src/default-save-dir.ts",
     "./disk-watch": "./src/disk-watch.ts",
     "./drop-open": "./src/drop-open.ts",
+    "./excluded-folders": "./src/excluded-folders.ts",
     "./font-catalog": "./src/font-catalog.ts",
     "./font-store": "./src/font-store.ts",
     "./generated-image-url": "./src/generated-image-url.ts",
@@ -20,6 +22,8 @@
     "./print-cups": "./src/print-cups.ts",
     "./program-files": "./src/program-files.ts",
     "./printer-options": "./src/printer-options.ts",
+    "./openable-files": "./src/openable-files.ts",
+    "./paper-sizes": "./src/paper-sizes.ts",
     "./print-job": "./src/print-job.ts",
     "./print-window": "./src/print-window.ts",
     "./remote-image": "./src/remote-image.ts",
@@ -40,7 +44,7 @@
   },
   "dependencies": {
     "officecrypto-tool": "^0.0.19",
-    "parse5": "^8.0.1",
+    "parse5": "^8.1.1",
     "undici": "^6.29.1"
   }
 }

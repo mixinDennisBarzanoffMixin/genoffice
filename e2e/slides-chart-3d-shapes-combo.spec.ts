@@ -249,9 +249,7 @@ for (const size of [
       // on a narrow window the group is one button, and Chart sits in its dropdown
       if (!(await chartButton.isVisible()))
         await page
-          .locator(
-            '.ribbon-body [data-rbgroup="insertIllustrations"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big',
-          )
+          .locator('.ribbon-body [data-ribbon-group="insertIllustrations"] > button.rb-group-fold')
           .click()
       await chartButton.click()
       const entry = page.locator('.rb-menu-wide button', { hasText: /^3-D Clustered Column$/ })
@@ -291,6 +289,8 @@ for (const size of [
       await shapes.getByRole('radio', { name: 'Cylinder' }).click()
 
       await expect.poll(async () => (await charts(page))[0]?.seamed ?? 0).toBeGreaterThan(20)
+      // the round side runs through many tones, where two boxes and a cap show seven
+      expect((await charts(page))[0]!.colours).toBeGreaterThan(20)
       // the series stays picked and the pane shows its new shape
       await expect.poll(() => picked(page)).toBe('1')
       await expect(

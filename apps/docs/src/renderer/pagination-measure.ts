@@ -84,8 +84,10 @@ export function lineLeadPx(el: HTMLElement): number {
   if (mult <= 1) return 0
   const cs = getComputedStyle(el)
   // typed line grids centre the multiple's extra in the snapped cell (unprobed at
-  // the page bottom): keep charging the full box there
-  if (cs.getPropertyValue('--doc-grid-pitch').trim()) return 0
+  // the page bottom): keep charging the full box there. A paragraph off the grid
+  // (snapToGrid off states a null pitch) is charged like any other
+  const pitch = cs.getPropertyValue('--doc-grid-pitch').trim()
+  if (pitch && !(parseFloat(pitch) < 0.01)) return 0
   // a picture line's extra is the bottom padding past its effectExtent (styles.css --doc-pic-extra)
   if (el.classList.contains('doc-img-para')) {
     const effect = parseFloat(el.style.getPropertyValue('--doc-pic-effect-b')) || 0
@@ -182,20 +184,38 @@ export function alignJoinedParagraphs(
 }
 
 /**
- * A w:position run (text-effects positionDecl) moves its glyphs with
- * position:relative;top while the line box stays put, so the text rects of a
- * raised run no longer overlap the line they belong to: put them back before
- * clustering rects into lines.
+ * A w:position run (text-effects positionDecl) sits above or below the
+ * baseline of its line, so its text rects start off the line's other rects:
+ * put them back before clustering rects into lines.
  */
 export function unshiftRunRect(r: DOMRect, text: Node, zoomFactor: number): DOMRect {
   let dy = 0
   for (let e = text.parentElement; e && !e.matches(RUN_SHIFT_STOP); e = e.parentElement) {
-    if (e.style.top && e.style.position === 'relative')
-      dy += parseFloat(getComputedStyle(e).top) || 0
+    if (!e.style.getPropertyValue('--doc-pos')) continue
+    const cs = getComputedStyle(e)
+    dy +=
+      cs.position === 'relative' ? parseFloat(cs.top) || 0 : -(parseFloat(cs.verticalAlign) || 0)
   }
   return dy ? new DOMRect(r.x, r.y - dy * zoomFactor, r.width, r.height) : r
 }
 const RUN_SHIFT_STOP = 'p, h1, h2, h3, h4, h5, h6, li, td, th, .doc-li, .doc-textbox-para'
+
+/**
+ * An upright inline picture on an exact line rests on the baseline with no flow
+ * height and is cut at the line top (styles.css .doc-lh-exact, the node view
+ * sets --doc-pic-h): only its part inside the line belongs to the flow, the
+ * rest reaches up over the line above.
+ */
+export function exactLinePictureRect(r: DOMRect, im: Element, zoomFactor: number): DOMRect {
+  if (!(im.parentElement as HTMLElement | null)?.style.getPropertyValue('--doc-pic-h')) return r
+  const clip = getComputedStyle(im).getPropertyValue('clip-path')
+  if (!clip || clip === 'none') return r
+  const block = im.closest(RUN_SHIFT_STOP)
+  const lh = block ? parseFloat(getComputedStyle(block).lineHeight) : NaN
+  if (!(lh > 0)) return r
+  const h = Math.min(r.height, 0.8 * lh * zoomFactor)
+  return new DOMRect(r.x, r.bottom - h, r.width, h)
+}
 
 function inFlowRects(el: HTMLElement, range: Range, zoomFactor: number): DOMRect[] {
   const out: DOMRect[] = []
@@ -216,7 +236,7 @@ function inFlowRects(el: HTMLElement, range: Range, zoomFactor: number): DOMRect
       if ((cs.float && cs.float !== 'none') || cs.position === 'absolute') flow = false
     }
     const r = im.getBoundingClientRect()
-    if (flow && r.height > 0 && r.width > 0) out.push(r)
+    if (flow && r.height > 0 && r.width > 0) out.push(exactLinePictureRect(r, im, zoomFactor))
   }
   return out
 }
@@ -338,11 +358,14 @@ export interface GapRect {
   height: number
 }
 
+/** in-block gap boxes, one per page turn (a split row's other cells are peers) */
+export const INLINE_GAP_SEL = '.page-gap-inline:not(.page-gap-peer)'
+
 /** every in-block gap a block's rows / lines / markers must be read net of:
  *  the inline gap widgets' rects plus, for a table, the phantom-row residues */
 export function blockGapRects(el: HTMLElement, inlineGaps?: Iterable<Element>): GapRect[] {
   const out: GapRect[] = []
-  for (const g of inlineGaps ?? el.querySelectorAll('.page-gap-inline'))
+  for (const g of inlineGaps ?? el.querySelectorAll(INLINE_GAP_SEL))
     out.push(g.getBoundingClientRect())
   if (el.tagName === 'TABLE') out.push(...phantomRowResidues(el))
   return out
@@ -377,7 +400,7 @@ export function measureBlocks(
   const showDeleted = !!pm.closest('.rev-display-original')
   const breaksByBlock = bucketByBlock(pm, '.doc-field-pagebreak, .doc-page-br')
   const colBreaksByBlock = bucketByBlock(pm, '.doc-col-br')
-  const gapInlinesByBlock = bucketByBlock(pm, '.page-gap-inline')
+  const gapInlinesByBlock = bucketByBlock(pm, INLINE_GAP_SEL)
   const relImgsByBlock = bucketByBlock(pm, '.doc-inline-img-anchor > img[data-page-rel-v="1"]')
   const relXImgsByBlock = bucketByBlock(
     pm,
@@ -566,7 +589,10 @@ export function measureBlocks(
       if (text) r.selectNodeContents(text)
       const ink = text ? Array.from(r.getClientRects?.() ?? []).find(visible) : undefined
       if (ink) {
-        const lh = parseFloat(getComputedStyle(text!.parentElement!).lineHeight)
+        // a run on an exact line has no line box of its own (styles.css
+        // .doc-lh-exact): its line is the paragraph's
+        const runLh = parseFloat(getComputedStyle(text!.parentElement!).lineHeight)
+        const lh = runLh > 0 ? runLh : parseFloat(getComputedStyle(el).lineHeight)
         const inkH = ink.height / zoomFactor
         const half = Number.isFinite(lh) && lh > inkH ? (lh - inkH) / 2 : 0
         const top = (ink.top - rect.top - gapAbove(ink.top)) / zoomFactor

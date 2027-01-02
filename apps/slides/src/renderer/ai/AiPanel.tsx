@@ -1,13 +1,15 @@
 import {
   aiPanelWidthAtPointer,
-  AiPanelSideButton,
   AiModelPicker,
   type AiModelPickerBridge,
   AiSkillChips,
   AiSkillsMenu,
   useImeEnterGuard,
+  AiWorkSession,
+  GensparkRetryIcon,
+  planWorkSessions,
 } from '@genoffice/ui'
-import React, { useEffect, useRef, useState, useCallback } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   AgentLoop,
   composeSkills,
@@ -17,7 +19,11 @@ import {
   type ToolDisplay,
 } from '@genoffice/agent-core'
 import type { RenderSlide } from '@genoffice/pptx-render'
-import { imageGenerationAvailable, mediaAnalysisAvailable } from '@genoffice/ai-provider/browser'
+import {
+  activeMediaConfig,
+  imageGenerationAvailable,
+  mediaAnalysisAvailable,
+} from '@genoffice/ai-provider/browser'
 import { generatedImageDisplayUrl } from '@genoffice/electron-utils/generated-image-url'
 import type { AiSettings, AttachmentAddResult, AttachmentMeta } from '../../shared/ipc'
 import { ATTACHMENT_IMAGE_EXTS } from '../../shared/ipc'
@@ -37,15 +43,20 @@ import {
   type DeckProgressEvent,
 } from './slides-skill'
 import {
+  imagePickRequest,
   outlineRequest,
   pageRejectedFollowUp,
   pageRequest,
+  parseImagePick,
+  parseImagePickSearch,
   styleRequest,
 } from '@genoffice/pipelines/slides/prompts'
 import { parseDeckStyle } from '@genoffice/pipelines/slides/deck-style'
 import { generatePage, pagePromptVariant } from './page-generate'
+import { createPageDraftBoard, createPageDraftFeed, type PageDraft } from './page-draft'
 import {
   buildFontMenu,
+  withNamedFamilies,
   prepareStyleFonts,
   rewriteSpecFonts,
   scriptOfText,
@@ -73,7 +84,6 @@ import {
   NO_SCREENSHOT_NOTE,
   qcGaveNoVerdict,
   qcSlidePage,
-  QC_MAX_PAGES,
   QC_MAX_TRUNCATED_IN_A_ROW,
   screenshotAllowed,
   settingsSupportVision,
@@ -87,16 +97,22 @@ import {
   Markdown,
   addTokenUsage,
   useAiPanelPrefs,
+  useAiStreamScroll,
   useChatRunQueue,
   type AiScopeQuoteData,
   type AiTokenUsageView,
+  AiRollbackButton,
+  AiRolledBackNote,
+  markRolledBack,
+  settleRolledBack,
+  unmarkRolledBack,
+  IconComposerEnter,
+  IconComposerStop,
+  IconNewChat,
+  IconSidebarCollapse,
 } from '@genoffice/ui'
 import { CopilotMark } from '../components/icons'
 import { showToast } from '../components/toast-bus'
-import sendEnterOn from '../assets/send-enter-on.png'
-import sendEnterOff from '../assets/send-enter-off.png'
-import sendStop from '../assets/send-stop.png'
-import { IconNewChat, IconSidebarCollapseLeft } from '../components/icons'
 
 interface ToolActivity {
   name: string
@@ -150,8 +166,12 @@ interface ChatEntry {
   tools?: ToolActivity[]
   /** Generation progress card (only one per turn, replaced in real time) */
   deckProgress?: DeckProgressSnapshot
-  /** Main-process rollback point for this turn's deck edits — rendered as an inline roll-back action */
-  snapshotId?: number
+  /** Id of the main-process rollback point for this turn's deck edits — rendered as an inline roll-back action */
+  snapshot?: number
+  /** this turn's edits were rolled back: the footer says so where it has no action to offer */
+  rolledBack?: boolean
+  /** the roll-back was started from this reply and can still be undone from it: the footer offers that instead */
+  rollbackUndo?: boolean
   /** attachments consumed from the composer by this user message (read-only echo chips) */
   attachments?: AttachmentMeta[]
   /** skills the user attached to this message from the composer menu */
@@ -161,6 +181,9 @@ interface ChatEntry {
   /** tokens the provider billed for this reply, summed across its turns (absent when unreported) */
   usage?: AiTokenUsageView
 }
+
+/** The deck as text: two decks that render the same compare equal */
+const deckKey = (deck: RenderSlide[]): string => JSON.stringify(deck)
 
 /** Empty deck → generation starters; deck with content → polish starters */
 const starterPrompts = (t: TFunc, deckEmpty: boolean): string[] =>
@@ -203,6 +226,8 @@ interface AiPanelProps {
   onUndo?: () => void
   /** Callback to update the path after AI generation lands on disk (title bar sync) */
   onPathChange?: (path: string) => void
+  /** The page being written, as far as it is; null when none is */
+  onPageDraft?: (draft: PageDraft | null) => void
   /** Flush pending editor state (e.g. the speaker-notes draft) right before an AI run edits the deck, so a stale draft cannot overwrite what the run writes */
   onBeforeRun?: () => Promise<void> | void
   /** Generation progress callback (for the canvas top progress bar) */
@@ -276,6 +301,9 @@ const MODEL_BRIDGE: AiModelPickerBridge = {
   openModelSettings: () => window.slidesApi.openAiModelSettings().catch(() => {}),
 }
 
+const IMAGE_PICK_SILENCE_MS = 30000
+const PAGE_DRAFT_INTERVAL_MS = 250
+
 export function AiPanel({
   slides,
   current,
@@ -292,6 +320,7 @@ export function AiPanel({
   onExpand,
   onCollapse,
   onPathChange,
+  onPageDraft,
   onBeforeRun,
   onDeckProgress,
   currentFilePath,
@@ -310,6 +339,10 @@ export function AiPanel({
   // must honor it like the shared AiComposer does.
   const { spellcheck } = useAiPanelPrefs()
   const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!busy) pageDraftsRef.current?.clear()
+  }, [busy])
+  useEffect(() => () => pageDraftsRef.current?.clear(), [])
   /** messages queued while a reply runs; the pump re-runs them through runWith on settle */
   const msgQueue = useChatRunQueue<{
     attachments: AttachmentMeta[]
@@ -441,6 +474,11 @@ export function AiPanel({
   onBeforeRunRef.current = onBeforeRun
   const onPathChangeRef = useRef(onPathChange)
   onPathChangeRef.current = onPathChange
+  const onPageDraftRef = useRef(onPageDraft)
+  onPageDraftRef.current = onPageDraft
+  const pageDraftsRef = useRef<ReturnType<typeof createPageDraftBoard> | null>(null)
+  pageDraftsRef.current ??= createPageDraftBoard((draft) => onPageDraftRef.current?.(draft))
+  const pageDrafts = pageDraftsRef.current
   const onDeckProgressRef = useRef(onDeckProgress)
   onDeckProgressRef.current = onDeckProgress
   const settingsRef = useRef(settings)
@@ -673,11 +711,18 @@ export function AiPanel({
   const accessRef = useRef<DeckAccess | null>(null)
   /** Wall-clock start of the current run, drives the elapsed badge */
   const runStartedAtRef = useRef(0)
+  /** the same start as render state: the running work-session row counts up from it */
+  const [workSince, setWorkSince] = useState<number | null>(null)
   const historyBatchActiveRef = useRef(false)
   const inputEditedSinceRunRef = useRef(false)
   /** This run's rollback batch — carried onto the QC entry when a QC pass
       follows (mid-turn segments never show the action toolbar) */
   const runSnapshotIdRef = useRef<number | null>(null)
+  /** the last roll-back while it can still be undone: the deck it replaced and the one it left, as text to compare */
+  const rollbackUndoRef = useRef<{ before: string; after: string } | null>(null)
+  /** a revert or a reapply is on its way through the main process: the two never overlap, so
+      each one sees the deck and the pending record the other left behind */
+  const rollbackInFlightRef = useRef(false)
 
   const patchLastAssistant = (
     patch: Partial<ChatEntry> | ((last: ChatEntry) => Partial<ChatEntry>),
@@ -710,27 +755,74 @@ export function AiPanel({
     const id = await window.slidesApi.endHistoryBatch()
     if (typeof id !== 'number') return
     runSnapshotIdRef.current = id
-    patchLastAssistant({ snapshotId: id })
+    patchLastAssistant({ snapshot: id })
   }
 
   const rollback = async (snapshotId: number) => {
-    const restored = await window.slidesApi.aiSnapshotRestore(snapshotId)
-    if (!restored) {
-      // Evicted from the main-process snapshot ring — retire the dead action
-      setChat((prev) =>
-        prev.map((e) => (e.snapshotId === snapshotId ? { ...e, snapshotId: undefined } : e)),
-      )
-      return
+    if (rollbackInFlightRef.current) return
+    rollbackInFlightRef.current = true
+    try {
+      const before = deckKey(slidesRef.current)
+      const restored = await window.slidesApi.aiSnapshotRestore(snapshotId)
+      if (!restored) {
+        // Evicted from the main-process snapshot ring — retire the dead action. The deck did
+        // not move, so an earlier roll-back is still the newest undo step and stays undoable.
+        setChat((prev) =>
+          prev.map((e) => (e.snapshot === snapshotId ? { ...e, snapshot: undefined } : e)),
+        )
+        return
+      }
+      applyDeckRef.current(restored, Math.min(currentRef.current, restored.length - 1))
+      // this roll-back starts from the deck as it was, so it replaces an earlier one that could
+      // still be undone (markRolledBack settles that one's replies below)
+      rollbackUndoRef.current = { before, after: deckKey(restored) }
+      // The deck rewound to before this batch: this reply and every later one say so
+      setChat((prev) => {
+        const at = prev.findIndex((e) => e.snapshot === snapshotId)
+        return at < 0 ? prev : markRolledBack(prev, at)
+      })
+    } finally {
+      rollbackInFlightRef.current = false
     }
-    applyDeckRef.current(restored, Math.min(currentRef.current, restored.length - 1))
-    // The deck rewound to before this batch, so this and every later rollback
-    // point now describe discarded futures (ids are monotonic across batches)
-    setChat((prev) =>
-      prev.map((e) =>
-        e.snapshotId != null && e.snapshotId >= snapshotId ? { ...e, snapshotId: undefined } : e,
-      ),
-    )
   }
+
+  /** Put back the deck the last roll-back replaced: the roll-back is the newest undo step */
+  const undoRollback = async () => {
+    const pending = rollbackUndoRef.current
+    if (busy || !pending || rollbackInFlightRef.current) return
+    rollbackInFlightRef.current = true
+    try {
+      rollbackUndoRef.current = null
+      // changed since without this panel hearing of it: too late to undo from here
+      const restored =
+        deckKey(slidesRef.current) === pending.after ? await window.slidesApi.undo() : null
+      if (!restored) {
+        setChat((prev) => settleRolledBack(prev))
+        return
+      }
+      applyDeckRef.current(restored, Math.min(currentRef.current, restored.length - 1))
+      // The step undone has to be the roll-back itself. If another change landed while the call
+      // was in flight, the deck that came back is not the one the roll-back replaced: the edits
+      // are not back, so the replies keep saying they were rolled back.
+      const reapplied = deckKey(restored) === pending.before
+      setChat((prev) => (reapplied ? unmarkRolledBack(prev) : settleRolledBack(prev)))
+    } finally {
+      rollbackInFlightRef.current = false
+    }
+  }
+
+  // A roll-back stays undoable from its reply until the deck changes again. Undo in the
+  // editor takes the roll-back back as well, so the reply follows that; any other change
+  // retires the offer.
+  useEffect(() => {
+    const pending = rollbackUndoRef.current
+    if (!pending) return
+    const now = deckKey(slides)
+    if (now === pending.after) return
+    rollbackUndoRef.current = null
+    const undone = now === pending.before
+    setChat((prev) => (undone ? unmarkRolledBack(prev) : settleRolledBack(prev)))
+  }, [slides])
 
   const loopRef = useRef<AgentLoop | null>(null)
   if (!loopRef.current) {
@@ -750,6 +842,9 @@ export function AiPanel({
       cachePrefixChars?: number
       /** The model has begun to answer */
       onStarted?: () => void
+      /** The answer so far, on every piece of it that arrives */
+      onText?: (text: string) => void
+      images?: AgentImage[]
     }
     const runLlmAttempt = (
       settings: AiSettings,
@@ -805,8 +900,10 @@ export function AiPanel({
           armTimeout() // any chunk (including pings) proves the turn is alive
           // a ping can be the proxy's headers alone, sent before the model has the request
           if (chunk.type !== 'ping') opts.onStarted?.()
-          if (chunk.type === 'delta') buf += chunk.text ?? ''
-          else if (chunk.type === 'done') {
+          if (chunk.type === 'delta') {
+            buf += chunk.text ?? ''
+            opts.onText?.(buf)
+          } else if (chunk.type === 'done') {
             const truncated = chunk.stopReason === 'max_tokens' ? { truncated: true } : {}
             finish(
               buf.trim()
@@ -841,6 +938,7 @@ export function AiPanel({
                 role: 'user',
                 text: user,
                 ...(opts.cachePrefixChars ? { cachePrefixChars: opts.cachePrefixChars } : {}),
+                ...(opts.images?.length ? { images: opts.images } : {}),
               },
             ],
             ...(maxTokens ? { maxTokens } : {}),
@@ -872,12 +970,17 @@ export function AiPanel({
         Promise.resolve(window.slidesApi.fontCatalog?.() ?? []).catch(() => []),
         loadSystemFontFamilies(),
       ]).then(([catalog, system]) => buildFontMenu(catalog, system)))
+    const fontMenuFor = (said: string): Promise<FontOption[]> =>
+      Promise.all([loadFontMenu(), loadSystemFontFamilies()]).then(([menu, system]) =>
+        withNamedFamilies(menu, system, said, getLang()),
+      )
     const settledStyles = new Map<string, Promise<StyleFonts & { menu: FontOption[] }>>()
     const settleStyleFonts = (style: string, deckText: string) => {
       let settled = settledStyles.get(style)
       if (!settled) {
         if (settledStyles.size > 20) settledStyles.clear()
-        settled = loadFontMenu().then(async (menu) => {
+        // The style's own text counts: a family it names that this machine has is kept
+        settled = fontMenuFor(`${deckText} ${style}`).then(async (menu) => {
           const fonts = await prepareStyleFonts(
             style,
             menu,
@@ -956,6 +1059,8 @@ export function AiPanel({
           }
         } catch (e) {
           return { ok: false, error: e instanceof Error ? e.message : String(e) }
+        } finally {
+          pageDrafts.dropWritten()
         }
       },
       regenerateSlide: async (slideIndex: number, marker: string) => {
@@ -990,6 +1095,8 @@ export function AiPanel({
           }
         } catch (e) {
           return { ok: false, error: e instanceof Error ? e.message : String(e) }
+        } finally {
+          pageDrafts.dropWritten()
         }
       },
       askClarification: (questions: ClarifyQuestion[]) => {
@@ -1016,31 +1123,73 @@ export function AiPanel({
           style: fonts.style,
           variant,
         })
-        return generatePage(userMsg, {
-          variant,
-          // No cap of its own: a page takes the output cap of the settings, as the style and the outline do
-          llm: (user) =>
-            runLlmOnce(sys, user, 120000, args.signal, undefined, {
-              cachePrefixChars: sharedChars,
-              ...(args.onResponseStarted ? { onStarted: args.onResponseStarted } : {}),
+        const pageOp = {
+          style: fonts.style,
+          ...(args.slideSize ? { size: args.slideSize } : {}),
+        }
+        const specFonts = (spec: string) =>
+          rewriteSpecFonts(spec, fonts.menu, fonts.body, fonts.slots)
+        const draft = createPageDraftFeed({
+          build: async (partial, have) =>
+            (await window.slidesApi.localPageDraft?.({
+              partial: specFonts(partial),
+              have,
+              fitWidthPx,
+              ...pageOp,
+            })) ?? null,
+          show: (slide) =>
+            pageDrafts.show(args.pageIndex, {
+              slide,
+              ...(args.draftAt !== undefined ? { at: args.draftAt } : {}),
             }),
-          build: (specJson) =>
-            window.slidesApi.localGeneratePage({
-              specJson: rewriteSpecFonts(specJson, fonts.menu, fonts.body, fonts.slots),
-              style: fonts.style,
-              ...(args.slideSize ? { size: args.slideSize } : {}),
-            }),
-          aborted: () => args.signal?.aborted === true,
-          failedRequestDelayMs: 2000,
-          emptyOutputError: tGlobal('aiErrEmptyOutput'),
-          unknownError: tGlobal('aiErrUnknown'),
+          intervalMs: PAGE_DRAFT_INTERVAL_MS,
         })
+        // only the first spec that builds is drawn as it arrives: a repair replaces the page whole
+        let built = false
+        let written = false
+        try {
+          const res = await generatePage(userMsg, {
+            variant,
+            // No cap of its own: a page takes the output cap of the settings, as the style and the outline do
+            llm: (user) => {
+              if (!built) draft.restart()
+              return runLlmOnce(sys, user, 120000, args.signal, undefined, {
+                cachePrefixChars: sharedChars,
+                ...(args.onResponseStarted ? { onStarted: args.onResponseStarted } : {}),
+                ...(built ? {} : { onText: draft.push }),
+              })
+            },
+            build: async (specJson) => {
+              const page = await window.slidesApi.localGeneratePage({
+                specJson: specFonts(specJson),
+                ...pageOp,
+                ...(args.imageAlternates ? { imageAlternates: args.imageAlternates } : {}),
+              })
+              if (page.ok && page.marker) built = true
+              return page
+            },
+            aborted: () => args.signal?.aborted === true,
+            failedRequestDelayMs: 2000,
+            emptyOutputError: tGlobal('aiErrEmptyOutput'),
+            unknownError: tGlobal('aiErrUnknown'),
+          })
+          written = res.ok && !!res.marker
+          return res
+        } finally {
+          draft.close()
+          if (written) pageDrafts.written(args.pageIndex)
+          else pageDrafts.drop(args.pageIndex)
+        }
       },
       // ── In-tool planning: given topic+page count, the LLM produces a structured outline (batched recursion scheduled by the skill).
       // Fixes "missing pages at the input side" at the root: the main agent doesn't hand-write dozens of pages of pages JSON.
       // In-tool independent Style Skill generation: one focused LLM call thinking only about the design system.
       generateStyleSkill: async (a) => {
-        const { system: sys, user: userMsg } = styleRequest({ ...a, fonts: await loadFontMenu() })
+        const said = `${a.topic} ${a.styleHint ?? ''} ${a.questionnaire ?? ''} ${a.context ?? ''}`
+        const { system: sys, user: userMsg } = styleRequest({
+          ...a,
+          fonts: await fontMenuFor(said),
+        })
         // The style is a JSON object; one that does not read gets its error back once. Text
         // that still is not one is kept as it is: a deck can be designed from a style in prose.
         let text = ''
@@ -1049,9 +1198,9 @@ export function AiPanel({
           const r = await runLlmOnce(sys, userMsg + followUp, undefined, a.signal)
           if (!r.ok || !r.text) {
             if (text) break
-            // A request that failed outright gets one more try; a timeout, an empty answer or a stop does not
-            const final =
-              r.errKind === 'timeout' || r.errKind === 'empty' || r.errKind === 'stopped'
+            // A request that failed outright, or whose reasoning used up the whole answer, gets
+            // one more try; a timeout or a stop does not
+            const final = r.errKind === 'timeout' || r.errKind === 'stopped'
             if (final || attempt > 0)
               return { ok: false, error: r.error ?? tGlobal('aiErrEmptyOutput') }
             continue
@@ -1062,10 +1211,7 @@ export function AiPanel({
           followUp = pageRejectedFollowUp(parsed.error)
         }
         if (!text) return { ok: false, error: tGlobal('aiErrStopped') }
-        const fonts = await settleStyleFonts(
-          text,
-          `${a.topic} ${a.questionnaire ?? ''} ${a.context ?? ''}`,
-        )
+        const fonts = await settleStyleFonts(text, said)
         return { ok: true, styleSkill: fonts.style }
       },
       planDeckOutline: async (a) => {
@@ -1080,6 +1226,7 @@ export function AiPanel({
         })
       },
       fitWidthPx,
+      layoutCheckFollows: isQcEnabled,
       onProgress: (event: DeckProgressEvent) => {
         // Notify the App layer to update the canvas top progress bar
         onDeckProgressRef.current?.(event)
@@ -1140,6 +1287,22 @@ export function AiPanel({
           return prev
         })
       },
+      // An answer takes seconds; a look that stalls gives up and the search order stands
+      pickImages: async ({ title, brief, query, candidates, signal }) => {
+        if (!settingsSupportVision(settingsRef.current)) return null
+        const thumbs = await window.slidesApi.imageThumbs([...candidates]).catch(() => [])
+        // the model numbers what it is shown: `shown[n]` is the candidate picture n+1 is
+        const shown = candidates.flatMap((_, i) => (thumbs[i] ? [i] : []))
+        if (shown.length === 0) return null
+        const { system, user } = imagePickRequest({ title, brief, query, count: shown.length })
+        const r = await runLlmOnce(system, user, IMAGE_PICK_SILENCE_MS, signal, undefined, {
+          images: shown.map((i) => thumbs[i]!),
+        })
+        const picked = r.ok && r.text ? parseImagePick(r.text, shown.length) : null
+        if (!picked) return null
+        const searchAgain = picked.length ? null : parseImagePickSearch(r.text!)
+        return { suited: picked.map((n) => shown[n]!), ...(searchAgain ? { searchAgain } : {}) }
+      },
       searchImages: async (query: string, maxResults: number) => {
         try {
           const r = await window.slidesApi.imageSearch(query, maxResults)
@@ -1174,6 +1337,7 @@ export function AiPanel({
           return { ok: false, error: String('') }
         }
       },
+      createDocument: (request) => window.slidesApi.createDocument(request),
       listStyleTemplates: async () => {
         try {
           return await window.slidesApi.listStyleTemplates()
@@ -1190,6 +1354,16 @@ export function AiPanel({
       },
       imageGenAvailable: () =>
         imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
+      generatePicture: {
+        // a user-key image model hands back a local file, which the page build does not read
+        available: () =>
+          imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current) &&
+          !(settingsRef.current && activeMediaConfig(settingsRef.current, 'image')),
+        make: async (prompt, aspectRatio) => {
+          const r = await window.slidesApi.generateImage({ prompt, aspectRatio })
+          return r.url && /^https?:\/\//i.test(r.url) ? r.url : null
+        },
+      },
       mediaAnalysisAvailable: () =>
         mediaAnalysisAvailable(settingsRef.current, gskLoggedInRef.current),
       unreadTextAttachments: () =>
@@ -1404,17 +1578,8 @@ export function AiPanel({
   }, [preset?.nonce])
 
   // `open` dep: re-expanding lands on messages streamed while collapsed
-  useEffect(() => {
-    if (stickToBottomRef.current) {
-      logRef.current?.scrollTo({ top: logRef.current.scrollHeight })
-    }
-  }, [chat, open])
-
-  const onLogScroll = () => {
-    const el = logRef.current
-    if (!el) return
-    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
-  }
+  // a sent query rests at the top of the stream; the reply follows unless the reader scrolls up
+  const onLogScroll = useAiStreamScroll(logRef, stickToBottomRef, [chat, open])
 
   // Input box auto-sizes, up to seven lines (keep in sync with the CSS max-height);
   // empty clears the inline height outright so the CSS min-height governs
@@ -1580,6 +1745,7 @@ export function AiPanel({
       { role: 'assistant', text: '', streaming: true },
     ])
     runStartedAtRef.current = Date.now()
+    setWorkSince(runStartedAtRef.current)
     setBusy(true)
     // Persist the user message (store display text + attachment metadata; loop.restore rebuilds model context on file reopen)
     persistMessage('user', shown, undefined, sentAtts, scope)
@@ -1661,6 +1827,7 @@ export function AiPanel({
         { role: 'assistant', text: '', streaming: true },
       ])
       runStartedAtRef.current = Date.now()
+      setWorkSince(runStartedAtRef.current)
       setBusy(true)
       queueRunResolverRef.current = resolve
       void Promise.resolve(onBeforeRunRef.current?.())
@@ -1751,11 +1918,11 @@ export function AiPanel({
     qcRunningRef.current = true
     const controller = new AbortController()
     qcAbortRef.current = controller
-    const capped = pages.slice(0, QC_MAX_PAGES)
     const transport = createElectronTransport(() => settingsRef.current)
-    const header = tGlobal('aiQcStart', { count: capped.length })
+    const header = tGlobal('aiQcStart', { count: pages.length })
     const lines: string[] = []
     const renderEntry = () => [header, ...lines].join('\n')
+    setWorkSince(Date.now())
     setBusy(true)
     stickToBottomRef.current = true
     // The QC entry demotes the run's reply to a mid-turn segment, whose action
@@ -1763,7 +1930,7 @@ export function AiPanel({
     // (settled in the finally below; runSnapshotIdRef keeps the id meanwhile)
     setChat((prev) => [
       ...prev.map((e, i) =>
-        i === prev.length - 1 && e.snapshotId != null ? { ...e, snapshotId: undefined } : e,
+        i === prev.length - 1 && e.snapshot != null ? { ...e, snapshot: undefined } : e,
       ),
       { role: 'assistant', text: header, streaming: true },
     ])
@@ -1775,7 +1942,7 @@ export function AiPanel({
     let forceGeometryOnly = false
     let truncatedInARow = 0
     try {
-      for (const page of capped) {
+      for (const page of pages) {
         if (controller.signal.aborted) break
         if (truncatedInARow >= QC_MAX_TRUNCATED_IN_A_ROW) {
           lines.push(tGlobal('aiQcPageSkipped', { n: page + 1 }))
@@ -1839,9 +2006,6 @@ export function AiPanel({
         }
         patchLastAssistant({ text: renderEntry() })
       }
-      if (pages.length > capped.length) {
-        lines.push(tGlobal('aiQcCapped', { count: pages.length - capped.length }))
-      }
       if (controller.signal.aborted) lines.push(tGlobal('aiQcStopped'))
     } finally {
       qcRunningRef.current = false
@@ -1850,7 +2014,7 @@ export function AiPanel({
       patchLastAssistant({
         streaming: false,
         text: finalText,
-        snapshotId: runSnapshotIdRef.current ?? qcSnapshotId ?? undefined,
+        snapshot: runSnapshotIdRef.current ?? qcSnapshotId ?? undefined,
       })
       persistMessage('assistant', finalText)
       setBusy(false)
@@ -1887,6 +2051,7 @@ export function AiPanel({
     qcAbortRef.current?.abort()
     loopRef.current?.reset()
     setBusy(false)
+    rollbackUndoRef.current = null
     setChat([])
     // Same as docs (#195): the restored transcript is painted above the live
     // turn, so it must clear too — otherwise the old conversation survives.
@@ -2007,6 +2172,9 @@ export function AiPanel({
     )
   }
 
+  // which assistant rounds share one work-session row (one pass over the transcript)
+  const workPlan = planWorkSessions(chat)
+
   return (
     <aside
       ref={asideRef}
@@ -2038,10 +2206,6 @@ export function AiPanel({
           {t('aiPanelTitle')}
         </span>
         <div className="ai-panel-header-actions">
-          <AiPanelSideButton
-            lang={lang}
-            onMove={(side) => window.slidesApi.setAiPanelPrefs({ side })}
-          />
           {(chat.length > 0 || historicChat.length > 0) && (
             <button
               className="ai-header-btn"
@@ -2059,7 +2223,7 @@ export function AiPanel({
               data-tip={t('aiCollapsePanel')}
               aria-label={t('aiCollapsePanel')}
             >
-              <IconSidebarCollapseLeft size={15} />
+              <IconSidebarCollapse size={15} />
             </button>
           )}
         </div>
@@ -2078,7 +2242,17 @@ export function AiPanel({
                 {entry.role === 'user' && entry.skills && (
                   <AiSkillChips lang={lang} names={entry.skills} />
                 )}
-                {entry.tools && entry.tools.length > 0 && <ToolChipList tools={entry.tools} />}
+                {entry.tools && entry.tools.length > 0 && (
+                  <AiWorkSession
+                    steps={entry.tools}
+                    running={false}
+                    since={null}
+                    workingLabel={t('aiGroupWorking')}
+                    doneLabel={t('aiWorkedSteps', { n: entry.tools.length })}
+                    hasDetail={toolHasDetail}
+                    renderDetail={renderToolDetail}
+                  />
+                )}
                 {entry.text && (
                   <div dir="auto">
                     <Markdown text={entry.text} />
@@ -2095,8 +2269,7 @@ export function AiPanel({
               {t(deckEmpty ? 'aiEmptyGenTitle' : 'aiEmptyTitle')}
             </div>
             <div className="ai-chat-empty-body">
-              {t(deckEmpty ? 'aiEmptyGenBody1' : 'aiEmptyBody1')}
-              <br />
+              {t(deckEmpty ? 'aiEmptyGenBody1' : 'aiEmptyBody1')}{' '}
               {t(deckEmpty ? 'aiEmptyGenBody2' : 'aiEmptyBody2')}
             </div>
             <div className="ai-starter-list">
@@ -2116,15 +2289,6 @@ export function AiPanel({
           </div>
         )}
         {chat.map((entry, i) => {
-          if (
-            entry.role === 'assistant' &&
-            !entry.text &&
-            !entry.streaming &&
-            !entry.error &&
-            !entry.tools?.length
-          ) {
-            return null
-          }
           const isLast = i === chat.length - 1
           // Action row appears once per completed reply: on the turn's final segment only
           // (mid-turn segments have a following assistant entry; the live turn ends when !busy)
@@ -2135,7 +2299,36 @@ export function AiPanel({
             !entry.streaming &&
             turnEnded &&
             // edits-only turns have no text but still carry the rollback point
-            (!!(entry.text || entry.error) || entry.snapshotId != null)
+            (!!(entry.text || entry.error) || entry.snapshot != null || !!entry.rolledBack)
+          // Rounds with no prose between them share one work session, drawn by the first
+          const sessionSpan = workPlan.owners.get(i)
+          const inSession = sessionSpan !== undefined || workPlan.absorbed.has(i)
+          const sessionSteps = sessionSpan?.flatMap((j) => chat[j]?.tools ?? [])
+          // still working while the live turn's tail is part of this session (a step
+          // is running, or the model is deciding the next one)
+          const sessionRunning =
+            busy && sessionSpan !== undefined && sessionSpan.at(-1) === chat.length - 1
+          // the request's token total shows once, at the end of its reply's action row, after
+          // the run ends (earlier rounds only hold running subtotals of the same figure)
+          const showUsage = entry.role === 'assistant' && !!entry.usage && turnEnded
+          // the session row carries the running state for its rounds
+          const showTyping =
+            entry.role === 'assistant' && !entry.text && !!entry.streaming && !inSession
+          const hasClarify = clarifyAnswers.some((c) => c.afterIdx === i)
+          if (
+            entry.role === 'assistant' &&
+            !entry.text &&
+            !entry.error &&
+            !sessionSteps &&
+            !showTyping &&
+            !showUsage &&
+            !showToolbar &&
+            !entry.loginRequired &&
+            !entry.deckProgress &&
+            !hasClarify
+          ) {
+            return null
+          }
           return (
             <div
               key={i}
@@ -2148,24 +2341,33 @@ export function AiPanel({
               {entry.role === 'user' && entry.skills && (
                 <AiSkillChips lang={lang} names={entry.skills} />
               )}
-              {entry.role === 'assistant' && !entry.text && entry.streaming ? (
+              {showTyping ? (
                 <span className="ai-typing-row">
                   <AiTypingIndicator
-                    label={entry.tools?.length ? t('aiContinuing') : t('aiThinking')}
+                    label={chat[i - 1]?.role === 'assistant' ? t('aiContinuing') : t('aiThinking')}
                   />
                 </span>
               ) : entry.role === 'assistant' ? (
-                <div dir="auto">
-                  <Markdown text={entry.text} />
-                </div>
+                entry.text && (
+                  <div dir="auto">
+                    <Markdown text={entry.text} />
+                  </div>
+                )
               ) : (
                 <span dir="auto">{entry.text}</span>
               )}
-              {entry.tools && entry.tools.length > 0 && <ToolChipList tools={entry.tools} />}
-              {entry.role === 'assistant' && entry.usage && (
-                <div className="ai-message-usage">
-                  <AiUsageChip usage={entry.usage} lang={lang} />
-                </div>
+              {sessionSteps && (
+                <AiWorkSession
+                  steps={sessionSteps}
+                  running={sessionRunning}
+                  since={sessionRunning ? workSince : null}
+                  workingLabel={t('aiGroupWorking')}
+                  doneLabel={t('aiWorkedSteps', {
+                    n: sessionSteps.filter((step) => !step.running).length,
+                  })}
+                  hasDetail={toolHasDetail}
+                  renderDetail={renderToolDetail}
+                />
               )}
               {entry.error && (
                 <div className="ai-msg-error">{t('aiMsgError', { error: entry.error })}</div>
@@ -2176,7 +2378,8 @@ export function AiPanel({
                 </button>
               )}
               {entry.deckProgress && <DeckProgressCard progress={entry.deckProgress} />}
-              {showToolbar && (
+              {/* reply footer: actions lead, the request's token total rests at the far end */}
+              {(showToolbar || showUsage) && (
                 <div className="ai-msg-toolbar">
                   {entry.text && (
                     <button
@@ -2199,7 +2402,13 @@ export function AiPanel({
                           <polyline points="20 6 9 17 4 12" />
                         </svg>
                       ) : (
-                        <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+                        <svg
+                          className="ai-copy-glyph"
+                          width="18"
+                          height="18"
+                          viewBox="0 0 20 20"
+                          fill="none"
+                        >
                           <path
                             d="M14.6113 5.34253C16.0608 5.3428 17.2363 6.518 17.2363 7.96753V15.5066C17.2361 16.956 16.0607 18.1313 14.6113 18.1316H7.07227C5.62267 18.1316 4.44751 16.9561 4.44727 15.5066V7.96753C4.44732 6.51783 5.62255 5.34253 7.07227 5.34253H14.6113ZM7.07227 6.59253C6.31291 6.59253 5.69732 7.20819 5.69727 7.96753V15.5066C5.69751 16.2658 6.31302 16.8816 7.07227 16.8816H14.6113C15.3703 16.8813 15.9861 16.2656 15.9863 15.5066V7.96753C15.9863 7.20835 15.3705 6.5928 14.6113 6.59253H7.07227ZM10.0176 2.8689C10.3626 2.86905 10.6426 3.14882 10.6426 3.4939C10.6425 3.83888 10.3626 4.11874 10.0176 4.1189H4.59961C3.84022 4.1189 3.22461 4.73451 3.22461 5.4939V11.324C3.22433 11.6689 2.94461 11.949 2.59961 11.949C2.25461 11.949 1.97489 11.6689 1.97461 11.324V5.4939C1.97461 4.04415 3.14987 2.8689 4.59961 2.8689H10.0176Z"
                             fill="currentColor"
@@ -2208,42 +2417,47 @@ export function AiPanel({
                       )}
                     </button>
                   )}
-                  {isLast && !busy && lastInstructionRef.current && (
+                  {showToolbar && isLast && !busy && lastInstructionRef.current && (
                     <button
                       className="ai-msg-tool-btn"
                       onClick={retry}
                       aria-label={t('aiRegenerate')}
                       data-tip={t('aiRegenerate')}
                     >
-                      {/* 24-canvas glyph at 18px (near-full-bleed paths, sized for optical
-                          parity with the copy icon): stroke 1.5 paints 1.125px (1:16) */}
-                      <svg
-                        style={{ width: 18, height: 18 }}
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden
-                      >
-                        <path d="M3.68881 9.85339C4.1791 8.0054 5.28205 6.30704 6.9459 5.09101C10.8046 2.27085 16.2188 3.11279 19.0389 6.97147C19.7242 7.90904 20.1932 8.93842 20.4553 10.0001" />
-                        <path d="M2.00452 8.46411L2.87229 10.7059C2.96814 10.9535 3.24658 11.0765 3.4942 10.9807L5.73594 10.1129" />
-                        <path d="M20.3308 14.4908C19.8405 16.3388 18.7376 18.0372 17.0738 19.2532C13.215 22.0734 7.80083 21.2314 4.98071 17.3728C4.22167 16.3342 3.72792 15.183 3.48686 13.9999" />
-                        <path d="M22.0151 15.8801L21.1474 13.6384C21.0515 13.3908 20.7731 13.2677 20.5255 13.3636L18.2837 14.2314" />
-                      </svg>
+                      <GensparkRetryIcon />
                     </button>
                   )}
-                  {entry.snapshotId != null && (
+                  {entry.rolledBack && !entry.rollbackUndo && (
+                    <>
+                      <span className="ai-rollback-sep" aria-hidden />
+                      <AiRolledBackNote label={t('aiRolledBack')} />
+                    </>
+                  )}
+                  {entry.rollbackUndo && (
+                    <>
+                      <span className="ai-rollback-sep" aria-hidden />
+                      <AiRollbackButton
+                        reapply
+                        label={t('aiRollbackUndo')}
+                        disabled={busy}
+                        onClick={() => void undoRollback()}
+                      />
+                    </>
+                  )}
+                  {entry.snapshot != null && !entry.rolledBack && (
                     <>
                       {/* hairline between reply actions (icons) and the document action (icon+label);
                           CSS shows it only when an icon button actually precedes it */}
                       <span className="ai-rollback-sep" aria-hidden />
-                      <RollbackButton
+                      <AiRollbackButton
+                        label={t('aiRollback')}
                         disabled={busy}
-                        onClick={() => void rollback(entry.snapshotId!)}
+                        onClick={() => void rollback(entry.snapshot!)}
                       />
                     </>
+                  )}
+                  {showUsage && entry.usage && (
+                    <AiUsageChip usage={entry.usage} conversation={sessionUsage} lang={lang} />
                   )}
                 </div>
               )}
@@ -2414,8 +2628,6 @@ export function AiPanel({
               rows={1}
             />
             <div className="ai-input-footer">
-              <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
-              {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
               <AiSkillsMenu
                 lang={lang}
                 listSkills={listSkillsForMenu}
@@ -2424,6 +2636,7 @@ export function AiPanel({
                 onAddFile={() => void pickAttachments()}
                 onManage={() => void window.slidesApi.openSkillsSettings?.().catch(() => {})}
               />
+              <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
               {busy ? (
                 <button
                   className="ai-send-btn ai-stop-btn"
@@ -2431,7 +2644,7 @@ export function AiPanel({
                   data-tip={t('aiStopGeneration')}
                   aria-label={t('aiStop')}
                 >
-                  <img src={sendStop} alt="" aria-hidden />
+                  <IconComposerStop />
                 </button>
               ) : (
                 <button
@@ -2441,7 +2654,7 @@ export function AiPanel({
                   data-tip={t('aiSend')}
                   aria-label={t('aiSend')}
                 >
-                  <img src={input.trim() ? sendEnterOn : sendEnterOff} alt="" aria-hidden />
+                  <IconComposerEnter />
                 </button>
               )}
             </div>
@@ -2494,6 +2707,20 @@ function renderLineWithLinks(line: string, keyPrefix: string): React.ReactNode {
   }
   if (last < line.length) parts.push(line.slice(last))
   return parts
+}
+
+/** a finished step opens when it left text output or structured display data */
+function toolHasDetail(tool: ToolActivity): boolean {
+  return !!(
+    tool.output ||
+    tool.display?.items?.length ||
+    (tool.display?.kind === 'text' && tool.display.text)
+  )
+}
+
+/** an opened step shows the deck's own output panel (images, slide lists, text) */
+function renderToolDetail(tool: ToolActivity): React.JSX.Element {
+  return <ToolOutputPanel name={tool.name} output={tool.output ?? ''} display={tool.display} />
 }
 
 /** Tool output panel: prefer display side-channel data, falling back to name-based inference + output text */
@@ -2594,171 +2821,6 @@ function ImageThumb({ url, title }: { url: string; title?: string }) {
         onError={() => setHidden(true)}
       />
     </button>
-  )
-}
-
-/** Step-row status icons (timeline glyphs: 14px in a 20px slot, 1.6 stroke) */
-function StepIcon({ status }: { status: 'running' | 'done' | 'error' }) {
-  if (status === 'running') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        width="14"
-        height="14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <path d="M6.5 3.5h11M6.5 20.5h11M8 3.5v3.2c0 2.6 4 4.2 4 5.3 0 1.1 4 2.7 4 5.3v3.2M16 3.5v3.2c0 2.6-4 4.2-4 5.3 0 1.1-4 2.7-4 5.3v3.2" />
-      </svg>
-    )
-  }
-  if (status === 'error') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        width="14"
-        height="14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <circle cx="12" cy="12" r="9" />
-        <path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6" />
-      </svg>
-    )
-  }
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="m8.5 12.4 2.4 2.4 4.6-5" />
-    </svg>
-  )
-}
-
-/** Quiet roll-back action in the message toolbar: restores the deck to before the run's edits */
-function RollbackButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
-  const { t: tr } = useI18n()
-  return (
-    <button type="button" className="ai-rollback-btn" disabled={disabled} onClick={onClick}>
-      {/* 24-canvas glyph at 18px (optical parity with the toolbar icons): stroke 1.5 paints 1.125px (1:16) */}
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <path d="M5.91026 4L2.5 7.14791L5.91026 10.8205" />
-        <path d="M3.96154 7.41028H15.1636C18.5169 7.41028 21.3646 10.1484 21.4953 13.5C21.6334 17.0416 18.707 20.0769 15.1636 20.0769H6.88384" />
-      </svg>
-      {tr('aiRollback')}
-    </button>
-  )
-}
-
-/** Tool activity group: a single quiet summary row
- *  that auto-opens while tools run, auto-collapses into "Worked · N steps" when they finish,
- *  and a manual toggle that always wins. Rows inside are step rows with 1px connectors. */
-function ToolChipList({ tools }: { tools: ToolActivity[] }) {
-  const { t: tr } = useI18n()
-  const [expanded, setExpanded] = useState<Set<number>>(new Set())
-  const [userOpen, setUserOpen] = useState<boolean | null>(null)
-
-  const toggle = useCallback((j: number) => {
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      if (next.has(j)) next.delete(j)
-      else next.add(j)
-      return next
-    })
-  }, [])
-
-  const anyRunning = tools.some((tool) => tool.running)
-  const open = userOpen ?? anyRunning
-  const label = anyRunning ? tr('aiGroupWorking') : tr('aiWorkedSteps', { n: tools.length })
-
-  return (
-    <div className="ai-work-group">
-      <button
-        type="button"
-        className={`ai-work-group-summary${anyRunning ? ' running' : ''}`}
-        aria-expanded={open}
-        onClick={() => setUserOpen(!open)}
-      >
-        {anyRunning && !open && <span className="ai-tool-chip-spinner" aria-hidden />}
-        <span className="ai-work-group-label">{label}</span>
-        <span className={`ai-tool-chip-caret${open ? ' open' : ''}`} aria-hidden>
-          ›
-        </span>
-      </button>
-      <div className={`ai-work-group-body${open ? ' open' : ''}`}>
-        <div className="ai-work-group-body-inner">
-          {tools.map((tool, j) => {
-            const hasDisplayData = !!(
-              tool.display?.items?.length ||
-              (tool.display?.kind === 'text' && tool.display.text)
-            )
-            const hasOutput = !tool.running && (!!tool.output || hasDisplayData)
-            const isOpen = expanded.has(j)
-            const stepStatus = tool.running ? 'running' : tool.isError ? 'error' : 'done'
-            return (
-              <div key={j} className="ai-step-row">
-                <span className={`ai-step-icon ${stepStatus}`} aria-hidden>
-                  <StepIcon status={stepStatus} />
-                </span>
-                <div className="ai-step-content">
-                  {hasOutput ? (
-                    <button
-                      type="button"
-                      className="ai-step-title clickable"
-                      data-tip={tool.name}
-                      aria-expanded={isOpen}
-                      onClick={() => toggle(j)}
-                    >
-                      {tool.summary}
-                    </button>
-                  ) : (
-                    <span className="ai-step-title" data-tip={tool.name}>
-                      {tool.summary}
-                    </span>
-                  )}
-                  {hasOutput && isOpen && (
-                    <div className="ai-step-detail">
-                      <ToolOutputPanel
-                        name={tool.name}
-                        output={tool.output ?? ''}
-                        display={tool.display}
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </div>
-    </div>
   )
 }
 

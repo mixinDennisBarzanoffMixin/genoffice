@@ -547,6 +547,11 @@ test('Handout Master: Slides Per Page and Handout Orientation reach the file, th
     // the placeholders keep their corners on the turned page
     await expect(view.locator('.master-placeholder input:checked')).toHaveCount(4)
     await expect(view.locator('.master-ph-mark')).toHaveCount(4)
+    // Compress Pictures is offered here as in Slide Master view
+    await view.locator('.master-tool[aria-label="Compress Pictures…"]').click()
+    await expect(page.locator('.rb-pic-compress')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.rb-pic-compress')).toHaveCount(0)
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-handout-master-setup.png' })
     // at the narrowest window the bar still shows every control and Close Master
     await resize(app, { width: 720, height: 800 })
@@ -642,7 +647,7 @@ const LAYOUTS: ReadonlyArray<{ name: string; platform?: string }> =
     : [{ name: 'menu bar hidden' }]
 
 for (const layout of LAYOUTS) {
-  test(`View tab, ${layout.name}: the three master buttons in their own group, which folds before the tab would scroll`, async () => {
+  test(`View tab, ${layout.name}: the three master buttons in their own group, which stays on the band at every width`, async () => {
     test.setTimeout(240_000)
     const dir = await mkdtemp(join(tmpdir(), 'genoffice-master-ribbon-'))
     const pptx = join(dir, 'deck.pptx')
@@ -659,30 +664,34 @@ for (const layout of LAYOUTS) {
         await expect(page.locator('.ribbon-tab-file')).toBeVisible({ timeout: 30_000 })
         await expect(page.locator('.stage-wrap canvas').first()).toBeVisible({ timeout: 30_000 })
       }
-      const band = page.locator('.ribbon-body')
-      const group = band.locator('[data-rbgroup="viewMaster"]')
+      const band = page.locator('[data-ribbon-body]')
+      const group = band.locator('[data-ribbon-group="viewMaster"]')
       await page.locator('.ribbon-tab', { hasText: /^View$/ }).click()
       for (const width of [720, 1100, 1600]) {
         await resize(app, { width, height: 800 })
         // a display narrower than the window asked for leaves nothing to assert
         if ((await page.evaluate(() => window.innerWidth)) < width - 40) continue
-        // folded, the group is one button that drops its three down
+        // no group folds into a button: the group is on the band itself
         await expect
           .poll(() => group.evaluate((el) => el.getBoundingClientRect().width), {
             message: `${width}`,
           })
           .toBeGreaterThan(0)
+        // the band fits, or it scrolls with the arrow showing at the edge that hides commands
         await expect
-          .poll(() => band.evaluate((el) => el.scrollWidth - el.clientWidth), {
-            message: `${width}`,
-          })
-          .toBeLessThanOrEqual(0)
+          .poll(
+            async () =>
+              (await band.evaluate((el) => el.scrollWidth - el.clientWidth)) > 1 ===
+              (await page.locator('.ribbon-edge-end').isVisible()),
+            { message: `${width}` },
+          )
+          .toBe(true)
         await page.screenshot({
           path: `e2e/artifacts/screenshots/slides-view-tab-${width}${layout.platform ? '-file' : ''}.png`,
         })
       }
       // at full width the buttons are PowerPoint's three, in its order, and each opens its master
-      await expect(group.locator('button.rb-big')).toHaveText([
+      await expect(group.locator('button.rb-big:not(.rb-group-fold)')).toHaveText([
         'Slide Master',
         'Handout Master',
         'Notes Master',
@@ -693,7 +702,7 @@ for (const layout of LAYOUTS) {
         ['Notes Master', 'notes'],
         ['Slide Master', 'slide'],
       ] as const) {
-        await group.locator('button.rb-big', { hasText: label }).click()
+        await group.locator('button.rb-big:not(.rb-group-fold)', { hasText: label }).click()
         const view = page.locator(`.master-view[data-master="${kind}"]`)
         await expect(view).toBeVisible()
         await view.locator('.master-close-btn').click()

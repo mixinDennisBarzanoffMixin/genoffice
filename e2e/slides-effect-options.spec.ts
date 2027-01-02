@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -179,10 +179,14 @@ const openTab = (page: Page, name: string): Promise<void> =>
 
 /** a ribbon control that a narrow window may have folded into its group's one button */
 async function ribbonControl(page: Page, group: string, label: RegExp) {
-  const control = page.locator('.ribbon-body button').filter({ hasText: label }).first()
-  const folded = page.locator(`.ribbon-body [data-rbgroup="${group}"] button.rb-big`).first()
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.click({ timeout: 15_000 })
+  const control = page
+    .locator('.ribbon-body button:not(.rb-group-fold)')
+    .filter({ hasText: label })
+    .first()
+  const folded = page
+    .locator(`.ribbon-body [data-ribbon-group="${group}"] button.rb-group-fold`)
+    .first()
+  await revealInGroup(control.first(), folded.first())
   return control
 }
 
@@ -193,7 +197,9 @@ const transitionOf = (page: Page, slide: number) =>
 async function pickEffectOption(page: Page, group: string | null, label: RegExp): Promise<void> {
   const trigger = group
     ? await ribbonControl(page, group, /^Effect Options$/)
-    : page.locator('.ribbon-body button').filter({ hasText: /^Effect Options$/ })
+    : page
+        .locator('.ribbon-body button:not(.rb-group-fold)')
+        .filter({ hasText: /^Effect Options$/ })
   await trigger.click({ timeout: 15_000 })
   await page.locator('.rb-drop .rb-menu button').filter({ hasText: label }).click()
 }
@@ -205,7 +211,9 @@ test('the Transitions tab sets the direction, the duration and how the slide mov
   const { app, page, dir, pptx } = await openDeck()
   try {
     await openTab(page, 'Transitions')
-    const options = page.locator('.ribbon-body button').filter({ hasText: /^Effect Options$/ })
+    const options = page
+      .locator('.ribbon-body button:not(.rb-group-fold)')
+      .filter({ hasText: /^Effect Options$/ })
     await expect(options).toBeDisabled()
     await (await ribbonControl(page, 'transGallery', /^Fade$/)).click({ timeout: 15_000 })
     await expect
@@ -280,7 +288,7 @@ test('the Transitions tab sets the direction, the duration and how the slide mov
       })
 
     await page
-      .locator('.ribbon-body button')
+      .locator('.ribbon-body button:not(.rb-group-fold)')
       .filter({ hasText: /^Apply To All$/ })
       .click()
     await expect.poll(() => transitionOf(page, 1)).toEqual(await transitionOf(page, 0))
@@ -309,13 +317,85 @@ test('the Transitions tab sets the direction, the duration and how the slide mov
   }
 })
 
+test("Effect Options lists an effect's own choices under PowerPoint's headings; a pick is saved as PowerPoint writes it", async () => {
+  test.setTimeout(180_000)
+  const { app, page, dir, pptx } = await openDeck()
+  try {
+    await selectObject(page, 0)
+    await openTab(page, 'Animations')
+    await (await ribbonControl(page, 'animAdvanced', /^Add Animation$/)).click({ timeout: 15_000 })
+    await page.locator('.rb-anim-menu button[data-anim-add="shapeIn"]').click({ timeout: 15_000 })
+    const variant = () =>
+      page.evaluate(async () =>
+        (await window.slidesApi.getAnimations(0)).map((a) => `${a.effect}:${a.variant ?? ''}`),
+      )
+    await expect.poll(variant).toEqual(['shapeIn:'])
+    const idle = () =>
+      expect(page.locator('.anim-preview-overlay')).toHaveCount(0, { timeout: 20_000 })
+    await idle()
+
+    const open = async () => {
+      await (
+        await ribbonControl(page, 'animAdvanced', /^Effect Options$/)
+      ).click({ timeout: 15_000 })
+      return page.locator('.rb-drop [data-anim-effect-options]')
+    }
+    let menu = await open()
+    await expect(menu.locator('button[data-anim-option]')).toHaveText([
+      'In',
+      'Out',
+      'Circle',
+      'Box',
+      'Diamond',
+      'Plus',
+    ])
+    await expect
+      .poll(async () => (await menu.locator('.rb-drop-title').allInnerTexts()).slice(0, 2))
+      .toEqual(['Direction', 'Shapes'])
+    await expect(menu.locator('button[data-anim-option].active')).toHaveText(['In', 'Circle'])
+    await menu.locator('button[data-anim-option="direction:out"]').click()
+    await expect.poll(variant).toEqual(['shapeIn:out'])
+    await idle()
+    menu = await open()
+    await menu.locator('button[data-anim-option="shapes:box"]').click()
+    await expect.poll(variant).toEqual(['shapeIn:out+box'])
+    await idle()
+    menu = await open()
+    await expect(menu.locator('button[data-anim-option].active')).toHaveText(['Out', 'Box'])
+    await page.screenshot({
+      path: 'e2e/artifacts/screenshots/slides-animation-effect-options-shape.png',
+    })
+    await page.keyboard.press('Escape')
+
+    expect(await clickMenu(app, 'Edit', 'Undo')).toBe('clicked')
+    await expect.poll(variant).toEqual(['shapeIn:out'])
+    expect(await clickMenu(app, 'Edit', 'Redo')).toBe('clicked')
+    await expect.poll(variant).toEqual(['shapeIn:out+box'])
+
+    const xml = await savedSlide(page, pptx, 1)
+    expect(xml).toMatch(/presetID="4" presetClass="entr" presetSubtype="32"/)
+    expect(xml).toContain('filter="box(out)"')
+  } finally {
+    await endDeck(app, dir)
+  }
+})
+
 test('Effect Options on the Animations tab sets the side an animation comes from; a closing split is saved', async () => {
   test.setTimeout(180_000)
   const { app, page, dir, pptx } = await openDeck()
   try {
     await selectObject(page, 0)
     await openTab(page, 'Animations')
-    await (await ribbonControl(page, 'animEntr', /^Fly In$/)).click({ timeout: 15_000 })
+    // from the open gallery: a narrow band shows only its first cards
+    await revealInGroup(
+      page.locator('.ribbon-body button[data-anim-more="entr"]'),
+      page.locator('.ribbon-body [data-ribbon-group="animEntr"] > button.rb-group-fold'),
+    )
+    await page.locator('.ribbon-body button[data-anim-more="entr"]').click({ timeout: 15_000 })
+    await page
+      .locator('[data-anim-gallery="entr"] button')
+      .filter({ hasText: /^Fly In$/ })
+      .click({ timeout: 15_000 })
     const direction = () =>
       page.evaluate(async () =>
         (await window.slidesApi.getAnimations(0)).map((a) => a.direction ?? null),

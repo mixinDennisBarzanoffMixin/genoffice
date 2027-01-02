@@ -14,6 +14,7 @@ import {
 } from '@univerjs/sheets-ui'
 import { KeyCode } from '@univerjs/ui'
 import { isCellEditing, type LazyWorkbookState, type UniverRuntime } from './univer-state'
+import { pinnedColumnBand, pinnedPanes, pinnedRowBand } from './pinned-panes'
 import { netAxisDelta, screenToFile } from './view-transform'
 
 /** How often a held cell is looked at while its rows are on the way. */
@@ -101,9 +102,15 @@ export function cellArrived(
     row <= loaded.endRow &&
     column >= loaded.startColumn &&
     column <= loaded.endColumn
-  const inFrozen =
-    row < (sheet.freeze?.frozenRows ?? 0) || column < (sheet.freeze?.frozenColumns ?? 0)
-  return inLoaded || inFrozen
+  // Frozen rows and columns, or the panes of a split, stay loaded.
+  const panes = pinnedPanes(state, sheet.id, sheet)
+  const rows = pinnedRowBand(panes)
+  const columns = pinnedColumnBand(panes)
+  return (
+    inLoaded ||
+    (rows !== null && row >= rows[0] && row <= rows[1]) ||
+    (columns !== null && column >= columns[0] && column <= columns[1])
+  )
 }
 
 export interface Typing {

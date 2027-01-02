@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
 import { useI18n } from '../i18n/locale'
 import type { StringKey } from '../i18n/locale'
@@ -6,7 +6,7 @@ import type { ComputedSnapshot } from '../preview/inspector-protocol'
 import type { StyleEdit } from './FloatToolbar'
 import { ColorField } from './ColorField'
 import { backgroundPickStyles, backgroundSwatch } from '../document/background-style'
-import { IconLock } from './icons'
+import { FL_STACK, Fl } from './icons'
 
 interface Props {
   tag: string
@@ -157,7 +157,7 @@ function ImageSection(p: Props & { altCommitRef: MutableRefObject<() => void> })
 }
 
 /** right-hand style inspector for the selected element: every change previews live and lands in the source as one set_style op */
-export function StylePanel(p: Props) {
+export const StylePanel = memo(function StylePanel(p: Props) {
   const { t } = useI18n()
   const isImage = p.tag === 'img'
   const [lockRatio, setLockRatio] = useState(true)
@@ -291,7 +291,7 @@ export function StylePanel(p: Props) {
             aria-pressed={lockRatio}
             onClick={() => setLockRatio((v) => !v)}
           >
-            <IconLock size={14} />
+            <Fl name="lockAspect" size={FL_STACK} />
           </button>
         )}
         <PxInput field="height" value={p.computed.height} onStyle={sizeStyle} />
@@ -375,4 +375,4 @@ export function StylePanel(p: Props) {
       </label>
     </aside>
   )
-}
+})

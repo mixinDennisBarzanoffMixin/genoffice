@@ -48,6 +48,12 @@ export const MARKDOWN_CHANNELS = {
   setImageHost: 'markdown:set-image-host',
   getMarkdownTheme: 'markdown:get-theme',
   setMarkdownTheme: 'markdown:set-theme',
+  listUserThemes: 'markdown:list-user-themes',
+  readUserTheme: 'markdown:read-user-theme',
+  openUserThemesFolder: 'markdown:open-user-themes-folder',
+  userThemesChanged: 'markdown:user-themes-changed',
+  getMarkdownPageSize: 'markdown:get-page-size',
+  setMarkdownPageSize: 'markdown:set-page-size',
   uploadImage: 'markdown:upload-image',
   viewImage: 'genoffice:view-image',
   exportRequest: 'markdown:export-request',
@@ -59,6 +65,7 @@ export const MARKDOWN_CHANNELS = {
   consumeHeadlessExport: 'markdown:consume-headless-export',
   headlessExportDone: 'markdown:headless-export-done',
   printRequest: 'markdown:print-request',
+  nameWithAiRequest: 'markdown:name-with-ai-request',
   aiGenerateImage: 'markdown:ai-generate-image',
   getLanguage: 'app:get-language',
   languageChanged: 'app:language-changed',
@@ -326,6 +333,8 @@ export interface ExportPdfRequest {
   suggestedName: string
   /** headless export mode only: write here instead of opening the save dialog */
   outPath?: string
+  /** Sheet in inches picked in the reader (genoffice#2950); absent = the stock A4 */
+  pageSize?: { width: number; height: number }
 }
 
 export type ImageExportPreparation =
@@ -342,12 +351,16 @@ export interface ImageData {
 }
 
 /** API exposed by preload to the renderer (window.markdownApi) */
-import type { MarkdownTheme } from './markdown-theme'
+import type { MarkdownTheme, UserMarkdownTheme, UserMarkdownThemeInfo } from './markdown-theme'
+import type { MarkdownPageSize } from './markdown-page'
 export interface MarkdownApi {
   /** Take the md path pending for this view (queued at tab creation); null = new untitled document */
   consumePending(): Promise<string | null>
-  /** open any shell-routed document path (an AI answer's filenav citation) */
-  openSourcePath(path: string): Promise<void>
+  /**
+   * open any shell-routed document path (an AI answer's filenav citation);
+   * answers why when nothing opened: no such file, or one this view may not open
+   */
+  openSourcePath(path: string, opts?: { page?: number }): Promise<'missing' | 'refused' | undefined>
   /**
    * Resolve every `[[target]]` in this document to a file. One walk for the
    * whole batch: a fifty-link document would otherwise pay fifty root
@@ -442,6 +455,17 @@ export interface MarkdownApi {
   /** Paper theme for the editor (default = the light/dark document theme) */
   getMarkdownTheme(): Promise<MarkdownTheme>
   setMarkdownTheme(theme: MarkdownTheme): Promise<MarkdownTheme>
+  /** themes the user added as CSS files in the themes folder (genoffice#3170) */
+  listUserThemes?(): Promise<UserMarkdownThemeInfo[]>
+  /** a user theme's CSS; null when its file is gone */
+  readUserTheme?(id: UserMarkdownTheme): Promise<string | null>
+  /** create the themes folder if needed and show it in the file manager */
+  openUserThemesFolder?(): Promise<boolean>
+  /** a theme file was added, changed or removed */
+  onUserThemesChanged?(handler: () => void): () => void
+  /** The picked page geometry (view width and PDF export sheet); 'auto' = stock */
+  getMarkdownPageSize(): Promise<MarkdownPageSize>
+  setMarkdownPageSize(size: MarkdownPageSize): Promise<MarkdownPageSize>
   getImageHost(): Promise<ImageHostConfig | null>
   /** Validate and persist the image host configuration; returns null on invalid input */
   setImageHost(config: ImageHostConfig | null): Promise<ImageHostConfig | null>
@@ -468,6 +492,8 @@ export interface MarkdownApi {
   onExportRequest(handler: (format: ExportFormat) => void): () => void
   /** Shell menu Print → renderer builds the print HTML and opens the system print dialog */
   onPrintRequest(handler: () => void): () => void
+  /** Shell menu Name with AI → renderer asks for a name, then opens Save As with it prefilled */
+  onNameWithAiRequest(handler: () => void): () => void
   exportDocx(request: ExportDocxRequest): Promise<ExportResult>
   exportPdf(request: ExportPdfRequest): Promise<ExportResult>
   prepareImageExport(request: Omit<ExportPdfRequest, 'outPath'>): Promise<ImageExportPreparation>

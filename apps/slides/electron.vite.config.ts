@@ -44,6 +44,10 @@ const workspaceAlias = {
     here,
     '../../packages/pptx-engine/src/chart-workbook.ts',
   ),
+  '@genoffice/pptx-engine/chart-part': resolve(
+    here,
+    '../../packages/pptx-engine/src/chart-part.ts',
+  ),
   '@genoffice/pptx-engine/chartex-build': resolve(
     here,
     '../../packages/pptx-engine/src/chartex-build.ts',
@@ -69,9 +73,17 @@ const workspaceAlias = {
     here,
     '../../packages/pipelines/src/slides/prompts.ts',
   ),
+  '@genoffice/pipelines/slides/page-patch': resolve(
+    here,
+    '../../packages/pipelines/src/slides/page-patch.ts',
+  ),
   '@genoffice/pipelines/slides/deck-style': resolve(
     here,
     '../../packages/pipelines/src/slides/deck-style.ts',
+  ),
+  '@genoffice/pipelines/slides/font-resolve': resolve(
+    here,
+    '../../packages/pipelines/src/slides/font-resolve.ts',
   ),
   '@genoffice/pipelines/slides/outline': resolve(
     here,

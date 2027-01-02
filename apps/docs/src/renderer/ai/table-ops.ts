@@ -1,4 +1,5 @@
 import { Fragment, type Node as PmNode } from '@tiptap/pm/model'
+import { restyleTableCells, styleTableAt } from '../editor/table-style-apply'
 import { EditorState } from '@tiptap/pm/state'
 import type { Transaction } from '@tiptap/pm/state'
 import {
@@ -204,7 +205,7 @@ export function columnWidthsPx(table: PmNode, map: TableMap): number[] | null {
 }
 
 /** widths to fall back to when a table has no px grid: its pct share of the page body */
-function derivedWidthsPx(table: PmNode, map: TableMap): number[] {
+export function derivedWidthsPx(table: PmNode, map: TableMap): number[] {
   const pct = table.attrs.colWidthsPct as number[] | null
   const bodyPx = DEFAULT_BODY_TWIPS / 15
   if (pct?.length === map.width) {
@@ -613,11 +614,10 @@ export function tableOpDefs(h: TableOpHelpers): OpDef[] {
     const hit = tableTarget(op, env)
     if (!hit) return noMatch(op.op)
     const { pos, node: table } = hit
-    const patch: Record<string, unknown> = {}
     if (op.styleId !== undefined) {
-      if (op.styleId === null) {
-        patch.tblStyleId = null
-      } else {
+      let styleId: string | null = null
+      let display: StyleInfo['tableDisplay']
+      if (op.styleId !== null) {
         const styles = tableStyles(env)
         const id = String(op.styleId)
         const match =
@@ -628,11 +628,16 @@ export function tableOpDefs(h: TableOpHelpers): OpDef[] {
             `${op.op}: no table style "${id}" in this document. Available: [${styles.map((s) => s.styleId).join(', ')}]`,
           )
         }
-        patch.tblStyleId = match.styleId
+        styleId = match.styleId
+        display = match.tableDisplay
       }
+      // the same as a click in the gallery: the style replaces the table's own
+      // shading and lines, and its look goes on the style layer
+      styleTableAt(env.tr, pos, styleId, display)
     }
     if (op.look !== undefined) {
-      const current = (table.attrs.tblLook as TableLook | null) ?? {
+      const current = env.tr.doc.nodeAt(pos) ?? table
+      const look = (current.attrs.tblLook as TableLook | null) ?? {
         firstRow: true,
         lastRow: false,
         firstColumn: true,
@@ -640,10 +645,23 @@ export function tableOpDefs(h: TableOpHelpers): OpDef[] {
         bandedRows: true,
         bandedColumns: false,
       }
-      patch.tblLook = { ...current, ...(op.look as Partial<TableLook>) }
-      patch.tblLookEdited = true
+      env.tr.setNodeMarkup(pos, undefined, {
+        ...current.attrs,
+        tblLook: { ...look, ...(op.look as Partial<TableLook>) },
+        tblLookEdited: true,
+      })
+      // the style layer follows the new options
+      const relooked = env.tr.doc.nodeAt(pos)
+      const id = relooked?.attrs.tblStyleId as string | null
+      if (relooked && id) {
+        restyleTableCells(
+          env.tr,
+          relooked,
+          pos + 1,
+          tableStyles(env).find((s) => s.styleId === id)?.tableDisplay,
+        )
+      }
     }
-    env.tr.setNodeMarkup(pos, undefined, { ...table.attrs, ...patch })
     h.markChanged(env.tr, pos, env.ctx)
     return tableResult(op.op, 1)
   }

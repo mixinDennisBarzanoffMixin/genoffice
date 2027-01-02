@@ -7,6 +7,7 @@ import { canMergeRange } from './table-range'
 import { flushActiveEdit } from './active-edit'
 import { canEditPoints } from './edit-points'
 import type { ActionCtx } from './action-context'
+import { pathPointMenuItems } from './path-point-menu'
 import type { CommandId } from '../shared/commands'
 import { rangeSelection } from '../shared/slide-selection'
 import type { CtxItem } from './components/ContextMenu'
@@ -16,6 +17,7 @@ import * as clipboardActions from './clipboard-actions'
 import * as slideActions from './slide-actions'
 import * as showActions from './show-actions'
 import * as arrangeActions from './arrange-actions'
+import { canGroupSelection } from './group-members'
 import * as insertActions from './insert-actions'
 import * as pictureEditActions from './picture-edit-actions'
 import * as pictureFormatActions from './picture-format-actions'
@@ -33,6 +35,7 @@ import { t } from './i18n/locale'
 import { fillSmartArtPicture, smartArtPictureTarget } from './smartart-picture'
 import { GUIDE_SWATCHES } from './guide-colors'
 import { groupSections, setAllCollapsed } from './section-groups'
+import { viewablePicture } from './dblclick-action'
 
 /** A guide's own menu, as PowerPoint's: the two adds, its colour and Delete. */
 export function guideMenuItems(
@@ -217,6 +220,7 @@ export function buildCtxItems(
       },
     ]
   }
+  if (ctxMenu.kind === 'pathPoint') return pathPointMenuItems(ctxMenu.rows, ctxMenu.exit)
   if (ctxMenu.kind === 'canvas' && ctxMenu.guide !== undefined)
     return guideMenuItems(ctxMenu.guide, run)
   if (ctxMenu.kind === 'canvas') {
@@ -308,6 +312,9 @@ export function buildCtxItems(
     }
     const native = (op: 'cut' | 'copy' | 'paste') =>
       onSel(() => void window.slidesApi.nativeClipboard(op))
+    // Keep the edited cell as the target even when the last canvas pick was elsewhere.
+    const onCell = (action: (c: ActionCtx) => unknown) =>
+      onSel(() => void flushActiveEdit(ctx).then(() => action(ctx)))
     const editedId = ctx.editing?.sourceId ?? ctx.editingCell?.sourceId
     const lockRows = lockItems(ctx, run)
     return [
@@ -320,6 +327,7 @@ export function buildCtxItems(
         onClick: native('paste'),
       },
       null,
+      ...(ctx.editingCell ? tableStructureItems(onCell) : []),
       { label: t('appCtxExitEditText'), onClick: onSel(() => void flushActiveEdit(ctx)) },
       { label: t('appCtxFontDlg'), onClick: onSel(() => run('font-dialog')) },
       { label: t('appCtxParagraphDlg'), onClick: onSel(() => run('paragraph-dialog')) },
@@ -377,14 +385,10 @@ export function buildCtxItems(
   const single = selectedIds.length === 1
   const pictureIds = selectedIds.length ? selectedIds : [ctxMenu.targetId]
   const cell = ctxMenu.cell
-  // Group: multi-select and all are text/shape/picture
-  const canGroup =
-    selectedIds.length >= 2 &&
-    selectedIds.every((id) => {
-      const n = slide?.nodes.find((nn) => nn.sourceId === id)
-      return n && !n.locked && (n.type === 'text' || n.type === 'shape' || n.type === 'picture')
-    })
+  const canGroup = canGroupSelection(ctx)
   const smartArtPicture = single ? smartArtPictureTarget(ctx) : null
+  // a member of the entered group is not in slide.nodes
+  const viewable = viewablePicture(node ?? ctx.findNodeCtx(ctxMenu.targetId)?.node)
   // Ungroup: single selection and it's a group
   const canUngroup = single && node?.type === 'group' && !node.locked && !node.smartArt
   const canRegroup =
@@ -398,13 +402,6 @@ export function buildCtxItems(
   // PowerPoint for Mac's menu on a table cell, for the entries this app has
   if (cell && tblNode) {
     const lock = lockItems(ctx, run)
-    const insert = (
-      label: Parameters<typeof t>[0],
-      side: 'left' | 'right' | 'above' | 'below',
-    ) => ({
-      label: t(label),
-      onClick: onPick((c) => tableActions.insertAtTarget(c, side)),
-    })
     return [
       { label: t('appCtxCut'), hint: '⌘X', onClick: () => void clipboardActions.cutSelected(ctx) },
       {
@@ -422,30 +419,7 @@ export function buildCtxItems(
       { label: t('appCtxFontDlg'), onClick: () => run('font-dialog') },
       { label: t('appCtxParagraphDlg'), onClick: () => run('paragraph-dialog') },
       null,
-      {
-        label: t('ribbonInsert'),
-        sub: [
-          insert('appCtxInsertColsLeft', 'left'),
-          insert('appCtxInsertColsRight', 'right'),
-          insert('appCtxInsertRowsAbove', 'above'),
-          insert('appCtxInsertRowsBelow', 'below'),
-        ],
-      },
-      {
-        label: t('appCtxDelete'),
-        sub: [
-          {
-            label: t('ribbonTblDeleteCols'),
-            onClick: onPick((c) => tableActions.deleteAtTarget(c, 'col')),
-          },
-          {
-            label: t('ribbonTblDeleteRows'),
-            onClick: onPick((c) => tableActions.deleteAtTarget(c, 'row')),
-          },
-          null,
-          { label: t('ribbonTblDeleteTable'), onClick: () => run('table-delete') },
-        ],
-      },
+      ...tableStructureItems(onPick, () => run('table-delete')),
       {
         label: t('ribbonTblSelect'),
         sub: [
@@ -682,6 +656,14 @@ export function buildCtxItems(
           } as CtxItem,
         ]
       : []),
+    ...(viewable
+      ? [
+          {
+            label: t('appCtxViewPicture'),
+            onClick: () => ctx.openPictureViewer(viewable.sourceId, viewable.dataUrl),
+          } as CtxItem,
+        ]
+      : []),
     null,
     // a table has Save as Picture and Translate ahead of the arrange block, and no link
     ...(isTable
@@ -788,4 +770,39 @@ function formatRowLabel(node: { type: string } | undefined): string {
   return t('appCtxFormatTyped', {
     type: t(node?.type === 'picture' ? 'paneFormatPicture' : 'paneFormatShape'),
   })
+}
+
+function tableStructureItems(
+  onTarget: (action: (ctx: ActionCtx) => unknown) => () => void,
+  deleteTable?: () => void,
+): CtxItem[] {
+  const insert = (label: Parameters<typeof t>[0], side: 'left' | 'right' | 'above' | 'below') => ({
+    label: t(label),
+    onClick: onTarget((c) => tableActions.insertAtTarget(c, side)),
+  })
+  return [
+    {
+      label: t('ribbonInsert'),
+      sub: [
+        insert('appCtxInsertColsLeft', 'left'),
+        insert('appCtxInsertColsRight', 'right'),
+        insert('appCtxInsertRowsAbove', 'above'),
+        insert('appCtxInsertRowsBelow', 'below'),
+      ],
+    },
+    {
+      label: t('appCtxDelete'),
+      sub: [
+        {
+          label: t('ribbonTblDeleteCols'),
+          onClick: onTarget((c) => tableActions.deleteAtTarget(c, 'col')),
+        },
+        {
+          label: t('ribbonTblDeleteRows'),
+          onClick: onTarget((c) => tableActions.deleteAtTarget(c, 'row')),
+        },
+        ...(deleteTable ? [null, { label: t('ribbonTblDeleteTable'), onClick: deleteTable }] : []),
+      ],
+    },
+  ]
 }

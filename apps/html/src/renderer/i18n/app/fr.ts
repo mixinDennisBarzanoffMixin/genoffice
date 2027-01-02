@@ -29,7 +29,7 @@ export const fr = {
   saving: 'Enregistrement…',
   savedOk: 'Enregistré',
   unsaved: 'Non enregistré',
-  autoSave: 'Enregistrement auto',
+  autoSave: 'Enregistrement automatique',
   findPlaceholder: 'Rechercher',
   replacePlaceholder: 'Remplacer par',
   matchCase: 'Respecter la casse',
@@ -73,6 +73,7 @@ export const fr = {
   aiNameFile: "Nommer avec l'IA…",
   ribbonCollapse: 'Réduire le ruban',
   ribbonExpand: 'Développer le ruban',
+  ribbonCompact: 'Ruban compact (icônes uniquement)',
   ribbonGroupInsert: 'Insertion',
   editText: 'Modifier le texte',
   fontSize: 'Taille de police',
@@ -179,4 +180,6 @@ export const fr = {
   presentInTab: 'Dans cet onglet',
   presentFullscreen: 'Plein écran',
   presentNewTab: 'Nouvel onglet',
+  base64Badge: '[données Base64 · {size}]',
+  base64Tooltip: 'Données Base64 (env. {size})',
 } satisfies Record<keyof typeof zh, string>

@@ -68,6 +68,7 @@ export const zh = {
   aiNameFile: '用 AI 命名…',
   ribbonCollapse: '折叠功能区',
   ribbonExpand: '展开功能区',
+  ribbonCompact: '紧凑功能区（仅图标）',
   ribbonGroupInsert: '插入',
   editText: '编辑文字',
   fontSize: '字号',
@@ -173,4 +174,6 @@ export const zh = {
   presentInTab: '在当前标签页',
   presentFullscreen: '全屏',
   presentNewTab: '新标签页',
+  base64Badge: '[Base64 数据 · {size}]',
+  base64Tooltip: 'Base64 数据（约 {size}）',
 }

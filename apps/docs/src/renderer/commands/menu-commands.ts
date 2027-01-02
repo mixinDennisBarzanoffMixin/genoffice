@@ -2,7 +2,12 @@ import { updateLabels } from '../mail-merge/label-sheet'
 import { insertHorizontalLine } from '../editor/horizontal-line'
 import type { Editor } from '@tiptap/core'
 import { clampDropCapLines, setDropCapFont } from '../editor/drop-cap'
-import { changePictureEditor, replaceSelectedPictureBytes } from '../editor/picture-bytes'
+import {
+  changePictureEditor,
+  pictureEditSource,
+  replaceSelectedPictureBytes,
+  type PictureEditSource,
+} from '../editor/picture-bytes'
 import { setSelectedGraphicFill } from '../editor/graphics-fill'
 import {
   insertLibraryIcons,
@@ -34,17 +39,21 @@ import type {
   SectionSettings,
   SourceInfo,
   StyleUpsert,
+  TableStyleDisplay,
   ThemeColors,
   ThemeFonts,
   ThemeFormat,
 } from '@genoffice/docx-engine'
 import {
+  BUILT_IN_TABLE_NORMAL_XML,
   CITATION_STYLES,
   DEFAULT_LINE_PITCH_TWIPS,
   OFFICE_THEMES,
   OFFICE_THEME_COLORS,
   OFFICE_THEME_FONTS,
   STYLE_SET_IDS,
+  builtInTableStyle,
+  type CellBorder,
   type StyleSetId,
 } from '@genoffice/docx-engine'
 import { WORDART_PRESETS } from '@genoffice/ui'
@@ -63,7 +72,12 @@ import { CHART_TYPES, type ChartType } from '../components/chart-types'
 import { MERGE_RULES, PLAIN_RULES, ruleNeedsList, type MergeRule } from '../mail-merge/rules'
 import type { ListDialogKind } from '../components/ListDialogs'
 import { marginsFitPage, type PageMargins } from '../components/MarginDialog'
-import { GRID_TYPES, MIN_LINE_PITCH_TWIPS, gutterMoved } from '../components/DocumentDialog'
+import {
+  GRID_TYPES,
+  MIN_LINE_PITCH_TWIPS,
+  gutterMoved,
+  marginsForGutterSide,
+} from '../components/DocumentDialog'
 import { CHAR_GRIDS, charSpaceInRange } from '../char-grid'
 import { sectionVertical } from '../pagination-sections'
 import { SECTION_VERTICAL, textDirectionTarget } from './text-direction'
@@ -177,14 +191,13 @@ import {
   setCellTextDirection,
 } from '../editor/table-ops'
 import { formulaPlace } from '../editor/table-formula'
+import { switchBorderPainter } from '../editor/table-border-painter'
 import {
   setTableAutoFit,
   toggleRepeatHeaderRows,
-  applyTablePreset,
-  tablePresetStyleXml,
   setTableLookOption,
-  type TablePreset,
 } from '../editor/table-properties'
+import { applyTableStyle } from '../editor/table-style-apply'
 import { textToTableScope } from '../editor/table-convert'
 import { showToast } from '../components/toast-bus'
 import { t } from '../i18n/locale'
@@ -321,6 +334,7 @@ export interface CommandHost {
       | 'changePictureIcon'
       | 'paragraphSpacing'
       | 'saveStyleSet'
+      | 'styleOrganizer'
       | 'reduceFileSize'
       | 'sizePosition'
       | 'recipients'
@@ -385,8 +399,8 @@ export interface CommandHost {
   /** two lines in one, or horizontal in vertical, on or off for the text selected in that editor */
   /** Two Lines in One… / Horizontal in Vertical…: the dialog for the selected text */
   openAsianLayout(target: Editor, kind: 'combine' | 'vert'): void
-  /** crop or background removal for the picture with this data URL */
-  openPictureDialog(kind: PictureDialogKind, dataUrl: string): void
+  /** crop or background removal for that picture */
+  openPictureDialog(kind: PictureDialogKind, source: PictureEditSource): void
   pickImage(): Promise<{ mime: string; base64: string } | null>
   openFind(tab: 'find' | 'replace' | 'goto'): void
   /** moves to the next or previous match of the search in the Find panel, opening it if closed */
@@ -402,6 +416,12 @@ export interface CommandHost {
   showTableDesignTab(): void
   /** adds a table style to the document's styles, written out by the next save */
   defineTableStyle(style: StyleUpsert): void
+  /** the document defines this style (or has it pending from defineTableStyle) */
+  hasStyle(styleId: string): boolean
+  /** the document's default table style (Word's Normal Table), whatever its id; null when it has none */
+  defaultTableStyleId(): string | null
+  /** a table style as read for display: the document's own, else Word's built-in one */
+  tableStyleDisplay(styleId: string): TableStyleDisplay | undefined
   /** the format tab of the selected picture, text box or shape */
   showObjectFormatTab(): void
   /** `lang` is the language the field's text is marked as */
@@ -2247,6 +2267,10 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   'tools-labels': (host) => {
     if (host.hasDoc) host.openMailMerge('labels')
   },
+  // copies, renames and deletes styles, so it needs a document the user can edit
+  'tools-style-organizer': (host) => {
+    if (bodyEditable(host)) host.openDialog('styleOrganizer')
+  },
   'tools-language': (host) => {
     const target = formatTarget(host)
     if (host.hasDoc && target) host.openLanguage(target)
@@ -2347,9 +2371,19 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     }
     // the section the break makes starts the way the dialog says, on a new page unless it says otherwise
     if (start && scope === 'whole') host.setSectionStart(start)
+    // the margins came folded for this section's gutter side; each section takes them on its own
+    const atTop = gutterAtTop ?? !!section.gutterAtTop
+    const binding = atTop ? 0 : (changes.gutter ?? section.gutter ?? 0)
     host.setSectionsIn(
       scope,
-      (s) => documentSection(s, changes, host.gridBasePt) ?? s,
+      (s) =>
+        documentSection(
+          s,
+          margins
+            ? { ...changes, margins: marginsForGutterSide(margins, section, s, binding) }
+            : changes,
+          host.gridBasePt,
+        ) ?? s,
       start ?? 'nextPage',
     )
     return null
@@ -2505,9 +2539,8 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   // payload: crop or cutout
   'picture-edit': inserting((editor, payload, host) => {
     const kind = PICTURE_DIALOGS.find((k) => k === payload)
-    const attrs = editor.getAttributes('docProtected')
-    if (kind && attrs?.blockType === 'image' && attrs.imageDataUrl)
-      host.openPictureDialog(kind, attrs.imageDataUrl as string)
+    const source = kind && pictureEditSource(editor)
+    if (kind && source) host.openPictureDialog(kind, source)
   }),
   'picture-alt-text': (host) => {
     if (host.editor && host.hasDoc && selectedPictureAlt(host.editor) !== null)
@@ -2607,28 +2640,46 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     const direction = CELL_TEXT_DIRECTIONS.find((k) => k === payload)
     return direction ? setCellTextDirection(direction) : null
   }),
-  // payload: the table style's id, or none to drop the style
-  'table-style': tablePick((styleId, editor) => {
-    editor
-      .chain()
-      .updateAttributes('docTable', { tblStyleId: styleId === NONE ? null : styleId })
-      .run()
-  }),
-  // payload: option=true|false
-  'table-look': tablePick((payload) => {
+  // payload: the table style's id, or none to clear it. A Word built-in style the
+  // document does not define yet is written into its styles first, as Word does
+  'table-style': (host, payload) => {
+    if (payload === undefined) return
+    const styleId = payload === NONE ? null : payload
+    tableCommand(() => {
+      if (styleId && !host.hasStyle(styleId)) {
+        const builtIn = builtInTableStyle(styleId)
+        if (!builtIn) return
+        if (!host.defaultTableStyleId())
+          host.defineTableStyle({ styleId: 'TableNormal', sourceXml: BUILT_IN_TABLE_NORMAL_XML })
+        host.defineTableStyle({ styleId, sourceXml: builtIn.xml })
+      }
+      return applyTableStyle(styleId, styleId ? host.tableStyleDisplay(styleId) : undefined)
+    })(host)
+  },
+  // payload: option=true|false; the style's shading and lines follow the new options
+  'table-look': (host, payload) => {
+    if (payload === undefined) return
     const [name, value] = payload.split('=')
     const option = TABLE_LOOK_OPTIONS.find((k) => k === name)
-    return option && (value === 'true' || value === 'false')
-      ? setTableLookOption(option, value === 'true')
-      : null
+    if (!option || (value !== 'true' && value !== 'false')) return
+    // the style layer follows the new options (TableStyleLayerExtension); the
+    // cells' own formatting stays
+    tableCommand(() => setTableLookOption(option, value === 'true'))(host)
+  },
+  // Border Painter on or off
+  'table-border-painter': tableCommand((editor) => {
+    const painter = editor.storage.tableBorderPainter
+    switchBorderPainter(painter, editor.view, !painter.active)
   }),
-  // payload: the preset as JSON; its look is saved as a table style of the document
-  'table-preset': (host, payload) => {
+  // payload: the pen as JSON {style, szEighths, color}; choosing one turns the
+  // Border Painter on, as in Word
+  'table-pen': (host, payload) => {
     if (payload === undefined) return
-    const preset = JSON.parse(payload) as TablePreset
-    tableCommand(() => {
-      host.defineTableStyle({ styleId: preset.styleId, sourceXml: tablePresetStyleXml(preset) })
-      return applyTablePreset(preset)
+    const pen = JSON.parse(payload) as CellBorder
+    tableCommand((editor) => {
+      const painter = editor.storage.tableBorderPainter
+      painter.pen = pen
+      switchBorderPainter(painter, editor.view, true)
     })(host)
   },
   // body paragraphs: a caret in a table or a text box has no text to turn into one
